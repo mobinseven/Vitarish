@@ -45,7 +45,7 @@ if (process.argv[2] === "--help") {
 }
 
 const [publicIngressIPv4, sshTarget, commitArgument, sharedEnvironmentArgument, outputRootArgument] = process.argv.slice(2);
-if (!publicIngressIPv4 || !isIPv4(publicIngressIPv4) || sshTarget !== `root@${publicIngressIPv4}`) throw new Error(usage);
+if (!publicIngressIPv4 || !isIPv4(publicIngressIPv4) || (sshTarget !== "root@127.0.0.1" && sshTarget !== `root@${publicIngressIPv4}`)) throw new Error(usage);
 if (!commitArgument || !/^[0-9a-f]{40}$/.test(commitArgument)) throw new Error("Provide the full commit SHA deployed by the production workflow.");
 const outputRoot = resolve(outputRootArgument ?? resolve(webRoot, "artifacts", "deployment-evidence"));
 const capturedAt = new Date();
