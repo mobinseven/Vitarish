@@ -513,7 +513,7 @@ jobs:
           }
           node - "$SSH_HOST" <<'NODE'
           const { isIPv4 } = require("node:net");
-          if (!isIPv4(process.argv[2])) throw new Error("Production SSH host must be the verified public ingress IPv4 address.");
+          if (!isIPv4(process.argv[2])) throw new Error("Production SSH host must be a valid IPv4 address.");
           NODE
           destination="$SSH_USER@$SSH_HOST"
           ssh_options=(-o BatchMode=yes -o StrictHostKeyChecking=yes)
