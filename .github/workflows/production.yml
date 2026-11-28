@@ -427,7 +427,7 @@ jobs:
     name: Deploy affected production services
     needs: [changes, required, publish]
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 45
     environment: production
     permissions:
