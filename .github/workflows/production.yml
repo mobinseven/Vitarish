@@ -455,15 +455,16 @@ jobs:
           pattern: image-digest-*-${{ github.sha }}
           path: ${{ runner.temp }}/image-digests
           merge-multiple: true
-      - name: Configure production SSH access
+      - name: Configure loopback SSH access to the deployment host
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
         run: |
+          set -euo pipefail
           install -m 0700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 0600 ~/.ssh/id_ed25519
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          [[ -r /etc/ssh/ssh_host_ed25519_key.pub ]] || { printf 'Local SSH host key is unavailable.\n' >&2; exit 1; }
+          printf '127.0.0.1 %s %s\n' "$(awk '{print $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub)" > ~/.ssh/known_hosts
           chmod 0600 ~/.ssh/known_hosts
       - name: Install browser evidence dependencies
         working-directory: src/Hosts/Web
@@ -502,7 +503,7 @@ jobs:
       - name: Transfer the release and deploy production
         env:
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
-          SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
+          SSH_HOST: 127.0.0.1
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -Eeuo pipefail
@@ -532,7 +533,7 @@ jobs:
         working-directory: src/Hosts/Web
         env:
           PUBLIC_INGRESS_IPV4: ${{ secrets.PRODUCTION_SSH_HOST }}
-          SSH_TARGET: root@${{ secrets.PRODUCTION_SSH_HOST }}
+          SSH_TARGET: root@127.0.0.1
           COMMIT_SHA: ${{ github.sha }}
         run: node scripts/capture-production-browser-evidence.mjs "$PUBLIC_INGRESS_IPV4" "$SSH_TARGET" "$COMMIT_SHA"
       - uses: actions/upload-artifact@v4
