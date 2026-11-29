@@ -10,7 +10,7 @@ import { useLocalizedText } from "../../localization";
 import type { ClinicAssistantChatMessage } from "./hooks";
 import { patientComposerSessionKey, useClinicAssistantConversationSurface, useAssistantConversation } from "./hooks";
 import { AssistantActionList } from "./AssistantActions";
-import { AssistantPresentedSurfaces } from "./AssistantPresentedSurfaces";
+import { AssistantPresentedSurfaces, type AssistantPresentedSurfacesProps } from "./AssistantPresentedSurfaces";
 import {
   AssistantActivity,
   AssistantErrorState,
@@ -89,12 +89,14 @@ export function AssistantMessage({
   onRetry,
   scope = "patient",
   copyable = false,
+  appointmentSelection,
 }: {
   message: AssistantChatMessage;
   onRetry?: () => void;
   scope?: "patient" | "operations";
   /** Offer a copy action under assistant replies. */
   copyable?: boolean;
+  appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
 }) {
   const { t } = useLocalizedText();
   if (message.kind === "Stopped")
@@ -119,7 +121,7 @@ export function AssistantMessage({
     return <AssistantErrorState onRetry={onRetry} scope={scope} />;
   }
 
-  if (message.kind === "Presented") return <AssistantPresentedSurfaces surfaces={message.surfaces} />;
+  if (message.kind === "Presented") return <AssistantPresentedSurfaces surfaces={message.surfaces} appointmentSelection={appointmentSelection} />;
 
   const labels = {
     AssistantMessage: "assistant",

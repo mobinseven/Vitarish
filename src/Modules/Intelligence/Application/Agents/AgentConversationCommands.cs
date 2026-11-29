@@ -259,7 +259,7 @@ public sealed class RunAgentConversationHandler(
         metadata["practiceId"] = scope.TenantId;
         metadata["subjectKind"] = scope.SubjectKind;
         metadata["subjectId"] = scope.SubjectId;
-        metadata["agentKey"] = scope.AgentKey;
+        metadata[AgentRuntimeExecutionEnvelope.AgentKeyMetadataKey] = scope.AgentKey;
         metadata["authenticatedUserId"] = scope.CreatingUserId;
         metadata["patientId"] = scope.SubjectKind == "patient" ? scope.SubjectId : Guid.Empty.ToString("D");
         metadata["conversationId"] = conversationId.ToString("N");

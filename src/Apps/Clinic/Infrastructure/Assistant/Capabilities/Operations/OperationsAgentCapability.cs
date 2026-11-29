@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Intelligence.Application.Agents;
@@ -110,11 +111,19 @@ public sealed class SearchPatientsTool(IAssistantPatientSearch search, IAppointm
     }
 }
 
-public sealed class ListOperationsAppointmentsTool(IAppointmentSchedulingAgentCapability scheduling) : OperationsTool(scheduling)
+public sealed class ListOperationsAppointmentsTool(IAppointmentSchedulingAgentCapability scheduling, AppointmentPresentation presentation) : OperationsTool(scheduling)
 {
-    public override AgentToolDefinition Definition { get; } = new(Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames.ListOperationsAppointments, "List appointments in the authenticated practice.", "{\"type\":\"object\",\"properties\":{\"dateFrom\":{\"type\":\"string\",\"format\":\"date\"},\"dateTo\":{\"type\":\"string\",\"format\":\"date\"},\"take\":{\"type\":\"integer\"}},\"additionalProperties\":false}");
+    public override AgentToolDefinition Definition { get; } = new(ClinicPresentableToolNames.ListOperationsAppointments, "List appointments in the authenticated practice.", "{\"type\":\"object\",\"properties\":{\"dateFrom\":{\"type\":\"string\",\"format\":\"date\"},\"dateTo\":{\"type\":\"string\",\"format\":\"date\"},\"take\":{\"type\":\"integer\"}},\"additionalProperties\":false}");
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
-    { using JsonDocument doc = JsonDocument.Parse(call.ArgumentsJson); JsonElement a = doc.RootElement; AgentSchedulingContext s = Scope(call, context); return ResultWithoutPatientIdentity(call, await Scheduling.ListAppointmentsAsync(s, new(DateFrom: OptionalDate(a,"dateFrom"), DateTo: OptionalDate(a,"dateTo"), Take: a.TryGetProperty("take", out JsonElement take) ? take.GetInt32() : 50), cancellationToken)); }
+    {
+        using JsonDocument doc = JsonDocument.Parse(call.ArgumentsJson);
+        JsonElement args = doc.RootElement;
+        var result = await Scheduling.ListAppointmentsAsync(Scope(call, context), new(
+            DateFrom: OptionalDate(args, "dateFrom"),
+            DateTo: OptionalDate(args, "dateTo"),
+            Take: OptionalInt(args, "take") ?? 50), cancellationToken);
+        return await presentation.AddAsync(ResultWithoutPatientIdentity(call, result), result.Value ?? [], isList: true, cancellationToken);
+    }
 }
 
 public sealed class ListOperationsShiftsTool(IAppointmentSchedulingAgentCapability scheduling) : OperationsTool(scheduling)
@@ -131,11 +140,15 @@ public sealed class CountOperationsAppointmentsTool(IAppointmentSchedulingAgentC
     { using JsonDocument doc = JsonDocument.Parse(call.ArgumentsJson); JsonElement a = doc.RootElement; return Result(call, await Scheduling.CountAppointmentsAsync(Scope(call,context), new(DateFrom: OptionalDate(a,"dateFrom"), DateTo: OptionalDate(a,"dateTo")), cancellationToken)); }
 }
 
-public sealed class GetOperationsAppointmentTool(IAppointmentSchedulingAgentCapability scheduling) : OperationsTool(scheduling)
+public sealed class GetOperationsAppointmentTool(IAppointmentSchedulingAgentCapability scheduling, AppointmentPresentation presentation) : OperationsTool(scheduling)
 {
-    public override AgentToolDefinition Definition { get; } = new(Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames.GetOperationsAppointment, "Get one appointment in the authenticated practice.", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"additionalProperties\":false}");
+    public override AgentToolDefinition Definition { get; } = new(ClinicPresentableToolNames.GetOperationsAppointment, "Get one appointment in the authenticated practice.", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"additionalProperties\":false}");
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
-    { using JsonDocument doc = JsonDocument.Parse(call.ArgumentsJson); return ResultWithoutPatientIdentity(call, await Scheduling.GetAppointmentAsync(Scope(call,context), Guid(doc.RootElement,"id"), cancellationToken)); }
+    {
+        using JsonDocument doc = JsonDocument.Parse(call.ArgumentsJson);
+        var result = await Scheduling.GetAppointmentAsync(Scope(call, context), Guid(doc.RootElement, "id"), cancellationToken);
+        return await presentation.AddAsync(ResultWithoutPatientIdentity(call, result), result.Value is { } appointment ? [appointment] : [], isList: false, cancellationToken);
+    }
 }
 
 public sealed class GetOperationsAvailabilityTool(IAppointmentSchedulingAgentCapability scheduling) : OperationsTool(scheduling)

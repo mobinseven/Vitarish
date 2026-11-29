@@ -4,6 +4,7 @@ using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Queries.Dashboard;
 using Vitarish.Clinic.Application.Handlers;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Policies;
 using Vitarish.Clinic.Infrastructure.Data;
@@ -44,6 +45,7 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddTransient<ISurgerySettingsStore, SeaSurgerySettingsStore>();
             _ = services.AddTransient<ISurgeryPlanningAuthorization, TenantOwnerSurgeryPlanningAuthorization>();
             _ = services.AddTransient<ISurgeryTeamDirectory, UsersSurgeryTeamDirectory>();
+            _ = services.AddTransient<AppointmentPresentation>();
             _ = services.AddTransient<IClinicDashboardQueries, ClinicDashboardQueries>();
             _ = services.AddTransient<IProjectObjectMaterializedViewRefresher, SurgeryMaterializedViewRefresher>();
             _ = services.AddSingleton(new ProjectObjectTypeDefinition(SurgeryObjectTypes.OwnerEntityType, SurgeryObjectTypes.ObjectType));

@@ -280,7 +280,7 @@ export function useClinicAssistantConversationSurface(
   );
 
   const submit = useCallback(
-    async (message: string) => {
+    async (message: string, contextualMessage = message) => {
       const submittedScope = activeScope.current;
       const requestId = requestSequence.current + 1;
       requestSequence.current = requestId;
@@ -295,7 +295,7 @@ export function useClinicAssistantConversationSurface(
         ...(presented.length > 0 ? [{ kind: "Presented", surfaces: presented } as const] : []),
         { kind: "UserMessage", content: message },
       ]);
-      appendResult(await conversation.submit(message), submittedScope, message, requestId);
+      appendResult(await conversation.submit(contextualMessage), submittedScope, message, requestId);
     },
     [appendResult, conversation, surface.surfaces],
   );

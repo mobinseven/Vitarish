@@ -29,6 +29,7 @@ public sealed record AgentRuntimeExecutionEnvelope(
     string? CallbackSignature = null)
 {
     public const int CurrentVersion = 1;
+    public const string AgentKeyMetadataKey = "agentKey";
     public const int CurrentCredentialVersion = 1;
 
     public AgentRuntimeExecutionEnvelope WithoutCallbackSignature() => this with { CallbackSignature = null };
@@ -54,7 +55,7 @@ public sealed record AgentRuntimeExecutionEnvelope(
             ["conversationId"] = ConversationId,
             ["subjectKind"] = SubjectKind,
             ["subjectId"] = SubjectId,
-            ["agentKey"] = AgentKey
+            [AgentKeyMetadataKey] = AgentKey
         };
         if (PatientNationalId is not null) metadata["patientNationalId"] = PatientNationalId;
         return new AgentExecutionContext(ExecutionId, metadata) { Envelope = this };
@@ -76,7 +77,7 @@ public sealed record AgentRuntimeExecutionEnvelope(
         return new(
             CurrentVersion,
             RequiredExecutionId(context),
-            Required("agentKey"),
+            Required(AgentKeyMetadataKey),
             Required("tenantId"),
             Required("practiceId"),
             Required("subjectKind"),

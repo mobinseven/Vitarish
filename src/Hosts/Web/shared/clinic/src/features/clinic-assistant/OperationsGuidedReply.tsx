@@ -2,7 +2,7 @@
 
 import { Button, Tooltip } from "@heroui/react";
 import { GoalChecklist, InteractiveOptionPicker, type GuidedSurfaceActionGroup, type GuidedSurfaceSurfaceResponse, type InteractiveQuestion } from "@vitarish/intelligence";
-import { AssistantPresentedSurfaces } from "./AssistantPresentedSurfaces";
+import { AssistantPresentedSurfaces, type AssistantPresentedSurfacesProps } from "./AssistantPresentedSurfaces";
 import { FaIcon } from "@vitarish/ui";
 import { useClinicGetSetupProgress } from "../../api/generated/clinic/clinic";
 import { useLocalizedText } from "../../localization";
@@ -14,6 +14,7 @@ export interface OperationsGuidedReplyProps {
   surfaces?: readonly GuidedSurfaceSurfaceResponse[];
   /** Opens a patient a presented search shows. */
   onSelectCandidate?: (candidateToken: string) => void;
+  appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
   question: InteractiveQuestion | null;
   nextAction: string | null;
   /** Changes whenever a new message is sent, so an answered question resets. */
@@ -32,6 +33,7 @@ export function OperationsGuidedReply({
   actionGroups,
   surfaces = [],
   onSelectCandidate,
+  appointmentSelection,
   question,
   nextAction,
   turnKey,
@@ -57,7 +59,7 @@ export function OperationsGuidedReply({
           />
         </div>
       ) : null}
-      <AssistantPresentedSurfaces surfaces={surfaces} onSelectCandidate={onSelectCandidate} />
+      <AssistantPresentedSurfaces surfaces={surfaces} onSelectCandidate={onSelectCandidate} appointmentSelection={appointmentSelection} />
       {actionGroups.map((group) => (
         <OperationsActionGroup key={`${group.agentRunId}:${group.actionIds[0]}`} actionIds={group.actionIds} onReplaced={replaceAction} />
       ))}

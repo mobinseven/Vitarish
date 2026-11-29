@@ -2,6 +2,10 @@ using FluentAssertions;
 using Moq;
 using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Application.AgentCapabilities;
+using Vitarish.Appointments.Domain.Dto;
+using Vitarish.Clinic.Application.Abstractions;
+using Vitarish.Clinic.Application.Assistant.Presentation;
+using Vitarish.Clinic.Domain.Models;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Operations;
@@ -223,7 +227,9 @@ public sealed class OperationsAgentCapabilityTests
     public async Task An_unreadable_date_is_returned_to_the_model_as_a_correctable_tool_error(string dateFrom)
     {
         Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
-        ListOperationsAppointmentsTool handler = new(scheduling.Object);
+        ListOperationsAppointmentsTool handler = new(scheduling.Object, new(
+            Mock.Of<IAccessControlledShiftManager>(), Mock.Of<IServiceManager>(),
+            Mock.Of<IServiceProviderManager>(), Mock.Of<IPatientDirectory>()));
         AssistantContext context = new(
             "practice-1", Guid.Empty, "owner-1", new HashSet<string>(StringComparer.Ordinal),
             AssistantOperationsScope.TenantOwnerRole, "en-US", "UTC", "conversation-1", SubjectKind: "practice");
@@ -239,6 +245,57 @@ public sealed class OperationsAgentCapabilityTests
         result.IsError.Should().BeTrue();
         result.Output.Should().Contain("dateFrom must be a Gregorian date written as yyyy-MM-dd");
         scheduling.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Appointment_identity_is_presented_for_each_reservation_and_stays_out_of_model_output()
+    {
+        Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
+        Mock<IAccessControlledShiftManager> shifts = new(MockBehavior.Strict);
+        Mock<IServiceManager> services = new(MockBehavior.Strict);
+        Mock<IServiceProviderManager> providers = new(MockBehavior.Strict);
+        Mock<IPatientDirectory> patients = new(MockBehavior.Strict);
+        DateOnly date = new(2030, 1, 2);
+        ReservationReadDto first = Fixture("First patient", "Exam", "First provider");
+        ReservationReadDto second = Fixture("Second patient", "Follow-up", "Second provider");
+        ReservationReadDto incomplete = new() { Id = Guid.NewGuid(), ShiftId = Guid.NewGuid(), Date = date };
+        shifts.Setup(query => query.GetAsync(incomplete.ShiftId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EntityResult<ShiftReadDto>.Failure());
+        scheduling.Setup(capability => capability.ListAppointmentsAsync(It.IsAny<AgentSchedulingContext>(),
+                It.IsAny<AgentAppointmentListRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSchedulingResult<IReadOnlyList<ReservationReadDto>>(AgentSchedulingStatus.Succeeded, [first, second, incomplete]));
+
+        ListOperationsAppointmentsTool tool = new(scheduling.Object, new(shifts.Object, services.Object, providers.Object, patients.Object));
+        AgentToolResult result = await tool.ExecuteAsync(
+            new("call-1", ClinicPresentableToolNames.ListOperationsAppointments, "{}"), PracticeExecution());
+
+        result.Output.Should().NotContain("First patient").And.NotContain(first.ReservingPartyId);
+        result.Output.Should().NotContain("Second provider").And.NotContain("Follow-up");
+        result.Presentation!.Records.Select(record => record.Reference)
+            .Should().Equal(first.Id.ToString(), second.Id.ToString(), incomplete.Id.ToString());
+        result.Presentation.Records[0].Fields["patientName"].Value.GetString().Should().Be("First patient");
+        result.Presentation.Records[0].Fields["serviceName"].Value.GetString().Should().Be("Exam");
+        result.Presentation.Records[1].Fields["patientName"].Value.GetString().Should().Be("Second patient");
+        result.Presentation.Records[1].Fields["serviceName"].Value.GetString().Should().Be("Follow-up");
+        result.Presentation.Records[1].Fields["providerName"].Value.GetString().Should().Be("Second provider");
+        result.Presentation.Records[2].Fields["providerName"].Value.GetString().Should().BeNull();
+
+        ReservationReadDto Fixture(string patient, string service, string provider)
+        {
+            Guid patientId = Guid.NewGuid();
+            Guid serviceId = Guid.NewGuid();
+            Guid providerId = Guid.NewGuid();
+            Guid shiftId = Guid.NewGuid();
+            shifts.Setup(query => query.GetAsync(shiftId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(EntityResult<ShiftReadDto>.Success(new() { ServiceId = serviceId, ServiceProviderId = providerId }));
+            services.Setup(query => query.GetAsync(serviceId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(EntityResult<ServiceReadDto>.Success(new() { Name = service }));
+            providers.Setup(query => query.GetAsync(providerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(EntityResult<ServiceProviderReadDto>.Success(new() { Name = provider }));
+            patients.Setup(query => query.FindByIdAsync(patientId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PatientView { Id = patientId, Name = patient });
+            return new() { Id = Guid.NewGuid(), ShiftId = shiftId, Date = date, ReservingPartyId = patientId.ToString() };
+        }
     }
 
     private static AgentExecutionContext PracticeExecution() => new("run-1", new Dictionary<string, string>

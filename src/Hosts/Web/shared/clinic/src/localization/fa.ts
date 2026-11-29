@@ -288,6 +288,13 @@ export const clinicFaMessages = {
       running: "دستیار در حال کار است…",
       stop: "توقف انتظار برای این پاسخ",
       stopped: "متوقف شد. کارهایی که دستیار انجام داده بود باقی می‌مانند.",
+      appointmentContext: {
+        unavailable: "در دسترس نیست",
+        select: "انتخاب نوبت برای ادامهٔ گفتگو",
+        selected: "نوبت انتخاب‌شده: {appointment}",
+        clear: "لغو انتخاب نوبت",
+        request: "این پرسش دربارهٔ نوبت با شناسهٔ رزرو {reference} است: {message}",
+      },
       todayCount: {
         label: "تعداد نوبت‌های امروز",
         one: "امروز {count} نوبت دارید.",
@@ -322,6 +329,9 @@ export const clinicFaMessages = {
     },
     assistantSurface: {
       fields: {
+        patientName: "بیمار",
+        serviceName: "خدمت",
+        providerName: "ارائه‌دهنده",
         dateOfBirth: "تاریخ تولد",
         maskedPhone: "تلفن",
         maskedIdentification: "کد ملی",

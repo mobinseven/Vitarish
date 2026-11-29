@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Vitarish.Intelligence.Application.GuidedSurfaces;
 using Vitarish.Intelligence.Application.Agents;
 
 namespace Vitarish.E2e.Infrastructure.Events;
@@ -15,7 +16,7 @@ namespace Vitarish.E2e.Infrastructure.Events;
 /// <c>track</c> counts the run's start, completion and cancellation; <c>release</c> opens gates; <c>report</c>
 /// answers with those counters. Gates and tracks belong to the scenario that names them.
 /// </summary>
-internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state) : IAgentRunner
+internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, PresentableResultPublisher presentations) : IAgentRunner
 {
     public const string ScriptPrefix = "e2e-script:";
 
@@ -98,6 +99,31 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state) : IAgen
                 if (progress is not null)
                     await progress.StageAsync(new(AgentTurnStage.ToolCompleted, index + 1), cancellationToken);
                 executions.Add(new AgentToolExecution(call.Tool, callId, toolResult.Output, toolResult.IsError, arguments));
+                if (script.PresentListFields is { } fields && index == (script.Calls?.Count ?? 0) - 1)
+                {
+                    AgentToolResult published = await presentations.PublishAsync(context.Metadata?.GetValueOrDefault(AgentRuntimeExecutionEnvelope.AgentKeyMetadataKey) ?? string.Empty, call.Tool, context.ExecutionId, toolResult, cancellationToken);
+                    using JsonDocument output = JsonDocument.Parse(published.Output);
+                    if (!output.RootElement.TryGetProperty(PresentableResultPublisher.OutputProperty, out JsonElement presentation))
+                        return Failure(AgentRunErrorCode.InvalidRequest, "The last scripted tool did not publish a list.");
+                    string? handle = presentation.GetProperty("handle").GetString();
+                    IAgentTool? surfaceTool = tools.FirstOrDefault(candidate => candidate.Definition.Name == PresentSurfaceTool.Name);
+                    if (surfaceTool is null)
+                        return Failure(AgentRunErrorCode.UnknownTool, "The scripted agent cannot present a surface.");
+                    string surfaceId = $"{callId}-surface";
+                    string surfaceArguments = JsonSerializer.Serialize(new
+                    {
+                        surface = new { components = new[] { new { id = "root", component = "RecordList", result = new { path = $"/{handle}" }, fields } } }
+                    }, ScriptJson);
+                    var validated = new Dictionary<string, string>(context.Metadata ?? new Dictionary<string, string>(), StringComparer.Ordinal)
+                    {
+                        [PresentSurfaceTool.ValidatedMetadataKey] = "true"
+                    };
+                    AgentToolResult surfaceResult = await surfaceTool.ExecuteAsync(
+                        new AgentToolCall(surfaceId, PresentSurfaceTool.Name, surfaceArguments), context with { Metadata = validated }, cancellationToken);
+                    if (surfaceResult.IsError)
+                        return Failure(AgentRunErrorCode.InvalidRequest, "The scripted surface could not be presented.");
+                    executions.Add(new(PresentSurfaceTool.Name, surfaceId, surfaceResult.Output, false, surfaceArguments));
+                }
             }
 
             if (track is not null)
@@ -134,7 +160,8 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state) : IAgen
         IReadOnlyList<ScriptStep>? Steps = null,
         string? Track = null,
         IReadOnlyList<string>? Release = null,
-        bool Report = false);
+        bool Report = false,
+        IReadOnlyList<string>? PresentListFields = null);
 
     private sealed record ScriptCall(string Tool, JsonElement Arguments);
 

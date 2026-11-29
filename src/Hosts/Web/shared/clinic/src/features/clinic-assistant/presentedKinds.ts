@@ -2,6 +2,9 @@
  * The record kinds Clinic assistant surfaces show. The values are owned by the Clinic presentations on the server
  * (`ClinicPresentedRecordKinds`); this mirror is the web's single copy.
  */
+// Field keys from the server-owned appointment presentation.
+export const appointmentIdentityFields = ["patientName", "serviceName", "providerName"] as const;
+
 export const clinicPresentedKinds = {
   patientCandidate: "clinic.patient-candidate",
   patientProfile: "clinic.patient-profile",

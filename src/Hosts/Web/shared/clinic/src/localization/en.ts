@@ -288,6 +288,13 @@ export const clinicEnMessages = {
       running: "The assistant is working…",
       stop: "Stop waiting for this reply",
       stopped: "Stopped. Anything the assistant already did is kept.",
+      appointmentContext: {
+        unavailable: "Unavailable",
+        select: "Select appointment for follow-up",
+        selected: "Selected appointment: {appointment}",
+        clear: "Clear selected appointment",
+        request: "For my follow-up, use the authorized appointment with reservation ID {reference}. My question: {message}",
+      },
       todayCount: {
         label: "Today's appointment count",
         one: "You have {count} appointment today.",
@@ -322,6 +329,9 @@ export const clinicEnMessages = {
     },
     assistantSurface: {
       fields: {
+        patientName: "Patient",
+        serviceName: "Service",
+        providerName: "Provider",
         dateOfBirth: "Date of birth",
         maskedPhone: "Phone",
         maskedIdentification: "National ID",

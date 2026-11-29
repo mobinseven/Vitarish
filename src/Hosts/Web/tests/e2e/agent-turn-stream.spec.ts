@@ -6,6 +6,7 @@ import { authenticationAntiforgeryGet } from "../../shared/auth/src/api/generate
 import { twoHostE2eLocaleEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
 import { getLocaleDirection } from "../../shared/localization/src/locales";
+import { appointmentIdentityFields } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { StreamChunkKindValue } from "../../shared/intelligence/src/api/intelligence/agentTurnFrames";
 import {
@@ -352,4 +353,65 @@ test("a streamed operations turn shows no prepared action before it completes an
   await expect(activity).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("agent-stream-reply.png") });
   expect((await control(page))[track]).toEqual({ started: 1, completed: 1, canceled: 0 });
+});
+
+
+test("a presented appointment can be selected by keyboard for a contextual follow-up", async ({ page }, testInfo) => {
+  const clinic = clinicMessageCatalogs[locale].clinic;
+  const labels = clinic.assistantWorkspace.appointmentContext;
+  const [patientField, , providerField] = appointmentIdentityFields;
+  const fixturePatient = "E2E Patient";
+  const reservationId = "5d1cecbf-a27a-4ef7-bf4c-4edaf7a8b5c2";
+  const followUp = locale === "fa" ? "وضعیت این نوبت چیست؟" : "What is its status?";
+  const answer = locale === "fa" ? "این نوبت تأیید شده است." : "This appointment is confirmed.";
+  await signIn(page);
+  await page.goto(ClinicRoutes.Clinic.Assistant, { waitUntil: "domcontentloaded" });
+
+  const prompt = clinic.assistantWorkspace.suggestions.items.todaySchedule.prompt;
+  const firstScript = script({
+    calls: [{ tool: "list_operations_appointments", arguments: {} }],
+    presentListFields: ["status", "estimatedSessionMinutes"],
+    result: messageResult(prompt),
+  });
+  let contextualRequest: TurnRequest | undefined;
+  await page.route((url) => url.pathname === streamPath || url.pathname === runPath, async (route) => {
+    const body = route.request().postDataJSON() as TurnRequest;
+    if (body.message === prompt) {
+      await route.continue({ postData: JSON.stringify({ ...body, message: firstScript }) });
+      return;
+    }
+    contextualRequest = body;
+    await route.continue({
+      postData: JSON.stringify({
+        ...body,
+        message: script({
+          calls: [{ tool: "get_operations_appointment", arguments: { id: reservationId } }],
+          result: messageResult(answer),
+        }),
+      }),
+    });
+  });
+  await sendFromComposer(page, prompt);
+
+  await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(locale));
+  const row = page.getByRole("button", { name: new RegExp(fixturePatient) });
+  await expect(row).toHaveAccessibleName(new RegExp(`${clinic.assistantSurface.fields[patientField]}: ${fixturePatient}`));
+  const identity = row.getByText(new RegExp(clinic.assistantSurface.fields[providerField]));
+  await expect(identity).toBeVisible();
+  expect(await identity.evaluate((details) => details.scrollWidth <= details.clientWidth)).toBe(true);
+  await row.focus();
+  await row.press("Enter");
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("status").filter({ hasText: fixturePatient })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("appointment-context.png"), animations: "disabled" });
+
+  await sendFromComposer(page, followUp);
+  await expect(page.getByText(answer, { exact: true })).toBeVisible({ timeout: turnTimeoutMilliseconds });
+  expect(contextualRequest).toMatchObject({
+    agentKey: operationsAgentKey,
+    conversationId: expect.any(String),
+    message: labels.request.replace("{reference}", reservationId).replace("{message}", followUp),
+  });
+  await expect(page.getByText(followUp, { exact: true })).toBeVisible();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
 });
