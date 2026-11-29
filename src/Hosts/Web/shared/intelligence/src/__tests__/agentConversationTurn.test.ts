@@ -1,6 +1,7 @@
 import { ApiError } from "@vitarish/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AgentTurnActivityStep,
   AgentTurnCanceledError,
   AgentTurnFailedError,
   isConversationNotFound,
@@ -105,6 +106,20 @@ describe("runAgentConversationTurn", () => {
       ]);
       expect(intelligenceStreamAgentConversation).toHaveBeenCalledWith(request, { responseType: "stream" }, signal);
       expect(intelligenceRunAgentConversation).not.toHaveBeenCalled();
+    });
+
+    it("reports only known public activity stages, separately from answer text", async () => {
+      streamReturns(
+        frame(StreamChunkKindValue.Started, 0),
+        frame(StreamChunkKindValue.Progress, 1, { delta: { stage: AgentTurnActivityStep.ToolStarted, ordinal: 1 } }),
+        frame(StreamChunkKindValue.Progress, 2, { delta: { stage: 999, ordinal: 1 } }),
+        delta(3, "partial"),
+        completed(4),
+      );
+      const steps: AgentTurnActivityStep[] = [];
+      await expect(runAgentConversationTurn(request, { onActivityStep: (step) => steps.push(step) }))
+        .resolves.toMatchObject({ conversationId: "streamed" });
+      expect(steps).toEqual([AgentTurnActivityStep.Started, AgentTurnActivityStep.ToolStarted]);
     });
 
     it("treats a stream that ends without a terminal frame as an unknown outcome", async () => {

@@ -70,6 +70,7 @@ export {
   runAgentConversationTurn,
   UnknownTurnOutcomeError,
 } from "./api/intelligence/agentConversationTurn";
+export { AgentTurnActivityStep } from "./api/intelligence/agentConversationTurn";
 export type { AgentConversationTurnOptions, ProvisionalAnswer } from "./api/intelligence/agentConversationTurn";
 export { AgentTurnStreamError, IntelligenceErrorCodeValue, readAgentTurnFrames, StreamChunkKindValue } from "./api/intelligence/agentTurnFrames";
 export type { AgentTurnFrame, AgentTurnStreamViolation } from "./api/intelligence/agentTurnFrames";

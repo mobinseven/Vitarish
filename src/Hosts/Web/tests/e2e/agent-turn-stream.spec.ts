@@ -19,7 +19,6 @@ const antiforgeryPath = generatedOperationPath(authenticationAntiforgeryGet);
 const runPath = generatedOperationPath(intelligenceRunAgentConversation);
 const streamPath = generatedOperationPath(intelligenceStreamAgentConversation);
 const operationsMessages = clinicMessageCatalogs.en.clinic.operationsAssistant;
-const workspaceMessages = clinicMessageCatalogs.en.clinic.assistantWorkspace;
 
 // The E2E host replaces the model provider with a scripted runner (see E2eScriptedAgentRunner).
 const scriptPrefix = "e2e-script:";
@@ -331,7 +330,12 @@ test("a streamed operations turn shows no prepared action before it completes an
 
   // The runner holds the provider silent: the page shows the working state and neither the reply nor any action.
   await expect.poll(async () => (await control(page))[track]?.started, { timeout: turnTimeoutMilliseconds }).toBe(1);
-  await expect(page.getByLabel(workspaceMessages.running).first()).toBeVisible();
+  const activity = page.getByRole("button", { name: operationsMessages.activity.title });
+  await expect(page.getByRole("status").filter({ hasText: operationsMessages.activity.preparing })).toBeVisible();
+  await activity.focus();
+  await activity.press("Enter");
+  await expect(page.getByRole("listitem").filter({ hasText: operationsMessages.activity.started })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("agent-stream-activity.png") });
   await expect(page.getByText(operationsMessages.reviewTitle, { exact: true })).toHaveCount(0);
   await expect(page.getByText(reply, { exact: true })).toHaveCount(0);
   expect(streamRequests).toHaveLength(1);
@@ -339,6 +343,7 @@ test("a streamed operations turn shows no prepared action before it completes an
   await control(page, [gate]);
   await expect(page.getByText(reply, { exact: true })).toBeVisible({ timeout: turnTimeoutMilliseconds });
   await expect(page.getByText(operationsMessages.reviewTitle, { exact: true }).first()).toBeVisible();
+  await expect(activity).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("agent-stream-reply.png") });
   expect((await control(page))[track]).toEqual({ started: 1, completed: 1, canceled: 0 });
 });

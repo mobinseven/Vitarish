@@ -1,7 +1,8 @@
 "use client";
 
-import { ChatMessage, ChatMessageActions } from "@heroui-pro/react";
-import type { ActiveTurnProvisionalAnswer } from "@vitarish/intelligence";
+import { Button, Disclosure, Tooltip } from "@heroui/react";
+import { ChainOfThought, ChatMessage, ChatMessageActions } from "@heroui-pro/react";
+import { AgentTurnActivityStep, type ActiveTurnProvisionalAnswer } from "@vitarish/intelligence";
 import { FaIcon } from "@vitarish/ui";
 import { useLocalizedText } from "../../localization";
 
@@ -12,6 +13,43 @@ export function AssistantActivity() {
       <FaIcon icon="spinner" className="me-2" aria-hidden="true" />
       {t("clinic.clinicAssistant.running")}
     </p>
+  );
+}
+
+export function AssistantTurnActivity({ steps }: { steps: readonly AgentTurnActivityStep[] }) {
+  const { t } = useLocalizedText();
+  const labels = {
+    [AgentTurnActivityStep.Started]: t("clinic.operationsAssistant.activity.started"),
+    [AgentTurnActivityStep.ModelRoundStarted]: t("clinic.operationsAssistant.activity.preparing"),
+    [AgentTurnActivityStep.ToolStarted]: t("clinic.operationsAssistant.activity.toolStarted"),
+    [AgentTurnActivityStep.ToolCompleted]: t("clinic.operationsAssistant.activity.toolCompleted"),
+    [AgentTurnActivityStep.ValidatingResult]: t("clinic.operationsAssistant.activity.validating"),
+    [AgentTurnActivityStep.SavingConversation]: t("clinic.operationsAssistant.activity.saving"),
+  };
+  const title = t("clinic.operationsAssistant.activity.title");
+  const latest = steps.at(-1);
+  return (
+    <ChainOfThought isStreaming>
+      <Disclosure.Heading>
+        <Tooltip>
+          <Button slot="trigger" size="sm" variant="ghost">
+            <FaIcon icon="list-check" aria-hidden="true" />
+            {title}
+          </Button>
+          <Tooltip.Content>{title}</Tooltip.Content>
+        </Tooltip>
+      </Disclosure.Heading>
+      <p role="status" aria-atomic="true" className="text-sm text-muted">
+        {latest === undefined ? null : labels[latest]}
+      </p>
+      <ChainOfThought.Content>
+        <ChainOfThought.Steps role="list">
+          {steps.map((step, index) => (
+            <ChainOfThought.Step key={index} role="listitem" label={labels[step]} children={null} />
+          ))}
+        </ChainOfThought.Steps>
+      </ChainOfThought.Content>
+    </ChainOfThought>
   );
 }
 
