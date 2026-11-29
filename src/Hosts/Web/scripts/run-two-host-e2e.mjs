@@ -11,6 +11,7 @@ import { signInUrlEnvironmentKey } from "../shared/journey/src/signInHost.ts";
 import { apiProxyTargetEnvironmentKey, browserApiBaseEnvironmentKey } from "./api-proxy-rewrites.mjs";
 import {
   twoHostE2eApiOriginEnvironmentKey,
+  twoHostE2eAgentSharedSecretEnvironmentKey,
   twoHostE2eArtifactDirectoryEnvironmentKey,
   twoHostE2eClinicOrigin,
   twoHostE2eGrepEnvironmentKey,
@@ -406,7 +407,7 @@ async function run() {
     VITARISH_E2E_EMAIL_CHANGE_USERNAME: "e2e-email-change-user",
     VITARISH_E2E_PASSWORD: password,
     [twoHostE2eFileTransferAuditKeyEnvironmentKey]: fileTransferAuditKey,
-    VITARISH_E2E_AGENT_SHARED_SECRET: agentSharedSecret,
+    [twoHostE2eAgentSharedSecretEnvironmentKey]: agentSharedSecret,
     VITARISH_E2E_SMTP_CAPTURE_PATH: smtpCapturePath,
     [twoHostE2eSmsCapturePathEnvironmentKey]: smsCapturePath,
     [twoHostE2eArtifactDirectoryEnvironmentKey]: artifactDirectory,
@@ -419,7 +420,7 @@ async function run() {
   // can be reused by any later run; those values reach the servers only when they start.
   for (const key of [
     "VITARISH_E2E_PASSWORD",
-    "VITARISH_E2E_AGENT_SHARED_SECRET",
+    twoHostE2eAgentSharedSecretEnvironmentKey,
     "VITARISH_E2E_SMTP_CAPTURE_PATH",
     twoHostE2eFileTransferAuditKeyEnvironmentKey,
     twoHostE2eSmsCapturePathEnvironmentKey,

@@ -1,7 +1,9 @@
 using System.Text.Json;
+using System.Globalization;
 using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Clinic.Application.Abstractions;
+using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
 
@@ -14,10 +16,6 @@ public sealed class AppointmentPresentation(
     IServiceProviderManager providers,
     IPatientDirectory patients)
 {
-    private const string PatientName = "patientName";
-    private const string ServiceName = "serviceName";
-    private const string ProviderName = "providerName";
-
     public async Task<AgentToolResult> AddAsync(
         AgentToolResult result,
         IReadOnlyList<ReservationReadDto> reservations,
@@ -40,42 +38,91 @@ public sealed class AppointmentPresentation(
         foreach (PresentableRecord record in presentation.Records)
         {
             ReservationReadDto reservation = byReference[record.Reference];
-            if (!shiftById.TryGetValue(reservation.ShiftId, out ShiftReadDto? shift))
-            {
-                shift = (await shifts.GetAsync(reservation.ShiftId, cancellationToken)).Value;
-                shiftById[reservation.ShiftId] = shift;
-            }
-
-            string? patientName = null;
-            if (Guid.TryParse(reservation.ReservingPartyId, out Guid patientId) && !patientNames.TryGetValue(patientId, out patientName))
-            {
-                patientName = (await patients.FindByIdAsync(patientId, cancellationToken))?.Name;
-                patientNames[patientId] = patientName;
-            }
-
-            string? serviceName = null;
-            if (shift?.ServiceId is Guid serviceId && !serviceNames.TryGetValue(serviceId, out serviceName))
-            {
-                serviceName = (await services.GetAsync(serviceId, cancellationToken)).Value?.Name;
-                serviceNames[serviceId] = serviceName;
-            }
-
-            string? providerName = null;
-            if (shift?.ServiceProviderId is Guid providerId && !providerNames.TryGetValue(providerId, out providerName))
-            {
-                providerName = (await providers.GetAsync(providerId, cancellationToken)).Value?.Name;
-                providerNames[providerId] = providerName;
-            }
+            AppointmentReviewDetails details = await ResolveDetailsAsync(
+                reservation,
+                shiftById,
+                serviceNames,
+                providerNames,
+                patientNames,
+                cancellationToken);
 
             var fields = new Dictionary<string, PresentableField>(record.Fields)
             {
-                [PatientName] = PresentableField.Text(patientName),
-                [ServiceName] = PresentableField.Text(serviceName),
-                [ProviderName] = PresentableField.Text(providerName)
+                [ClinicAssistantAppointmentFields.PatientName] = PresentableField.Text(details.PatientName),
+                [ClinicAssistantAppointmentFields.ServiceName] = PresentableField.Text(details.ServiceName),
+                [ClinicAssistantAppointmentFields.ProviderName] = PresentableField.Text(details.ProviderName),
+                [ClinicAssistantAppointmentFields.ShiftStartTime] = PresentableField.Text(details.ShiftStartTime?.ToString("HH:mm", CultureInfo.InvariantCulture)),
+                [ClinicAssistantAppointmentFields.TimeZone] = PresentableField.Text(details.TimeZone)
             };
             records.Add(record with { Fields = fields });
         }
 
         return result with { Presentation = presentation with { Records = records } };
     }
+
+    public Task<AppointmentReviewDetails> GetReviewDetailsAsync(
+        ReservationReadDto reservation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reservation);
+        return ResolveDetailsAsync(reservation, [], [], [], [], cancellationToken);
+    }
+
+    private async Task<AppointmentReviewDetails> ResolveDetailsAsync(
+        ReservationReadDto reservation,
+        Dictionary<Guid, ShiftReadDto?> shiftById,
+        Dictionary<Guid, string?> serviceNames,
+        Dictionary<Guid, string?> providerNames,
+        Dictionary<Guid, string?> patientNames,
+        CancellationToken cancellationToken)
+    {
+        if (!shiftById.TryGetValue(reservation.ShiftId, out ShiftReadDto? shift))
+        {
+            shift = (await shifts.GetAsync(reservation.ShiftId, cancellationToken)).Value;
+            shiftById[reservation.ShiftId] = shift;
+        }
+
+        string? patientName = null;
+        if (Guid.TryParse(reservation.ReservingPartyId, out Guid patientId) && !patientNames.TryGetValue(patientId, out patientName))
+        {
+            patientName = (await patients.FindByIdAsync(patientId, cancellationToken))?.Name;
+            patientNames[patientId] = patientName;
+        }
+
+        string? serviceName = null;
+        if (shift?.ServiceId is Guid serviceId && !serviceNames.TryGetValue(serviceId, out serviceName))
+        {
+            serviceName = (await services.GetAsync(serviceId, cancellationToken)).Value?.Name;
+            serviceNames[serviceId] = serviceName;
+        }
+
+        string? providerName = null;
+        if (shift?.ServiceProviderId is Guid providerId && !providerNames.TryGetValue(providerId, out providerName))
+        {
+            providerName = (await providers.GetAsync(providerId, cancellationToken)).Value?.Name;
+            providerNames[providerId] = providerName;
+        }
+
+        return new(
+            string.IsNullOrWhiteSpace(patientName) ? null : patientName,
+            string.IsNullOrWhiteSpace(serviceName) ? null : serviceName,
+            string.IsNullOrWhiteSpace(providerName) ? null : providerName,
+            reservation.Date == default ? null : reservation.Date,
+            shift?.StartTime,
+            string.IsNullOrWhiteSpace(shift?.TimeZone) ? null : shift.TimeZone,
+            Enum.IsDefined(reservation.Status) ? reservation.Status.ToString() : null,
+            reservation.EstimatedSessionLength is { } duration && duration > TimeSpan.Zero
+                ? duration.TotalMinutes
+                : null);
+    }
 }
+
+public sealed record AppointmentReviewDetails(
+    string? PatientName,
+    string? ServiceName,
+    string? ProviderName,
+    DateOnly? Date,
+    TimeOnly? ShiftStartTime,
+    string? TimeZone,
+    string? Status,
+    double? EstimatedSessionMinutes);

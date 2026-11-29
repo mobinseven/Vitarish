@@ -50,7 +50,14 @@ public sealed class ReviseAssistantActionTests
             new AssistantActionCommitterRegistry(committers),
             registry,
             _preparation,
+            new UnchangedReviewProjector(),
             _time);
+    }
+
+    private sealed class UnchangedReviewProjector : IAssistantActionReviewProjector
+    {
+        public Task<AssistantAction> ProjectAsync(AssistantContext context, AssistantAction action, CancellationToken cancellationToken) =>
+            Task.FromResult(action);
     }
 
     private static PreparedAction Seed(

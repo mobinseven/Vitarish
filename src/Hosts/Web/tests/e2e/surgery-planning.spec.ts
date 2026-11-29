@@ -4,14 +4,14 @@ import { dirname } from "node:path";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { clinicPresentedKinds } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
-import { twoHostE2eApiOriginEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eApiOriginEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { forwardedForHeaderName, signInToClinic } from "./signInHost";
 import { agentToolCallbackPath, signAgentCallback } from "./agentCallback";
 
 const ownerUsername = process.env.VITARISH_E2E_USERNAME ?? "e2e-owner";
 const password = process.env.VITARISH_E2E_PASSWORD;
 const apiOrigin = process.env[twoHostE2eApiOriginEnvironmentKey] ?? "https://localhost:7272";
-const agentSharedSecret = process.env.VITARISH_E2E_AGENT_SHARED_SECRET;
+const agentSharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
 // Seeded by the E2E host (E2eFixtureSeeder) for tenant A.
 const tenantAId = "9c8b6b3a-7d6e-4f75-a88d-7d3f5b1b0f92";
 const ownerUserId = "7b0f8d4d-3d6c-4d43-9f5e-9d5d3f9e6f4c";

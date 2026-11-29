@@ -56,13 +56,17 @@ public sealed record GetAssistantAction(Guid ActionId, AssistantContext Context)
 public sealed class GetAssistantActionHandler(
     PreparedActionLifecycle lifecycle,
     IAssistantActionCommitterRegistry committers,
-    AssistantCapabilityRegistry capabilityRegistry) : IRequestHandler<GetAssistantAction, AssistantActionResult>
+    AssistantCapabilityRegistry capabilityRegistry,
+    IAssistantActionReviewProjector reviewProjector) : IRequestHandler<GetAssistantAction, AssistantActionResult>
 {
-    public async Task<AssistantActionResult> Handle(GetAssistantAction request, CancellationToken cancellationToken) =>
-        ClinicPreparedActionMapping.ToClinic(await lifecycle.GetAsync(
+    public async Task<AssistantActionResult> Handle(GetAssistantAction request, CancellationToken cancellationToken)
+    {
+        AssistantActionResult result = ClinicPreparedActionMapping.ToClinic(await lifecycle.GetAsync(
             request.ActionId,
             new ClinicPreparedActionApp(request.Context, capabilityRegistry, committers),
             cancellationToken));
+        return await AssistantActionReviewProjection.ProjectAuthorizedActionAsync(result, request.Context, reviewProjector, cancellationToken);
+    }
 }
 
 public sealed record ReviseAssistantAction(Guid ActionId, AssistantContext Context, string ArgumentsJson)
@@ -78,16 +82,20 @@ public sealed class ReviseAssistantActionHandler(
     IAssistantActionCommitterRegistry committers,
     AssistantCapabilityRegistry capabilityRegistry,
     IAssistantActionPreparation preparation,
+    IAssistantActionReviewProjector reviewProjector,
     TimeProvider timeProvider) : IRequestHandler<ReviseAssistantAction, AssistantActionResult>
 {
     private const string OperationProperty = "operation";
 
-    public async Task<AssistantActionResult> Handle(ReviseAssistantAction request, CancellationToken cancellationToken) =>
-        ClinicPreparedActionMapping.ToClinic(await lifecycle.ReviseAsync(
+    public async Task<AssistantActionResult> Handle(ReviseAssistantAction request, CancellationToken cancellationToken)
+    {
+        AssistantActionResult result = ClinicPreparedActionMapping.ToClinic(await lifecycle.ReviseAsync(
             request.ActionId,
             new ClinicPreparedActionApp(request.Context, capabilityRegistry, committers),
             (original, ct) => PrepareReplacementAsync(request, original, ct),
             cancellationToken));
+        return await AssistantActionReviewProjection.ProjectAuthorizedActionAsync(result, request.Context, reviewProjector, cancellationToken);
+    }
 
     private async Task<PreparedAction?> PrepareReplacementAsync(
         ReviseAssistantAction request,
@@ -136,5 +144,21 @@ public sealed class ReviseAssistantActionHandler(
         {
             return false;
         }
+    }
+}
+
+internal static class AssistantActionReviewProjection
+{
+    public static async Task<AssistantActionResult> ProjectAuthorizedActionAsync(
+        AssistantActionResult result,
+        AssistantContext context,
+        IAssistantActionReviewProjector reviewProjector,
+        CancellationToken cancellationToken)
+    {
+        if (result.Action is not { } action)
+            return result;
+
+        AssistantAction projected = await reviewProjector.ProjectAsync(context, action, cancellationToken);
+        return result with { Action = projected };
     }
 }

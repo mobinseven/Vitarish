@@ -6,7 +6,7 @@ import { useAuthSession } from "@vitarish/auth";
 import { AgentChatWorkspace, ConfirmDialog, FaIcon, PageHeader } from "@vitarish/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clinicGetTodayAppointmentCount, clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
-import { formatDate, useLocalizedText } from "../../localization";
+import { formatDate, formatDateTime, useLocalizedText } from "../../localization";
 import type { NavigationIntent } from "../../navigation";
 import { isSetupGoal, setupGoalIntents } from "../clinic-setup/setupGoals";
 import { AssistantActionList } from "./AssistantActions";
@@ -14,7 +14,13 @@ import { AssistantCandidateList } from "./AssistantCandidateList";
 import { AssistantComposer, AssistantErrorState, AssistantMessage, AssistantMessageList } from "./AssistantPanel";
 import { AssistantOutcomeUnknownState, AssistantProvisionalReply, AssistantTurnActivity } from "./AssistantStates";
 import { OperationsGuidedReply } from "./OperationsGuidedReply";
-import { appointmentIdentityFields } from "./presentedKinds";
+import {
+  appointmentDateDetailField,
+  appointmentDateTimeDetailField,
+  appointmentDetailFields,
+  appointmentIdentityFields,
+} from "./presentedKinds";
+import { formatAppointmentTimeOfDay } from "./appointmentPresentation";
 import type { PresentedRecord } from "@vitarish/intelligence";
 import { AssistantPresentedSurfaces, presentsPatientCandidates, type AssistantPresentedSurfacesProps } from "./AssistantPresentedSurfaces";
 import {
@@ -238,9 +244,23 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
       }
     : undefined;
   const selectedAppointmentLabel = selectedAppointment ? [
-    ...appointmentIdentityFields.map((field) => selectedAppointment.fields[field]?.value),
-    typeof selectedAppointment.title.value === "string" ? formatDate(selectedAppointment.title.value, locale) : null,
-  ].filter((value): value is string => typeof value === "string" && value.trim().length > 0).join(" · ") : "";
+    ...appointmentIdentityFields.map((field) => {
+      const value = selectedAppointment.fields[field]?.value;
+      const labelKey = `clinic.assistantSurface.fields.${field}`;
+      const label = t(labelKey as never);
+      return `${label === labelKey ? field : label}: ${typeof value === "string" && value.trim() ? value : t("clinic.assistantWorkspace.appointmentContext.unavailable")}`;
+    }),
+    ...(typeof selectedAppointment.title.value === "string" ? [
+      `${t(`clinic.assistantSurface.fields.${selectedAppointment.title.type === "DateTime" ? appointmentDateTimeDetailField : appointmentDateDetailField}` as never)}: ${selectedAppointment.title.type === "DateTime" ? formatDateTime(selectedAppointment.title.value, locale) : formatDate(selectedAppointment.title.value, locale)}`,
+    ] : []),
+    ...appointmentDetailFields.flatMap((field) => {
+      const value = selectedAppointment.fields[field]?.value;
+      const formatted = field === appointmentDetailFields[0]
+        ? formatAppointmentTimeOfDay(value, locale)
+        : typeof value === "string" && value.trim() ? value : null;
+      return formatted ? [`${t(`clinic.assistantSurface.fields.${field}` as never)}: ${formatted}`] : [];
+    }),
+  ].join(" · ") : "";
   const openGoal = onNavigate ? (goal: string) => { if (isSetupGoal(goal)) onNavigate(setupGoalIntents[goal]); } : undefined;
   const liveScope: SegmentScope = focus ? { kind: "patient", patientId: focus.patientId, name: focus.name } : { kind: "practice" };
   const isEmpty = !timeline.segments.length && !hasContent(active.snapshot) && !activeConversation.isPending;
@@ -312,12 +332,16 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
         composer={
           <div className="flex flex-col gap-2">
             {!focus && selectedAppointment ? (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span role="status">{t("clinic.assistantWorkspace.appointmentContext.selected", { appointment: selectedAppointmentLabel })}</span>
+              <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 text-sm sm:flex sm:flex-wrap">
+                <Chip className="justify-self-start" color="accent" size="sm" variant="soft">
+                  <FaIcon icon="calendar-check" aria-hidden="true" />
+                  <Chip.Label>{t("clinic.assistantWorkspace.appointmentContext.selected")}</Chip.Label>
+                </Chip>
+                <span role="status" className="col-span-2 row-start-2 min-w-0 flex-1 text-foreground [overflow-wrap:anywhere]">{selectedAppointmentLabel}</span>
                 <Tooltip>
-                  <Button size="sm" variant="ghost" onPress={() => setSelectedAppointment(null)} isDisabled={activeConversation.isPending}>
+                  <Button className="col-start-2 row-start-1" size="sm" variant="ghost" aria-label={t("clinic.assistantWorkspace.appointmentContext.clear")} onPress={() => setSelectedAppointment(null)} isDisabled={activeConversation.isPending}>
                     <FaIcon icon="xmark" aria-hidden="true" />
-                    {t("clinic.assistantWorkspace.appointmentContext.clear")}
+                    <span className="hidden sm:inline">{t("clinic.assistantWorkspace.appointmentContext.clear")}</span>
                   </Button>
                   <Tooltip.Content>{t("clinic.assistantWorkspace.appointmentContext.clear")}</Tooltip.Content>
                 </Tooltip>

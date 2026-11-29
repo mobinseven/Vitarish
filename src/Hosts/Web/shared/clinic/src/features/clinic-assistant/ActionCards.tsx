@@ -12,6 +12,8 @@ import {
 import { surgeryStatusLabelKeys } from "../../components/surgeries/SurgeryStatusChip";
 import type { SurgeryStatus } from "../../models/surgeries/surgeryModels";
 import { surgeryReminderOffsetLabel } from "../../models/surgeries/surgeryReminderOffset";
+import { AppointmentCancellationReview, readAppointmentReview } from "./AppointmentCancellationReview";
+import { operationsReviewActionTypes } from "./operationsActionTypes";
 import {
   asList,
   asNumber,
@@ -243,7 +245,7 @@ export function ClinicalEventActionCard({
   );
 }
 
-export function OperationsActionCard({ payload, expiresAt }: ActionCardProps) {
+export function OperationsActionCard({ payload, expiresAt, preparedActionType }: ActionCardProps & { preparedActionType?: string }) {
   const { t, locale } = useLocalizedText();
   const patient = asRecord(payload.patient);
   const appointment = asRecord(payload.appointment);
@@ -253,12 +255,16 @@ export function OperationsActionCard({ payload, expiresAt }: ActionCardProps) {
   const startTime = asText(shift.startTime);
   const endTime = asText(shift.endTime);
   const actionType = asText(payload.actionType);
+  const cancellationActionType = operationsReviewActionTypes.cancelAppointment;
+  const isAppointmentCancellation = (preparedActionType ?? actionType) === cancellationActionType;
+  const reviewMatchesActionType = preparedActionType === undefined || actionType === preparedActionType;
+  const appointmentReview = isAppointmentCancellation && reviewMatchesActionType ? readAppointmentReview(payload) : null;
   const actionLabels = {
     book_appointment: t("clinic.operationsAssistant.actions.bookAppointment"),
     reschedule_appointment: t("clinic.operationsAssistant.actions.rescheduleAppointment"),
-    cancel_appointment: t("clinic.operationsAssistant.actions.cancelAppointment"),
+    [operationsReviewActionTypes.cancelAppointment]: t("clinic.operationsAssistant.actions.cancelAppointment"),
     reject_appointment: t("clinic.operationsAssistant.actions.rejectAppointment"),
-    create_shift: t("clinic.operationsAssistant.actions.createShift"),
+    [operationsReviewActionTypes.createShift]: t("clinic.operationsAssistant.actions.createShift"),
     edit_shift: t("clinic.operationsAssistant.actions.editShift"),
     close_shift: t("clinic.operationsAssistant.actions.closeShift"),
     cancel_shift: t("clinic.operationsAssistant.actions.cancelShift"),
@@ -269,20 +275,30 @@ export function OperationsActionCard({ payload, expiresAt }: ActionCardProps) {
     Pending: t("clinic.operationsAssistant.states.pending"), Confirmed: t("clinic.operationsAssistant.states.confirmed"), Cancelled: t("clinic.operationsAssistant.states.cancelled"), Rejected: t("clinic.operationsAssistant.states.rejected"), Expired: t("clinic.operationsAssistant.states.expired"), Waitlisted: t("clinic.operationsAssistant.states.waitlisted"), Present: t("clinic.operationsAssistant.states.present"), Completed: t("clinic.operationsAssistant.states.completed"), Draft: t("clinic.operationsAssistant.states.draft"), Active: t("clinic.operationsAssistant.states.active"), Paused: t("clinic.operationsAssistant.states.paused"), Closed: t("clinic.operationsAssistant.states.closed"), Archived: t("clinic.operationsAssistant.states.archived"),
   } as const;
 
+  const actionLabel = isAppointmentCancellation
+    ? t("clinic.operationsAssistant.actions.cancelAppointment")
+    : actionType && actionType in actionLabels ? actionLabels[actionType as keyof typeof actionLabels] : actionType;
   return (
-    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <ReviewField label={t("clinic.operationsAssistant.fields.patient")} value={asText(patient.displayName)} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.maskedIdentification")} value={asText(patient.maskedIdentification)} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.maskedPhone")} value={asText(patient.maskedPhone)} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.date")} value={date ? formatDate(date, locale) : null} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.time")} value={startTime && endTime ? `${startTime}–${endTime}` : startTime} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.currentState")} value={currentState && currentState in stateLabels ? stateLabels[currentState as keyof typeof stateLabels] : currentState} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.proposedState")} value={actionType && actionType in actionLabels ? actionLabels[actionType as keyof typeof actionLabels] : actionType} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.service")} value={asText(shift.serviceName) ?? asText(shift.serviceId)} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.provider")} value={asText(shift.serviceProviderName) ?? asText(shift.serviceProviderId)} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.timeZone")} value={asText(shift.timeZone)} />
-      <ReviewField label={t("clinic.operationsAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} />
-    </dl>
+    <div className="flex flex-col gap-4">
+      {isAppointmentCancellation ? <AppointmentCancellationReview review={appointmentReview} /> : null}
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {!isAppointmentCancellation ? (
+          <>
+            <ReviewField label={t("clinic.operationsAssistant.fields.patient")} value={asText(patient.displayName)} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.maskedIdentification")} value={asText(patient.maskedIdentification)} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.maskedPhone")} value={asText(patient.maskedPhone)} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.date")} value={date ? formatDate(date, locale) : null} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.time")} value={startTime && endTime ? `${startTime}–${endTime}` : startTime} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.currentState")} value={currentState && currentState in stateLabels ? stateLabels[currentState as keyof typeof stateLabels] : currentState} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.service")} value={asText(shift.serviceName) ?? asText(shift.serviceId)} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.provider")} value={asText(shift.serviceProviderName) ?? asText(shift.serviceProviderId)} />
+            <ReviewField label={t("clinic.operationsAssistant.fields.timeZone")} value={asText(shift.timeZone)} />
+          </>
+        ) : null}
+        <ReviewField label={t("clinic.operationsAssistant.fields.proposedState")} value={actionLabel} />
+        <ReviewField label={t("clinic.operationsAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} />
+      </dl>
+    </div>
   );
 }
 
