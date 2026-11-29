@@ -6,7 +6,7 @@ import { useAuthSession } from "@vitarish/auth";
 import { AgentChatWorkspace, ConfirmDialog, FaIcon, PageHeader } from "@vitarish/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clinicGetTodayAppointmentCount, clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
-import { useLocalizedText } from "../../localization";
+import { formatDate, useLocalizedText } from "../../localization";
 import type { NavigationIntent } from "../../navigation";
 import { isSetupGoal, setupGoalIntents } from "../clinic-setup/setupGoals";
 import { AssistantActionList } from "./AssistantActions";
@@ -14,7 +14,9 @@ import { AssistantCandidateList } from "./AssistantCandidateList";
 import { AssistantComposer, AssistantErrorState, AssistantMessage, AssistantMessageList } from "./AssistantPanel";
 import { AssistantOutcomeUnknownState, AssistantProvisionalReply, AssistantTurnActivity } from "./AssistantStates";
 import { OperationsGuidedReply } from "./OperationsGuidedReply";
-import { AssistantPresentedSurfaces, presentsPatientCandidates } from "./AssistantPresentedSurfaces";
+import { appointmentIdentityFields } from "./presentedKinds";
+import type { PresentedRecord } from "@vitarish/intelligence";
+import { AssistantPresentedSurfaces, presentsPatientCandidates, type AssistantPresentedSurfacesProps } from "./AssistantPresentedSurfaces";
 import {
   forgetClinicAssistantSurface,
   hasStoredOperationsConversation,
@@ -102,6 +104,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
       && !readClinicAssistantSurface(operationsMemoryKey)?.messages.length
       && !timelineMemory.get(userId)?.segments.length,
   );
+  const [selectedAppointment, setSelectedAppointment] = useState<PresentedRecord | null>(null);
   const [selectionError, setSelectionError] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [newError, setNewError] = useState(false);
@@ -126,8 +129,11 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
       setTimeline((current) => ({ ...current, segments: [...current.segments, { id: nextSegmentId(), scope, snapshot: shown }] }));
       active.clearView();
     }
-    await active.submit(message);
-  }, [active, focus]);
+    const context = !focus && selectedAppointment
+      ? t("clinic.assistantWorkspace.appointmentContext.request", { reference: selectedAppointment.reference, message })
+      : message;
+    await active.submit(message, context);
+  }, [active, focus, selectedAppointment, t]);
 
   // The count comes straight from the practice schedule: no conversation, agent or provider is involved.
   const [isCounting, setCounting] = useState(false);
@@ -170,6 +176,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
           : current.segments,
         focus: { patientId: resolved.patientId, name, segmentId: nextSegmentId() },
       }));
+      setSelectedAppointment(null);
       setHandoff(operations.candidateMessage);
       operations.clearView();
     } catch {
@@ -197,6 +204,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
       if (focus) forgetClinicAssistantSurface(patientSurfaceMemoryKey(userId, focus.segmentId));
       await operations.deleteCurrent();
       setTimeline(emptyTimeline);
+      setSelectedAppointment(null);
       setContinuesEarlier(false);
       setConfirmNew(false);
     } catch {
@@ -223,6 +231,16 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
       }),
     }));
 
+  const appointmentSelection: AssistantPresentedSurfacesProps["appointmentSelection"] = !focus && !operationsConversation.isPending
+    ? {
+        reference: selectedAppointment?.reference,
+        select: (record) => setSelectedAppointment((current) => current?.reference === record.reference ? null : record),
+      }
+    : undefined;
+  const selectedAppointmentLabel = selectedAppointment ? [
+    ...appointmentIdentityFields.map((field) => selectedAppointment.fields[field]?.value),
+    typeof selectedAppointment.title.value === "string" ? formatDate(selectedAppointment.title.value, locale) : null,
+  ].filter((value): value is string => typeof value === "string" && value.trim().length > 0).join(" · ") : "";
   const openGoal = onNavigate ? (goal: string) => { if (isSetupGoal(goal)) onNavigate(setupGoalIntents[goal]); } : undefined;
   const liveScope: SegmentScope = focus ? { kind: "patient", patientId: focus.patientId, name: focus.name } : { kind: "practice" };
   const isEmpty = !timeline.segments.length && !hasContent(active.snapshot) && !activeConversation.isPending;
@@ -292,27 +310,41 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
           </Alert>
         ) : null}
         composer={
-          <AssistantComposer
-            scope={focus ? "patient" : "operations"}
-            disabled={activeConversation.isPending}
-            onSubmit={submit}
-            sessionKey={focus ? patientComposerSessionKey(focus.patientId) : operationsComposerSessionKey}
-            actions={activeConversation.isPending ? (
-              <Tooltip>
-                <Button isIconOnly size="sm" variant="tertiary" aria-label={t("clinic.assistantWorkspace.stop")} onPress={active.cancel}>
-                  <FaIcon icon="stop" aria-hidden="true" />
-                </Button>
-                <Tooltip.Content>{t("clinic.assistantWorkspace.stop")}</Tooltip.Content>
-              </Tooltip>
-            ) : !focus ? (
-              <Tooltip>
-                <Button isIconOnly size="sm" variant="tertiary" aria-label={t("clinic.assistantWorkspace.todayCount.label")} isDisabled={isCounting} onPress={() => void showTodayCount()}>
-                  <FaIcon icon="calendar-day" aria-hidden="true" />
-                </Button>
-                <Tooltip.Content>{t("clinic.assistantWorkspace.todayCount.label")}</Tooltip.Content>
-              </Tooltip>
+          <div className="flex flex-col gap-2">
+            {!focus && selectedAppointment ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span role="status">{t("clinic.assistantWorkspace.appointmentContext.selected", { appointment: selectedAppointmentLabel })}</span>
+                <Tooltip>
+                  <Button size="sm" variant="ghost" onPress={() => setSelectedAppointment(null)} isDisabled={activeConversation.isPending}>
+                    <FaIcon icon="xmark" aria-hidden="true" />
+                    {t("clinic.assistantWorkspace.appointmentContext.clear")}
+                  </Button>
+                  <Tooltip.Content>{t("clinic.assistantWorkspace.appointmentContext.clear")}</Tooltip.Content>
+                </Tooltip>
+              </div>
             ) : null}
-          />
+            <AssistantComposer
+              scope={focus ? "patient" : "operations"}
+              disabled={activeConversation.isPending}
+              onSubmit={submit}
+              sessionKey={focus ? patientComposerSessionKey(focus.patientId) : operationsComposerSessionKey}
+              actions={activeConversation.isPending ? (
+                <Tooltip>
+                  <Button isIconOnly size="sm" variant="tertiary" aria-label={t("clinic.assistantWorkspace.stop")} onPress={active.cancel}>
+                    <FaIcon icon="stop" aria-hidden="true" />
+                  </Button>
+                  <Tooltip.Content>{t("clinic.assistantWorkspace.stop")}</Tooltip.Content>
+                </Tooltip>
+              ) : !focus ? (
+                <Tooltip>
+                  <Button isIconOnly size="sm" variant="tertiary" aria-label={t("clinic.assistantWorkspace.todayCount.label")} isDisabled={isCounting} onPress={() => void showTodayCount()}>
+                    <FaIcon icon="calendar-day" aria-hidden="true" />
+                  </Button>
+                  <Tooltip.Content>{t("clinic.assistantWorkspace.todayCount.label")}</Tooltip.Content>
+                </Tooltip>
+              ) : null}
+            />
+          </div>
         }
       >
         <AssistantMessageList scope="operations" messages={[]}>
@@ -320,7 +352,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
           {timeline.segments.map((segment, index) => (
             <div key={segment.id} className="flex flex-col gap-6">
               {scopeDivider(segment.scope, timeline.segments[index - 1]?.scope)}
-              <MessageRun snapshot={segment.snapshot} scope={segment.scope.kind === "patient" ? "patient" : "operations"} />
+              <MessageRun appointmentSelection={segment.scope.kind === "practice" ? appointmentSelection : undefined} snapshot={segment.snapshot} scope={segment.scope.kind === "patient" ? "patient" : "operations"} />
               {segment.scope.kind === "patient" ? (
                 <>
                   <AssistantPresentedSurfaces surfaces={segment.snapshot.surface.surfaces} />
@@ -330,6 +362,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
                 <OperationsGuidedReply
                   actionGroups={segment.snapshot.actionGroups}
                   surfaces={segment.snapshot.surface.surfaces}
+                  appointmentSelection={appointmentSelection}
                   question={null}
                   nextAction={null}
                   turnKey={segment.id}
@@ -341,7 +374,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
             </div>
           ))}
           {timeline.segments.length ? scopeDivider(liveScope, timeline.segments.at(-1)?.scope) : focus ? scopeDivider(liveScope, undefined) : null}
-          <MessageRun snapshot={active.snapshot} scope={focus ? "patient" : "operations"} onRetry={active.lastMessage ? () => void active.retry() : undefined} />
+          <MessageRun appointmentSelection={appointmentSelection} snapshot={active.snapshot} scope={focus ? "patient" : "operations"} onRetry={active.lastMessage ? () => void active.retry() : undefined} />
           {!focus && operationsConversation.activity ? (
             <AssistantTurnActivity key={operationsConversation.activity.turnId} steps={operationsConversation.activity.steps} />
           ) : activeConversation.isPending ? (
@@ -371,6 +404,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
                 actionGroups={operations.actionGroups}
                 surfaces={operations.surfaces}
                 onSelectCandidate={(token) => void selectCandidate(token)}
+                appointmentSelection={appointmentSelection}
                 question={operations.question}
                 nextAction={operations.nextAction}
                 turnKey={operations.lastMessage}
@@ -402,7 +436,12 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
   );
 }
 
-function MessageRun({ snapshot, scope, onRetry }: { snapshot: ClinicAssistantSurfaceSnapshot; scope: "patient" | "operations"; onRetry?: () => void }) {
+function MessageRun({ snapshot, scope, onRetry, appointmentSelection }: {
+  snapshot: ClinicAssistantSurfaceSnapshot;
+  scope: "patient" | "operations";
+  onRetry?: () => void;
+  appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
+}) {
   return (
     <>
       {snapshot.messages.map((message, index) => (
@@ -411,6 +450,7 @@ function MessageRun({ snapshot, scope, onRetry }: { snapshot: ClinicAssistantSur
           message={message}
           scope={scope}
           copyable
+          appointmentSelection={appointmentSelection}
           onRetry={message.kind === "Failure" ? onRetry : undefined}
         />
       ))}

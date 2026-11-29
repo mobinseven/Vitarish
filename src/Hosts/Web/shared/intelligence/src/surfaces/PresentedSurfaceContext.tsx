@@ -17,6 +17,9 @@ export interface PresentedSurfaceAppearance {
   /** Opens a record's screen; records of kinds it returns false for are shown without an action. */
   canOpen?(record: PresentedRecord): boolean;
   openRecord?(record: PresentedRecord): void;
+  identityFields?(record: PresentedRecord): readonly string[];
+  missingIdentityLabel?: string;
+  selection?(record: PresentedRecord): { label: string; selected: boolean } | undefined;
   /** Opens the full screen behind a shortened list of the given kind. */
   showAll?(kind: string): void;
 }

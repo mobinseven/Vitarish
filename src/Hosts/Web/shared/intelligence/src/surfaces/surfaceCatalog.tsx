@@ -27,11 +27,16 @@ function useRecordText(record: PresentedRecord, fields: readonly string[]) {
   const appearance = usePresentedSurfaceAppearance();
   const status = (value: string) => appearance.statusLabel?.(record.kind, value) ?? value;
   const title = formatPresentedValue(record.title, locale, status) ?? "";
-  const facts = fields.slice(0, presentedFieldLimit).flatMap((field) => {
+  const identityFields = appearance.identityFields?.(record) ?? [];
+  const identity = identityFields.map((field) => {
+    const value = formatPresentedValue(record.fields[field], locale, status) ?? appearance.missingIdentityLabel;
+    return `${appearance.fieldLabel(record.kind, field)}: ${value}`;
+  });
+  const facts = fields.filter((field) => !identityFields.includes(field)).slice(0, presentedFieldLimit).flatMap((field) => {
     const value = formatPresentedValue(record.fields[field], locale, status);
     return value ? [`${appearance.fieldLabel(record.kind, field)}: ${value}`] : [];
   });
-  return { title, facts };
+  return { title, identity, facts };
 }
 
 function stringList(value: unknown): string[] {
@@ -41,9 +46,11 @@ function stringList(value: unknown): string[] {
 function RecordRow({ record, fields, variant }: { record: PresentedRecord; fields: readonly string[]; variant: "outline" | "secondary" }) {
   const { t } = useLocalizedText();
   const appearance = usePresentedSurfaceAppearance();
-  const { title, facts } = useRecordText(record, fields);
+  const { title, identity, facts } = useRecordText(record, fields);
+  const selection = appearance.selection?.(record);
   const openable = Boolean(appearance.openRecord) && (appearance.canOpen?.(record) ?? true);
   const icon = appearance.kindIcon?.(record.kind) ?? "file-lines";
+  const detailClassName = identity.length > 0 ? "w-full! whitespace-normal! [overflow-wrap:anywhere]" : undefined;
   const content = (
     <>
       {openable ? <PressableFeedback.Highlight /> : null}
@@ -52,7 +59,8 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
       </ItemCard.Icon>
       <ItemCard.Content>
         <ItemCard.Title>{title}</ItemCard.Title>
-        {facts.length > 0 ? <ItemCard.Description>{facts.join(" · ")}</ItemCard.Description> : null}
+        {identity.length > 0 ? <ItemCard.Description className={detailClassName}>{identity.join(" · ")}</ItemCard.Description> : null}
+        {facts.length > 0 ? <ItemCard.Description className={detailClassName}>{facts.join(" · ")}</ItemCard.Description> : null}
       </ItemCard.Content>
     </>
   );
@@ -62,9 +70,10 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   return (
     <Tooltip delay={400}>
       <ItemCard<"button">
-        className="relative w-full cursor-pointer overflow-hidden text-start transition-colors hover:bg-default"
-        variant={variant}
-        aria-label={t("intelligence.surface.openRecord", { title })}
+        className="relative w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft"
+        variant={selection ? "outline" : variant}
+        aria-pressed={selection?.selected}
+        aria-label={selection ? undefined : t("intelligence.surface.openRecord", { title })}
         render={(props) => (
           <button
             type="button"
@@ -78,7 +87,7 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
       >
         {content}
       </ItemCard>
-      <Tooltip.Content>{t("intelligence.surface.openRecordTooltip")}</Tooltip.Content>
+      <Tooltip.Content>{selection?.label ?? t("intelligence.surface.openRecordTooltip")}</Tooltip.Content>
     </Tooltip>
   );
 }

@@ -144,7 +144,7 @@ public sealed partial class PresentableResultPublisher(
         {
             if (JsonNode.Parse(result.Output) is not JsonObject output) return result;
             using JsonDocument document = JsonDocument.Parse(result.Output);
-            PresentableResult? presentable = presentation.Project(document.RootElement);
+            PresentableResult? presentable = result.Presentation ?? presentation.Project(document.RootElement);
             if (presentable is null || presentable.Records.Count == 0) return result;
 
             string handle = await store.SaveAsync(executionId, presentable, cancellationToken);

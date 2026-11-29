@@ -9,6 +9,9 @@ import {
   clinicGetTodayAppointmentCount,
   clinicResolveClinicAssistantCandidate,
 } from "../api/generated/clinic/clinic";
+import { GuidedSurfaceBlockKindResponse } from "../../../intelligence/src/api/generated/intelligence/model";
+import { presentedSurfaceCatalogId } from "../../../intelligence/src/surfaces/surfaceCatalog";
+import { appointmentIdentityFields, clinicPresentedKinds } from "../features/clinic-assistant/presentedKinds";
 import { ClinicAssistantWorkspace } from "../features/clinic-assistant/ClinicAssistantWorkspace";
 import { operationsConversationStorageKey } from "../features/clinic-assistant/operationsConversationStorageKey";
 import { LocalizationProvider, clinicMessageCatalogs } from "../localization";
@@ -79,6 +82,61 @@ describe("ClinicAssistantWorkspace", () => {
       message: text.suggestions.items.todaySchedule.prompt,
     });
     expect(screen.queryByRole("button", { name: new RegExp(text.suggestions.items.findPatient.title) })).toBeNull();
+  });
+
+  it("changes appointment context between two reservations on the same day and keeps the question readable", async () => {
+    userId = "appointment-context";
+    const first = "11111111-1111-1111-1111-111111111111";
+    const second = "22222222-2222-2222-2222-222222222222";
+    const kind = clinicPresentedKinds.appointment;
+    const record = (reference: string, names: readonly (string | null)[]) => ({
+      kind,
+      reference,
+      title: { type: "Date", value: "2030-01-02" },
+      fields: Object.fromEntries(appointmentIdentityFields.map((key, index) => [key, { type: "Text", value: names[index] }])),
+    });
+    const initialReply = reply("ops-appointment", "Here are the appointments.");
+    run.mockResolvedValueOnce({
+      ...initialReply,
+      blocks: [{
+        kind: GuidedSurfaceBlockKindResponse.Surface,
+        surface: {
+          surfaceId: "appointments",
+          protocol: "a2ui",
+          protocolVersion: "1.0",
+          catalogId: presentedSurfaceCatalogId,
+          components: [{ id: "root", component: "RecordList", result: { path: "/appointments" }, fields: [] }],
+          dataModel: { appointments: { kind, isList: true, hasMore: false, records: [
+            record(first, ["First patient", "Exam", "First provider"]),
+            record(second, ["Second patient", "Follow-up", null]),
+          ] } },
+        },
+      }],
+    } as typeof initialReply);
+    run.mockResolvedValueOnce(reply("ops-appointment", "The second appointment is confirmed."));
+    renderWorkspace();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(text.suggestions.items.todaySchedule.title) }));
+    const firstRow = await screen.findByRole("button", { name: /First patient.*Exam.*First provider/ });
+    const secondRow = screen.getByRole("button", { name: new RegExp(`Second patient.*Follow-up.*${text.appointmentContext.unavailable}`) });
+    fireEvent.click(firstRow);
+    expect(firstRow).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(secondRow);
+    expect(firstRow).toHaveAttribute("aria-pressed", "false");
+    expect(secondRow).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/^Selected appointment: Second patient/)).toHaveAttribute("role", "status");
+
+    const followUp = "Is it confirmed?";
+    const composer = clinicMessageCatalogs.en.clinic.operationsAssistant.composer;
+    fireEvent.change(screen.getByRole("textbox", { name: composer.label }), { target: { value: followUp } });
+    fireEvent.click(screen.getByRole("button", { name: composer.send }));
+    await screen.findByText("The second appointment is confirmed.");
+    expect(run.mock.calls[1][0]).toMatchObject({
+      conversationId: "ops-appointment",
+      message: text.appointmentContext.request.replace("{reference}", second).replace("{message}", followUp),
+    });
+    expect(screen.getByText(followUp, { exact: true })).toBeVisible();
+    expect(screen.queryByText(new RegExp(second))).toBeNull();
   });
 
   it("continues a request about a chosen patient in the same timeline and returns to the clinic", async () => {

@@ -9,12 +9,17 @@ import {
   type PresentedSurfaceAppearance,
 } from "@vitarish/intelligence";
 import { useLocalizedText } from "../../localization";
-import { clinicPresentedKindIcons, clinicPresentedKinds } from "./presentedKinds";
+import { appointmentIdentityFields, clinicPresentedKindIcons, clinicPresentedKinds } from "./presentedKinds";
+
+const reservationReferencePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const selectableAppointment = (record: PresentedRecord) =>
+  record.kind === clinicPresentedKinds.appointment && reservationReferencePattern.test(record.reference);
 
 export interface AssistantPresentedSurfacesProps {
   surfaces: readonly GuidedSurfaceSurfaceResponse[];
   /** Opens a patient the search presented; the reference is the run-scoped candidate token. */
   onSelectCandidate?: (candidateToken: string) => void;
+  appointmentSelection?: { reference?: string; select: (record: PresentedRecord) => void };
 }
 
 /** True when a reply's surfaces already show its patient search, so the plain candidate list stays hidden. */
@@ -28,7 +33,7 @@ export function presentsPatientCandidates(surfaces: readonly GuidedSurfaceSurfac
 }
 
 /** The Clinic assistant's presented surfaces (ADR-0022 decision 8), with Clinic's labels, icons and screens. */
-export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate }: AssistantPresentedSurfacesProps) {
+export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appointmentSelection }: AssistantPresentedSurfacesProps) {
   const { t } = useLocalizedText();
   const appearance = useMemo<PresentedSurfaceAppearance>(() => {
     const translated = (key: string, fallback: string) => {
@@ -41,12 +46,21 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate }: Assi
         ? translated(`clinic.setup.goals.${value}`, value)
         : translated(`clinic.assistantSurface.statuses.${value}`, value),
       kindIcon: (kind) => clinicPresentedKindIcons[kind] ?? "file-lines",
-      canOpen: (record: PresentedRecord) => record.kind === clinicPresentedKinds.patientCandidate && Boolean(onSelectCandidate),
+      identityFields: (record) => record.kind === clinicPresentedKinds.appointment &&
+        appointmentIdentityFields.some((field) => Object.hasOwn(record.fields, field)) ? appointmentIdentityFields : [],
+      missingIdentityLabel: t("clinic.assistantWorkspace.appointmentContext.unavailable"),
+      selection: (record) => selectableAppointment(record) && appointmentSelection ? {
+        label: t("clinic.assistantWorkspace.appointmentContext.select"),
+        selected: record.reference === appointmentSelection.reference,
+      } : undefined,
+      canOpen: (record) => (record.kind === clinicPresentedKinds.patientCandidate && Boolean(onSelectCandidate)) ||
+        (selectableAppointment(record) && Boolean(appointmentSelection)),
       openRecord: (record: PresentedRecord) => {
         if (record.kind === clinicPresentedKinds.patientCandidate) onSelectCandidate?.(record.reference);
+        if (selectableAppointment(record)) appointmentSelection?.select(record);
       },
     };
-  }, [onSelectCandidate, t]);
+  }, [appointmentSelection, onSelectCandidate, t]);
   if (surfaces.length === 0) return null;
   return (
     <PresentedSurfaceAppearanceProvider value={appearance}>
