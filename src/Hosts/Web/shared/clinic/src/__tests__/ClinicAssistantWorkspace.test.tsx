@@ -11,10 +11,10 @@ import {
 } from "../api/generated/clinic/clinic";
 import { GuidedSurfaceBlockKindResponse } from "../../../intelligence/src/api/generated/intelligence/model";
 import { presentedSurfaceCatalogId } from "../../../intelligence/src/surfaces/surfaceCatalog";
-import { appointmentIdentityFields, clinicPresentedKinds } from "../features/clinic-assistant/presentedKinds";
+import { appointmentDetailFields, appointmentIdentityFields, clinicPresentedKinds } from "../features/clinic-assistant/presentedKinds";
 import { ClinicAssistantWorkspace } from "../features/clinic-assistant/ClinicAssistantWorkspace";
 import { operationsConversationStorageKey } from "../features/clinic-assistant/operationsConversationStorageKey";
-import { LocalizationProvider, clinicMessageCatalogs } from "../localization";
+import { formatDate, formatTimeOfDay, LocalizationProvider, clinicMessageCatalogs } from "../localization";
 
 let userId = "user-1";
 vi.mock("@vitarish/auth", async (importOriginal) => ({
@@ -51,16 +51,17 @@ function reply(conversationId: string, content: string, extra: Record<string, un
   } as unknown as Awaited<ReturnType<typeof intelligenceRunAgentConversation>>;
 }
 
-function Wrapper({ children }: { children: ReactNode }) {
+function Wrapper({ children, locale = "en" }: { children: ReactNode; locale?: keyof typeof clinicMessageCatalogs }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={client}>
-      <LocalizationProvider locale="en" messages={clinicMessageCatalogs.en}>{children}</LocalizationProvider>
+      <LocalizationProvider locale={locale} messages={clinicMessageCatalogs[locale]}>{children}</LocalizationProvider>
     </QueryClientProvider>
   );
 }
 
-const renderWorkspace = () => render(<ClinicAssistantWorkspace onOpenPatient={vi.fn()} />, { wrapper: Wrapper });
+const renderWorkspace = (locale: keyof typeof clinicMessageCatalogs = "en") =>
+  render(<ClinicAssistantWorkspace onOpenPatient={vi.fn()} />, { wrapper: ({ children }) => <Wrapper locale={locale}>{children}</Wrapper> });
 
 describe("ClinicAssistantWorkspace", () => {
   beforeEach(() => {
@@ -89,11 +90,14 @@ describe("ClinicAssistantWorkspace", () => {
     const first = "11111111-1111-1111-1111-111111111111";
     const second = "22222222-2222-2222-2222-222222222222";
     const kind = clinicPresentedKinds.appointment;
-    const record = (reference: string, names: readonly (string | null)[]) => ({
+    const record = (reference: string, names: readonly (string | null)[], details: readonly (string | null)[]) => ({
       kind,
       reference,
       title: { type: "Date", value: "2030-01-02" },
-      fields: Object.fromEntries(appointmentIdentityFields.map((key, index) => [key, { type: "Text", value: names[index] }])),
+      fields: Object.fromEntries([
+        ...appointmentIdentityFields.map((key, index) => [key, { type: "Text", value: names[index] }] as const),
+        ...appointmentDetailFields.map((key, index) => [key, { type: "Text", value: details[index] }] as const),
+      ]),
     });
     const initialReply = reply("ops-appointment", "Here are the appointments.");
     run.mockResolvedValueOnce({
@@ -107,8 +111,8 @@ describe("ClinicAssistantWorkspace", () => {
           catalogId: presentedSurfaceCatalogId,
           components: [{ id: "root", component: "RecordList", result: { path: "/appointments" }, fields: [] }],
           dataModel: { appointments: { kind, isList: true, hasMore: false, records: [
-            record(first, ["First patient", "Exam", "First provider"]),
-            record(second, ["Second patient", "Follow-up", null]),
+            record(first, ["First patient", "Exam", "First provider"], ["09:30", "Asia/Tehran"]),
+            record(second, ["Second patient", "Follow-up", null], [null, null]),
           ] } },
         },
       }],
@@ -124,7 +128,11 @@ describe("ClinicAssistantWorkspace", () => {
     fireEvent.click(secondRow);
     expect(firstRow).toHaveAttribute("aria-pressed", "false");
     expect(secondRow).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/^Selected appointment: Second patient/)).toHaveAttribute("role", "status");
+    const selectedContext = screen.getByText(/Patient: Second patient/);
+    expect(selectedContext).toHaveTextContent("Patient: Second patient");
+    expect(selectedContext).toHaveTextContent("Service: Follow-up");
+    expect(selectedContext).toHaveTextContent(`Provider: ${text.appointmentContext.unavailable}`);
+    expect(selectedContext).toHaveTextContent(`Date: ${formatDate("2030-01-02", "en")}`);
 
     const followUp = "Is it confirmed?";
     const composer = clinicMessageCatalogs.en.clinic.operationsAssistant.composer;
@@ -137,6 +145,51 @@ describe("ClinicAssistantWorkspace", () => {
     });
     expect(screen.getByText(followUp, { exact: true })).toBeVisible();
     expect(screen.queryByText(new RegExp(second))).toBeNull();
+  });
+
+  it("shows localized appointment identity and clinic clock times in the Persian right-to-left workspace", async () => {
+    userId = "persian-appointment-context";
+    const reservation = "33333333-3333-3333-3333-333333333333";
+    const kind = clinicPresentedKinds.appointment;
+    const initialReply = reply("ops-persian-appointment", "نوبت‌های امروز را بررسی کردم.");
+    run.mockResolvedValueOnce({
+      ...initialReply,
+      blocks: [{
+        kind: GuidedSurfaceBlockKindResponse.Surface,
+        surface: {
+          surfaceId: "appointments-fa",
+          protocol: "a2ui",
+          protocolVersion: "1.0",
+          catalogId: presentedSurfaceCatalogId,
+          components: [{ id: "root", component: "RecordList", result: { path: "/appointments" }, fields: [] }],
+          dataModel: { appointments: { kind, isList: true, hasMore: false, records: [{
+            kind,
+            reference: reservation,
+            title: { type: "Date", value: "2030-01-02" },
+            fields: Object.fromEntries([
+              ...appointmentIdentityFields.map((key, index) => [key, { type: "Text", value: ["مینا رضایی", "معاینه", "دکتر احمدی"][index] }] as const),
+              ...appointmentDetailFields.map((key, index) => [key, { type: "Text", value: ["09:30", "Asia/Tehran"][index] }] as const),
+            ]),
+          }] } },
+        },
+      }],
+    } as typeof initialReply);
+    const { container } = renderWorkspace("fa");
+    const textFa = clinicMessageCatalogs.fa.clinic.assistantWorkspace;
+
+    const scheduleSuggestion = textFa.suggestions.items.todaySchedule;
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`${scheduleSuggestion.title}.*${scheduleSuggestion.description}`) }));
+    const appointmentRow = await screen.findByRole("button", { name: /مینا رضایی.*خدمت.*معاینه.*ارائه‌دهنده.*دکتر احمدی/ });
+    expect(appointmentRow).toHaveTextContent(`تاریخ: ${formatDate("2030-01-02", "fa")}`);
+    expect(appointmentRow).toHaveTextContent(`شروع شیفت: ${formatTimeOfDay("09:30", "fa")}`);
+    expect(container.querySelector("[dir='rtl']")).not.toBeNull();
+
+    fireEvent.click(appointmentRow);
+    expect(appointmentRow).toHaveAttribute("aria-pressed", "true");
+    const selectedContext = screen.getByText(/بیمار: مینا رضایی/);
+    expect(selectedContext).toHaveTextContent("خدمت: معاینه");
+    expect(selectedContext).toHaveTextContent(`شروع شیفت: ${formatTimeOfDay("09:30", "fa")}`);
+    expect(screen.queryByText(reservation)).toBeNull();
   });
 
   it("continues a request about a chosen patient in the same timeline and returns to the clinic", async () => {

@@ -68,7 +68,10 @@ public sealed class ClinicRuntimeToolEndpoint(
                 request.ToolCall.ArgumentsJson,
                 request.Envelope),
             ct);
-        return new(result.CallId, result.Output, result.IsError);
+        return new(result.CallId, result.Output, result.IsError)
+        {
+            Presentation = result.Presentation
+        };
     }
 
     private static AssistantContext FromExecutionContext(AgentExecutionContext context)

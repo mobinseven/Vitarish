@@ -9,7 +9,7 @@ namespace Vitarish.Clinic.Infrastructure.Assistant.Actions;
 
 public sealed class AppointmentAdministrationAssistantActionCommitter(AppointmentAdministrationAgentTool tool) : IAssistantActionCommitter
 {
-    public string ActionType => "appointment_manage";
+    public string ActionType => AppointmentAdministrationAgentTool.ToolName;
     public string WorkflowKey => "appointment-management";
 
     public async Task<AssistantActionCommitResult> CommitAsync(AssistantAction action, AssistantContext context, CancellationToken cancellationToken)
@@ -20,7 +20,7 @@ public sealed class AppointmentAdministrationAssistantActionCommitter(Appointmen
                 ?? throw new JsonException("The appointment action payload is invalid.");
             arguments["commit"] = true;
             AgentToolResult result = await tool.ExecuteAsync(
-                new AgentToolCall(action.ToolCallId ?? action.ActionId.ToString("N"), "appointment_manage", arguments.ToJsonString()),
+                new AgentToolCall(action.ToolCallId ?? action.ActionId.ToString("N"), AppointmentAdministrationAgentTool.ToolName, arguments.ToJsonString()),
                 new AgentExecutionContext(action.AgentRunId, new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["confirmedAction"] = "true"

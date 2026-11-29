@@ -28,6 +28,9 @@ public sealed class AssistantToolResolver(AssistantManifestComposer manifestComp
             new AgentToolCall(request.ToolCallId, request.ToolName, request.ArgumentsJson),
             execution,
             cancellationToken);
-        return new(result.CallId, result.Output, result.IsError);
+        return new(result.CallId, result.Output, result.IsError)
+        {
+            Presentation = result.Presentation
+        };
     }
 }

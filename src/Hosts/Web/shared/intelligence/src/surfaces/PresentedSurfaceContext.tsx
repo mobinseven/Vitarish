@@ -17,9 +17,17 @@ export interface PresentedSurfaceAppearance {
   /** Opens a record's screen; records of kinds it returns false for are shown without an action. */
   canOpen?(record: PresentedRecord): boolean;
   openRecord?(record: PresentedRecord): void;
+  /** Uses a record field as the visible title when its stored title is secondary context. */
+  primaryField?(record: PresentedRecord): string | undefined;
+  /** Localized label for the stored title when a primary field replaces it. */
+  titleDetailLabel?(record: PresentedRecord): string | undefined;
   identityFields?(record: PresentedRecord): readonly string[];
+  /** Adds record fields to the details even when the surface did not request them explicitly. */
+  detailFields?(record: PresentedRecord): readonly string[];
+  /** Overrides default formatting for app-owned field types such as a localized time of day. */
+  formatField?(record: PresentedRecord, field: string): string | null | undefined;
   missingIdentityLabel?: string;
-  selection?(record: PresentedRecord): { label: string; selected: boolean } | undefined;
+  selection?(record: PresentedRecord): { label: string; selectedLabel: string; selected: boolean } | undefined;
   /** Opens the full screen behind a shortened list of the given kind. */
   showAll?(kind: string): void;
 }

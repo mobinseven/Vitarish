@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, Tooltip } from "@heroui/react";
+import { Chip } from "@heroui/react";
 import { ItemCard, PressableFeedback } from "@heroui-pro/react";
 import { BarChart } from "@heroui-pro/react/bar-chart";
 import { KPI } from "@heroui-pro/react/kpi";
@@ -26,16 +27,30 @@ function useRecordText(record: PresentedRecord, fields: readonly string[]) {
   const { locale } = useLocalizedText();
   const appearance = usePresentedSurfaceAppearance();
   const status = (value: string) => appearance.statusLabel?.(record.kind, value) ?? value;
-  const title = formatPresentedValue(record.title, locale, status) ?? "";
-  const identityFields = appearance.identityFields?.(record) ?? [];
+  const valueFor = (field: string) => {
+    const formatted = appearance.formatField?.(record, field);
+    return formatted === undefined ? formatPresentedValue(record.fields[field], locale, status) : formatted;
+  };
+  const storedTitle = formatPresentedValue(record.title, locale, status);
+  const primaryField = appearance.primaryField?.(record);
+  const primaryValue = primaryField ? valueFor(primaryField) : null;
+  const title = primaryField
+    ? primaryValue ?? `${appearance.fieldLabel(record.kind, primaryField)}: ${appearance.missingIdentityLabel ?? ""}`
+    : storedTitle ?? "";
+  const identityFields = (appearance.identityFields?.(record) ?? []).filter((field) => field !== primaryField);
   const identity = identityFields.map((field) => {
-    const value = formatPresentedValue(record.fields[field], locale, status) ?? appearance.missingIdentityLabel;
+    const value = valueFor(field) ?? appearance.missingIdentityLabel;
     return `${appearance.fieldLabel(record.kind, field)}: ${value}`;
   });
-  const facts = fields.filter((field) => !identityFields.includes(field)).slice(0, presentedFieldLimit).flatMap((field) => {
-    const value = formatPresentedValue(record.fields[field], locale, status);
+  const titleDetailLabel = appearance.titleDetailLabel?.(record);
+  const titleDetail = primaryField && titleDetailLabel && storedTitle ? [`${titleDetailLabel}: ${storedTitle}`] : [];
+  const detailFields = appearance.detailFields?.(record) ?? [];
+  const factFields = [...detailFields, ...fields].filter((field, index, all) =>
+    field !== primaryField && !identityFields.includes(field) && all.indexOf(field) === index);
+  const facts = [...titleDetail, ...factFields.slice(0, presentedFieldLimit).flatMap((field) => {
+    const value = valueFor(field);
     return value ? [`${appearance.fieldLabel(record.kind, field)}: ${value}`] : [];
-  });
+  })];
   return { title, identity, facts };
 }
 
@@ -49,19 +64,28 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   const { title, identity, facts } = useRecordText(record, fields);
   const selection = appearance.selection?.(record);
   const openable = Boolean(appearance.openRecord) && (appearance.canOpen?.(record) ?? true);
+  const isPrimaryFieldRecord = Boolean(appearance.primaryField?.(record));
   const icon = appearance.kindIcon?.(record.kind) ?? "file-lines";
   const detailClassName = identity.length > 0 ? "w-full! whitespace-normal! [overflow-wrap:anywhere]" : undefined;
   const content = (
     <>
       {openable ? <PressableFeedback.Highlight /> : null}
-      <ItemCard.Icon className="bg-surface-secondary">
+      <ItemCard.Icon className={isPrimaryFieldRecord ? "bg-accent-soft text-accent" : "bg-surface-secondary"}>
         <FaIcon icon={icon} aria-hidden="true" />
       </ItemCard.Icon>
       <ItemCard.Content>
-        <ItemCard.Title>{title}</ItemCard.Title>
+        <ItemCard.Title className={isPrimaryFieldRecord ? "w-full! whitespace-normal! [overflow-wrap:anywhere] text-base font-semibold" : undefined}>{title}</ItemCard.Title>
         {identity.length > 0 ? <ItemCard.Description className={detailClassName}>{identity.join(" · ")}</ItemCard.Description> : null}
         {facts.length > 0 ? <ItemCard.Description className={detailClassName}>{facts.join(" · ")}</ItemCard.Description> : null}
       </ItemCard.Content>
+      {selection?.selected ? (
+        <ItemCard.Action className="shrink-0 max-sm:basis-full max-sm:ms-0! max-sm:ps-0!">
+          <Chip color="accent" size="sm" variant="soft">
+            <FaIcon icon="check" aria-hidden="true" />
+            <Chip.Label>{selection.selectedLabel}</Chip.Label>
+          </Chip>
+        </ItemCard.Action>
+      ) : null}
     </>
   );
   if (!openable) {
@@ -70,8 +94,8 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   return (
     <Tooltip delay={400}>
       <ItemCard<"button">
-        className="relative w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft"
-        variant={selection ? "outline" : variant}
+        className={`relative min-h-20 w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft ${selection?.selected ? "max-sm:flex-wrap hover:bg-accent-soft" : ""}`}
+        variant={isPrimaryFieldRecord ? "default" : selection ? "outline" : variant}
         aria-pressed={selection?.selected}
         aria-label={selection ? undefined : t("intelligence.surface.openRecord", { title })}
         render={(props) => (
@@ -87,7 +111,7 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
       >
         {content}
       </ItemCard>
-      <Tooltip.Content>{selection?.label ?? t("intelligence.surface.openRecordTooltip")}</Tooltip.Content>
+      <Tooltip.Content>{selection ? (selection.selected ? selection.selectedLabel : selection.label) : t("intelligence.surface.openRecordTooltip")}</Tooltip.Content>
     </Tooltip>
   );
 }

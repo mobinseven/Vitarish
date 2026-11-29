@@ -278,7 +278,7 @@ export function OperationsAssistantActionReview({
         ) : action.actionType === operationsActionTypes.updateClinicProfile ? (
           <ClinicProfileActionCard reviewPayload={action.reviewPayload} />
         ) : (
-          <OperationsActionCard payload={payload} expiresAt={action.expiresAt} />
+          <OperationsActionCard payload={payload} expiresAt={action.expiresAt} preparedActionType={action.actionType} />
         )}
         {requestError ? <p role="alert" className="text-sm text-danger">{t("clinic.operationsAssistant.actionError")}</p> : null}
         {action.status === "Proposed" && (!isProcedureActionType(action.actionType) || isDescribableProcedureChange(action.reviewPayload)) ? (

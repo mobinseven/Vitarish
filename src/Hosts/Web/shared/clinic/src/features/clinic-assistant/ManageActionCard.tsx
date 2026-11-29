@@ -4,7 +4,13 @@ import { useState } from "react";
 import { Button, Input, Label, TextField, Tooltip } from "@heroui/react";
 import { FaIcon } from "@vitarish/ui";
 import { useLocalizedText } from "../../localization";
-import { asRecord } from "./actionPayload";
+import { AppointmentCancellationReview, readAppointmentReview } from "./AppointmentCancellationReview";
+import {
+  appointmentManagementArgumentFields,
+  appointmentManagementOperationIds,
+  appointmentReviewProjectionKey,
+} from "./operationsActionTypes";
+import { asRecord, asText } from "./actionPayload";
 
 type Primitive = string | number | boolean;
 
@@ -12,11 +18,17 @@ type Primitive = string | number | boolean;
 interface ManageArguments {
   operation: string;
   payload: Record<string, unknown>;
+  editPayload: Record<string, unknown>;
 }
 
 function readArguments(reviewPayload: unknown): ManageArguments {
   const root = asRecord(reviewPayload);
-  return { operation: typeof root.operation === "string" ? root.operation : "", payload: asRecord(root.payload) };
+  const editPayload = Object.fromEntries(Object.entries(root).filter(([key]) => key !== appointmentReviewProjectionKey));
+  return {
+    operation: asText(root.operation) ?? "",
+    payload: asRecord(root.payload),
+    editPayload,
+  };
 }
 
 function primitiveFields(payload: Record<string, unknown>): [string, Primitive][] {
@@ -33,14 +45,21 @@ export interface ManageActionCardProps {
 /** An appointment-management proposal: what it changes, and an edit form that keeps the same operation. */
 export function ManageActionCard({ reviewPayload, onRevise }: ManageActionCardProps) {
   const { t } = useLocalizedText();
-  const { operation, payload } = readArguments(reviewPayload);
+  const { operation, payload, editPayload } = readArguments(reviewPayload);
+  const isCancellation = operation === appointmentManagementOperationIds.cancelReservation;
+  const appointmentReview = readAppointmentReview(reviewPayload);
   const fields = primitiveFields(payload);
+  const displayFields = isCancellation
+    ? fields.filter(([name]) => name !== appointmentManagementArgumentFields.reservationId)
+    : fields;
   const [isEditing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [isSaving, setSaving] = useState(false);
   const [editError, setEditError] = useState(false);
   const operationKey = `clinic.operationsAssistant.manage.operations.${operation}`;
-  const operationLabel = t(operationKey) === operationKey ? operation : t(operationKey);
+  const operationLabel = isCancellation
+    ? t("clinic.operationsAssistant.actions.cancelAppointment")
+    : t(operationKey) === operationKey ? operation : t(operationKey);
   const fieldLabel = (name: string) => {
     const key = `clinic.operationsAssistant.manage.fields.${name}`;
     return t(key) === key ? name : t(key);
@@ -69,7 +88,7 @@ export function ManageActionCard({ reviewPayload, onRevise }: ManageActionCardPr
     setSaving(true);
     setEditError(false);
     try {
-      await onRevise({ ...asRecord(reviewPayload), operation, payload: next });
+      await onRevise({ ...editPayload, operation, payload: next });
       setEditing(false);
     } catch {
       setEditError(true);
@@ -80,9 +99,10 @@ export function ManageActionCard({ reviewPayload, onRevise }: ManageActionCardPr
 
   return (
     <div className="flex flex-col gap-3">
+      {isCancellation ? <AppointmentCancellationReview review={appointmentReview} /> : null}
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><dt className="text-muted">{t("clinic.operationsAssistant.manage.operation")}</dt><dd className="font-medium">{operationLabel}</dd></div>
-        {isEditing ? null : fields.map(([name, value]) => (
+        {isEditing ? null : displayFields.map(([name, value]) => (
           <div key={name}><dt className="text-muted">{fieldLabel(name)}</dt><dd>{String(value)}</dd></div>
         ))}
       </dl>

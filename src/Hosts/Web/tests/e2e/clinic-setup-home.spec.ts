@@ -8,6 +8,7 @@ import { enMessages } from "../../apps/private-practice-owner/src/localization/m
 import { faMessages } from "../../apps/private-practice-owner/src/localization/messages/fa";
 import {
   twoHostE2eApiOriginEnvironmentKey,
+  twoHostE2eAgentSharedSecretEnvironmentKey,
   twoHostE2eLandingOrigin,
   twoHostE2eLocaleEnvironmentKey,
   twoHostE2eProofScreenshotEnvironmentKey,
@@ -56,7 +57,7 @@ const sessionPath = generatedOperationPath(authenticationSessionGet);
 // The E2E host enables streaming for every agent, so the assistant runs its turns on the streamed route.
 const agentConversationsPath = generatedOperationPath(intelligenceStreamAgentConversation);
 const apiOrigin = process.env[twoHostE2eApiOriginEnvironmentKey] ?? "https://localhost:7272";
-const agentSharedSecret = process.env.VITARISH_E2E_AGENT_SHARED_SECRET;
+const agentSharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
 const setupProgressPath = getClinicGetSetupProgressQueryKey()[0];
 const onboardingHandoffRequest = { category: null, answers: [] } satisfies LandingOnboardingHandoffRequest;
 

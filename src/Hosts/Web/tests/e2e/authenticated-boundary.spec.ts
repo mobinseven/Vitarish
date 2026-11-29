@@ -23,7 +23,7 @@ import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/ap
 import { catalogs } from "../../apps/private-practice-owner/src/localization/messages";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { partiesGetTenantProfile, partiesSetTenantTimeZone } from "../../shared/journey/src/api/generated/parties/parties";
-import { twoHostE2eApiOriginEnvironmentKey, twoHostE2ePlatformAdminClientIp, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eTenantBClinicOrigin, twoHostE2eTenantBOwnerUsername, twoHostE2eTenantBOwnerUsernameEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eApiOriginEnvironmentKey, twoHostE2ePlatformAdminClientIp, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eTenantBClinicOrigin, twoHostE2eTenantBOwnerUsername, twoHostE2eTenantBOwnerUsernameEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { agentEnvelopeCanonical, base64UrlHmac } from "./agentCallback";
 import { generatedOperationPath } from "./generatedOperationPath";
 import { forwardedForHeaderName, signInToClinic } from "./signInHost";
@@ -52,7 +52,7 @@ const tenantBFileId = "9e2f6a41-7c35-4b8d-a0e6-1f5d9c2b7a84";
 // Tenant B's seeded logo, which the shared sign-in host's clinic list shows (E2eFixtureSeeder).
 const tenantBLogoFileId = "6d1e8b3f-2a94-4c57-b0d8-9f3a7e5c1b26";
 const smtpCapturePath = process.env.VITARISH_E2E_SMTP_CAPTURE_PATH;
-const agentSharedSecret = process.env.VITARISH_E2E_AGENT_SHARED_SECRET;
+const agentSharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
 
 async function fetchJson(page: Page, path: string) {
   return page.evaluate(async ({ apiOrigin: origin, path: requestPath }) => {

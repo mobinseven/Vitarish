@@ -4,6 +4,10 @@
  */
 // Field keys from the server-owned appointment presentation.
 export const appointmentIdentityFields = ["patientName", "serviceName", "providerName"] as const;
+export const appointmentPrimaryField = appointmentIdentityFields[0];
+export const appointmentDateDetailField = "date";
+export const appointmentDateTimeDetailField = "dateTime";
+export const appointmentDetailFields = ["shiftStartTime", "timeZone"] as const;
 
 export const clinicPresentedKinds = {
   patientCandidate: "clinic.patient-candidate",

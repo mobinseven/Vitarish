@@ -359,7 +359,7 @@ test("a streamed operations turn shows no prepared action before it completes an
 test("a presented appointment can be selected by keyboard for a contextual follow-up", async ({ page }, testInfo) => {
   const clinic = clinicMessageCatalogs[locale].clinic;
   const labels = clinic.assistantWorkspace.appointmentContext;
-  const [patientField, , providerField] = appointmentIdentityFields;
+  const [, , providerField] = appointmentIdentityFields;
   const fixturePatient = "E2E Patient";
   const reservationId = "5d1cecbf-a27a-4ef7-bf4c-4edaf7a8b5c2";
   const followUp = locale === "fa" ? "وضعیت این نوبت چیست؟" : "What is its status?";
@@ -395,7 +395,7 @@ test("a presented appointment can be selected by keyboard for a contextual follo
 
   await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(locale));
   const row = page.getByRole("button", { name: new RegExp(fixturePatient) });
-  await expect(row).toHaveAccessibleName(new RegExp(`${clinic.assistantSurface.fields[patientField]}: ${fixturePatient}`));
+  await expect(row.getByText(fixturePatient, { exact: true })).toBeVisible();
   const identity = row.getByText(new RegExp(clinic.assistantSurface.fields[providerField]));
   await expect(identity).toBeVisible();
   expect(await identity.evaluate((details) => details.scrollWidth <= details.clientWidth)).toBe(true);

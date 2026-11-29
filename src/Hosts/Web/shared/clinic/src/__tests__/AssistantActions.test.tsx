@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,12 +13,21 @@ import {
   AssistantActionReview,
 } from "../features/clinic-assistant/AssistantActions";
 import type { AssistantAction } from "../features/clinic-assistant/hooks";
-import { LocalizationProvider, clinicMessageCatalogs } from "../localization";
+import {
+  appointmentManagementOperationIds,
+  appointmentManagementArgumentFields,
+  appointmentReviewProjectionKey,
+  operationsActionTypes,
+  operationsReviewActionTypes,
+  type AppointmentReviewPresentation,
+} from "../features/clinic-assistant/operationsActionTypes";
+import { formatDate, formatTimeOfDay, LocalizationProvider, clinicMessageCatalogs } from "../localization";
 
 const confirm = vi.fn();
 const reject = vi.fn();
 const confirmOperation = vi.fn();
 const rejectOperation = vi.fn();
+const reviseOperation = vi.fn();
 vi.mock("../features/clinic-assistant/hooks", () => ({
   useConfirmAssistantAction: () => ({
     mutateAsync: confirm,
@@ -37,7 +47,7 @@ vi.mock("../features/clinic-assistant/hooks", () => ({
     isPending: false,
   }),
   useOperationsAssistantAction: vi.fn(),
-  useReviseOperationsAssistantAction: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useReviseOperationsAssistantAction: () => ({ mutateAsync: reviseOperation, isPending: false }),
   operationsAssistantActionQueryKey: (actionId: string) => ["operations-action", actionId],
 }));
 vi.mock("@vitarish/ui", () => ({
@@ -88,6 +98,7 @@ describe("clinic-assistant independent actions", () => {
     reject.mockReset();
     confirmOperation.mockReset();
     rejectOperation.mockReset();
+    reviseOperation.mockReset();
   });
 
   it("renders and decides an operations proposal from authoritative review data", async () => {
@@ -134,6 +145,150 @@ describe("clinic-assistant independent actions", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
   afterEach(cleanup);
+
+  it("shows the server-resolved composite cancellation target and excludes the display projection from edits", async () => {
+    reviseOperation.mockResolvedValue({ actionId: "cancel-composite-revised" });
+    const reservationId = "opaque-reservation-id";
+    const appointmentReview: AppointmentReviewPresentation = {
+      patientName: "Sara Amini",
+      serviceName: "General consultation",
+      providerName: "Dr. Mina",
+      date: "2030-01-02",
+      shiftStartTime: "09:30",
+      timeZone: "Asia/Tehran",
+      status: "Confirmed",
+      estimatedSessionMinutes: 30,
+    };
+    render(
+      <OperationsAssistantActionReview
+        action={{
+          actionId: "cancel-composite",
+          agentRunId: "run-cancel-composite",
+          conversationId: "conversation-cancel-composite",
+          capability: "Operations",
+          actionType: operationsActionTypes.appointmentManage,
+          status: "Proposed",
+          reviewPayload: {
+            operation: appointmentManagementOperationIds.cancelReservation,
+            payload: { [appointmentManagementArgumentFields.reservationId]: reservationId },
+            [appointmentReviewProjectionKey]: appointmentReview,
+          },
+          expiresAt: "2030-01-01T12:00:00Z",
+          completionPayload: null,
+          failure: null,
+        }}
+      />,
+      { wrapper: Wrapper },
+    );
+
+    const target = screen.getByRole("group", { name: "Appointment targeted for cancellation" });
+    expect(within(target).getByText("Sara Amini")).toBeInTheDocument();
+    expect(within(target).getByText("General consultation")).toBeInTheDocument();
+    expect(within(target).getByText("Dr. Mina")).toBeInTheDocument();
+    expect(within(target).getByText(formatDate("2030-01-02", "en"))).toBeInTheDocument();
+    expect(within(target).getByText(formatTimeOfDay("09:30", "en"))).toBeInTheDocument();
+    expect(within(target).getByText("Confirmed")).toBeInTheDocument();
+    expect(screen.queryByText(reservationId)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const recordEditor = screen.getByRole("textbox", { name: "Record" });
+    expect(recordEditor).toHaveValue(reservationId);
+    fireEvent.change(recordEditor, { target: { value: "edited-reservation-id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(reviseOperation).toHaveBeenCalledWith({
+      actionId: "cancel-composite",
+      argumentsJson: {
+        operation: appointmentManagementOperationIds.cancelReservation,
+        payload: { [appointmentManagementArgumentFields.reservationId]: "edited-reservation-id" },
+      },
+    }));
+    expect(reviseOperation.mock.calls[0][0].argumentsJson).not.toHaveProperty(appointmentReviewProjectionKey);
+  });
+
+  it("uses the persisted target in the legacy cancellation card and keeps the confirm action available", async () => {
+    confirmOperation.mockResolvedValue({ actionId: "cancel-legacy", status: "Completed" });
+    const appointmentReview: AppointmentReviewPresentation = {
+      patientName: "Resolved patient",
+      serviceName: "Consultation",
+      providerName: "Dr. Mina",
+      date: "2030-01-02",
+      shiftStartTime: "09:30",
+      timeZone: "Asia/Tehran",
+      status: "Confirmed",
+      estimatedSessionMinutes: 30,
+    };
+    render(
+      <OperationsAssistantActionReview
+        action={{
+          actionId: "cancel-legacy",
+          agentRunId: "run-cancel-legacy",
+          conversationId: "conversation-cancel-legacy",
+          capability: "Operations",
+          actionType: operationsReviewActionTypes.cancelAppointment,
+          status: "Proposed",
+          reviewPayload: {
+            actionType: operationsReviewActionTypes.cancelAppointment,
+            patient: { displayName: "Different payload patient", maskedIdentification: "not the target" },
+            [appointmentReviewProjectionKey]: appointmentReview,
+          },
+          expiresAt: "2030-01-01T12:00:00Z",
+          completionPayload: null,
+          failure: null,
+        }}
+      />,
+      { wrapper: Wrapper },
+    );
+
+    const target = screen.getByRole("group", { name: "Appointment targeted for cancellation" });
+    expect(within(target).getByText("Resolved patient")).toBeInTheDocument();
+    expect(screen.queryByText("Different payload patient")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm action" }));
+    await waitFor(() => expect(confirmOperation).toHaveBeenCalledWith("cancel-legacy"));
+  });
+
+  it("shows explicit unavailable target state for legacy, unresolved, and mismatched cancellation reviews", () => {
+    const base = (actionId: string, reviewPayload: Record<string, unknown>): AssistantAction => ({
+      actionId,
+      agentRunId: "run-" + actionId,
+      conversationId: "conversation-" + actionId,
+      capability: "Operations",
+      actionType: operationsReviewActionTypes.cancelAppointment,
+      status: "Proposed",
+      reviewPayload,
+      expiresAt: "2030-01-01T12:00:00Z",
+      completionPayload: null,
+      failure: null,
+    });
+    const appointmentReview: AppointmentReviewPresentation = {
+      patientName: "Must not appear",
+      serviceName: "Consultation",
+      providerName: "Dr. Mina",
+      date: "2030-01-02",
+      shiftStartTime: "09:30",
+      timeZone: "Asia/Tehran",
+      status: "Confirmed",
+      estimatedSessionMinutes: 30,
+    };
+    render(
+      <div>
+        <OperationsAssistantActionReview action={base("cancel-legacy-missing", { actionType: operationsReviewActionTypes.cancelAppointment })} />
+        <OperationsAssistantActionReview action={base("cancel-unresolved", {
+          actionType: operationsReviewActionTypes.cancelAppointment,
+          [appointmentReviewProjectionKey]: null,
+        })} />
+        <OperationsAssistantActionReview action={base("cancel-mismatched", {
+          actionType: operationsReviewActionTypes.createShift,
+          [appointmentReviewProjectionKey]: appointmentReview,
+        })} />
+      </div>,
+      { wrapper: Wrapper },
+    );
+
+    expect(screen.getAllByRole("alert")).toHaveLength(3);
+    expect(screen.getAllByText("Cancellation target details unavailable")).toHaveLength(3);
+    expect(screen.queryByText("Must not appear")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Confirm action" })).toHaveLength(3);
+  });
 
   it("keeps a proposal actionable when confirmation transport fails", async () => {
     confirm.mockRejectedValue(new Error("offline"));

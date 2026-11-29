@@ -33,6 +33,15 @@ public interface IAssistantGuardedToolResolver
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>Builds the authorized display projection for an existing Clinic action review.</summary>
+public interface IAssistantActionReviewProjector
+{
+    Task<AssistantAction> ProjectAsync(
+        AssistantContext context,
+        AssistantAction action,
+        CancellationToken cancellationToken = default);
+}
+
 public sealed record AssistantToolResolutionRequest(
     AssistantContext Context,
     string ExecutionId,
@@ -45,7 +54,12 @@ public sealed record AssistantToolResolutionRequest(
 public sealed record AssistantToolResult(
     string CallId,
     string Output,
-    bool IsError = false);
+    bool IsError = false)
+{
+    /// <summary>Callback-only display data; it is consumed before a response returns to the model runtime.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Vitarish.Intelligence.Application.GuidedSurfaces.PresentableResult? Presentation { get; init; }
+}
 
 public sealed record AssistantPreparedAction(
     string Capability,

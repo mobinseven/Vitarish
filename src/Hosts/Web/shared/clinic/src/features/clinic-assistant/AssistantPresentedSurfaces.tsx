@@ -9,7 +9,16 @@ import {
   type PresentedSurfaceAppearance,
 } from "@vitarish/intelligence";
 import { useLocalizedText } from "../../localization";
-import { appointmentIdentityFields, clinicPresentedKindIcons, clinicPresentedKinds } from "./presentedKinds";
+import { formatAppointmentTimeOfDay } from "./appointmentPresentation";
+import {
+  appointmentDateDetailField,
+  appointmentDateTimeDetailField,
+  appointmentDetailFields,
+  appointmentIdentityFields,
+  appointmentPrimaryField,
+  clinicPresentedKindIcons,
+  clinicPresentedKinds,
+} from "./presentedKinds";
 
 const reservationReferencePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const selectableAppointment = (record: PresentedRecord) =>
@@ -34,7 +43,7 @@ export function presentsPatientCandidates(surfaces: readonly GuidedSurfaceSurfac
 
 /** The Clinic assistant's presented surfaces (ADR-0022 decision 8), with Clinic's labels, icons and screens. */
 export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appointmentSelection }: AssistantPresentedSurfacesProps) {
-  const { t } = useLocalizedText();
+  const { t, locale } = useLocalizedText();
   const appearance = useMemo<PresentedSurfaceAppearance>(() => {
     const translated = (key: string, fallback: string) => {
       const text = t(key as never);
@@ -46,11 +55,19 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         ? translated(`clinic.setup.goals.${value}`, value)
         : translated(`clinic.assistantSurface.statuses.${value}`, value),
       kindIcon: (kind) => clinicPresentedKindIcons[kind] ?? "file-lines",
-      identityFields: (record) => record.kind === clinicPresentedKinds.appointment &&
-        appointmentIdentityFields.some((field) => Object.hasOwn(record.fields, field)) ? appointmentIdentityFields : [],
+      primaryField: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentPrimaryField : undefined,
+      titleDetailLabel: (record) => record.kind === clinicPresentedKinds.appointment
+        ? translated(`clinic.assistantSurface.fields.${record.title.type === "DateTime" ? appointmentDateTimeDetailField : appointmentDateDetailField}`, appointmentDateDetailField)
+        : undefined,
+      identityFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentIdentityFields : [],
+      detailFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentDetailFields : [],
+      formatField: (record, field) => record.kind === clinicPresentedKinds.appointment && field === appointmentDetailFields[0]
+        ? formatAppointmentTimeOfDay(record.fields[field]?.value, locale)
+        : undefined,
       missingIdentityLabel: t("clinic.assistantWorkspace.appointmentContext.unavailable"),
       selection: (record) => selectableAppointment(record) && appointmentSelection ? {
         label: t("clinic.assistantWorkspace.appointmentContext.select"),
+        selectedLabel: t("clinic.assistantWorkspace.appointmentContext.selected"),
         selected: record.reference === appointmentSelection.reference,
       } : undefined,
       canOpen: (record) => (record.kind === clinicPresentedKinds.patientCandidate && Boolean(onSelectCandidate)) ||
@@ -60,7 +77,7 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         if (selectableAppointment(record)) appointmentSelection?.select(record);
       },
     };
-  }, [appointmentSelection, onSelectCandidate, t]);
+  }, [appointmentSelection, locale, onSelectCandidate, t]);
   if (surfaces.length === 0) return null;
   return (
     <PresentedSurfaceAppearanceProvider value={appearance}>

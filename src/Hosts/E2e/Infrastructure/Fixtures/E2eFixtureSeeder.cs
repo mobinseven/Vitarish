@@ -82,6 +82,10 @@ internal static class E2eFixtureSeeder
     private static readonly byte[] TenantBLogoPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mPgq2nDihiGlgQAdE5EAa8umwAAAAAASUVORK5CYII=");
 
+    public const string AppointmentProofOwnerUserName = "e2e-appointment-proof-owner";
+    public const string AppointmentProofHost = "appointment-proof.localhost";
+    private static readonly Guid AppointmentProofTenantId = Guid.Parse("4af304e2-dfd7-4489-a10c-285448abaf07");
+
     public static async Task SeedAsync(IServiceProvider services, string password, CancellationToken cancellationToken)
     {
         Console.WriteLine("E2E fixture seeding started.");
@@ -725,6 +729,56 @@ internal static class E2eFixtureSeeder
         }
 
         await SeedTaminDrugCatalogAsync(scope.ServiceProvider.GetRequiredService<ISender>(), cancellationToken);
+        await SeedAppointmentProofTenantAsync(services, password, cancellationToken);
+    }
+
+    private static async Task SeedAppointmentProofTenantAsync(
+        IServiceProvider services,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        await using AsyncServiceScope scope = services.CreateAsyncScope();
+        IServiceProvider fixture = scope.ServiceProvider;
+        UserManager<User> users = fixture.GetRequiredService<UserManager<User>>();
+        User owner = await EnsureUserAsync(users, AppointmentProofOwnerUserName,
+            Guid.Parse("cc508a38-2acc-43e8-b495-7df5d165ec5e"),
+            $"{AppointmentProofOwnerUserName}@example.test", "E2E", "Appointment Proof Owner", password);
+
+        IRequestContextWriter requestContext = fixture.GetRequiredService<IRequestContextWriter>();
+        requestContext.SetContext("e2e", null, owner.Id, AppointmentProofTenantId.ToString(), owner.Id);
+        PartiesDbContext parties = fixture.GetRequiredService<PartiesDbContext>();
+        if (!await parties.Tenants.AnyAsync(tenant => tenant.Id == AppointmentProofTenantId, cancellationToken))
+        {
+            _ = parties.Owners.Add(new Owner { Id = Guid.Parse(owner.Id), Name = "E2E Appointment Proof Owner" });
+            _ = parties.Tenants.Add(new Tenant
+            {
+                Id = AppointmentProofTenantId,
+                OwnerId = Guid.Parse(owner.Id),
+                Name = "E2E Appointment Proof Clinic",
+                AppId = Vitarish.Clinic.Application.ClinicTenant.AppId
+            });
+            _ = parties.TenantIndicators.Add(new TenantIndicator
+            {
+                Id = Guid.Parse("752e6170-5458-45bb-a339-7f447dd502a1"),
+                TenantId = AppointmentProofTenantId,
+                Method = IndicatorMethod.Hostname,
+                Value = AppointmentProofHost,
+                Status = IndicatorStatus.Active,
+                IsPrimary = true
+            });
+            _ = await parties.SaveChangesAsync(cancellationToken);
+        }
+
+        RoleManager<IdentityRole> roles = fixture.GetRequiredService<RoleManager<IdentityRole>>();
+        string roleName = Vitarish.Users.Application.Authorization.TenantRoleDefinitions.BuildRoleName(
+            AppointmentProofTenantId, IdentityDefinitions.TenantOwner);
+        if (!await roles.RoleExistsAsync(roleName) && !(await roles.CreateAsync(new IdentityRole(roleName))).Succeeded)
+            throw new InvalidOperationException("E2E appointment proof role creation failed.");
+
+        IdentityResult assigned = await fixture.GetRequiredService<IUsersService>()
+            .ReplaceTenantRoleAsync(owner.Id, AppointmentProofTenantId, IdentityDefinitions.TenantOwner, cancellationToken);
+        if (!assigned.Succeeded)
+            throw new InvalidOperationException("E2E appointment proof owner role assignment failed.");
     }
 
     /// <summary>
