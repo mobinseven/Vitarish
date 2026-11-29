@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
 import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { authenticationAntiforgeryGet } from "../../shared/auth/src/api/generated/authentication/authentication";
+import { twoHostE2eLocaleEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { localeCookieName } from "../../shared/localization/src/localeCookie";
+import { getLocaleDirection } from "../../shared/localization/src/locales";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { StreamChunkKindValue } from "../../shared/intelligence/src/api/intelligence/agentTurnFrames";
 import {
@@ -18,8 +21,8 @@ const ownerClientIp = "198.51.100.62";
 const antiforgeryPath = generatedOperationPath(authenticationAntiforgeryGet);
 const runPath = generatedOperationPath(intelligenceRunAgentConversation);
 const streamPath = generatedOperationPath(intelligenceStreamAgentConversation);
-const operationsMessages = clinicMessageCatalogs.en.clinic.operationsAssistant;
-const workspaceMessages = clinicMessageCatalogs.en.clinic.assistantWorkspace;
+const locale = process.env[twoHostE2eLocaleEnvironmentKey] === "fa" ? "fa" : "en";
+const operationsMessages = clinicMessageCatalogs[locale].clinic.operationsAssistant;
 
 // The E2E host replaces the model provider with a scripted runner (see E2eScriptedAgentRunner).
 const scriptPrefix = "e2e-script:";
@@ -55,6 +58,7 @@ async function signIn(page: Page) {
   expect(password).toBeTruthy();
   await page.setExtraHTTPHeaders({ [forwardedForHeaderName]: ownerClientIp });
   await signInToClinic(page, ownerUsername, password!, defaultClinicOrigin);
+  await page.context().addCookies([{ name: localeCookieName, value: locale, url: defaultClinicOrigin }]);
   await page.goto(ClinicRoutes.Clinic.Index, { waitUntil: "domcontentloaded" });
 }
 
@@ -331,7 +335,13 @@ test("a streamed operations turn shows no prepared action before it completes an
 
   // The runner holds the provider silent: the page shows the working state and neither the reply nor any action.
   await expect.poll(async () => (await control(page))[track]?.started, { timeout: turnTimeoutMilliseconds }).toBe(1);
-  await expect(page.getByLabel(workspaceMessages.running).first()).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(locale));
+  const activity = page.getByRole("button", { name: operationsMessages.activity.title });
+  await expect(page.getByRole("status").filter({ hasText: operationsMessages.activity.preparing })).toBeVisible();
+  await activity.focus();
+  await activity.press("Enter");
+  await expect(page.getByRole("listitem").filter({ hasText: operationsMessages.activity.started })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("agent-stream-activity.png") });
   await expect(page.getByText(operationsMessages.reviewTitle, { exact: true })).toHaveCount(0);
   await expect(page.getByText(reply, { exact: true })).toHaveCount(0);
   expect(streamRequests).toHaveLength(1);
@@ -339,6 +349,7 @@ test("a streamed operations turn shows no prepared action before it completes an
   await control(page, [gate]);
   await expect(page.getByText(reply, { exact: true })).toBeVisible({ timeout: turnTimeoutMilliseconds });
   await expect(page.getByText(operationsMessages.reviewTitle, { exact: true }).first()).toBeVisible();
+  await expect(activity).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("agent-stream-reply.png") });
   expect((await control(page))[track]).toEqual({ started: 1, completed: 1, canceled: 0 });
 });

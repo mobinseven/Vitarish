@@ -69,7 +69,24 @@ export interface ProvisionalAnswer {
   text: string;
 }
 
+// Wire values owned by Intelligence.Contracts.AgentTurnProgressStage. OpenAPI currently emits a numeric type.
+export const AgentTurnActivityStep = {
+  Started: "started",
+  ModelRoundStarted: 0,
+  ToolStarted: 1,
+  ToolCompleted: 2,
+  ValidatingResult: 3,
+  SavingConversation: 4,
+} as const;
+export type AgentTurnActivityStep = typeof AgentTurnActivityStep[keyof typeof AgentTurnActivityStep];
+
+const progressSteps = new Set<unknown>(Object.values(AgentTurnActivityStep));
+function isActivityStep(value: number): value is Exclude<AgentTurnActivityStep, "started"> {
+  return progressSteps.has(value);
+}
+
 export interface AgentConversationTurnOptions {
+  onActivityStep?: (step: AgentTurnActivityStep) => void;
   signal?: AbortSignal;
   /** Called with the accumulated text of the answer message being written; never authoritative. */
   onProvisionalAnswer?: (answer: ProvisionalAnswer) => void;
@@ -98,7 +115,7 @@ export function resetAgentConversationCapabilities(): void {
 
 async function runStreamed(
   request: RunAgentConversationRequest,
-  { signal, onProvisionalAnswer }: AgentConversationTurnOptions,
+  { signal, onProvisionalAnswer, onActivityStep }: AgentConversationTurnOptions,
 ): Promise<RunAgentConversationResponse> {
   let body: ReadableStream<Uint8Array>;
   try {
@@ -115,6 +132,12 @@ async function runStreamed(
   try {
     for await (const frame of readAgentTurnFrames(body)) {
       switch (frame.kind) {
+        case "started":
+          onActivityStep?.(AgentTurnActivityStep.Started);
+          break;
+        case "progress":
+          if (isActivityStep(frame.stage)) onActivityStep?.(frame.stage);
+          break;
         case "delta":
           if (frame.messageId !== messageId) {
             messageId = frame.messageId;

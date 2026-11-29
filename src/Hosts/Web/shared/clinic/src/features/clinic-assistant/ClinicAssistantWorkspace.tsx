@@ -12,7 +12,7 @@ import { isSetupGoal, setupGoalIntents } from "../clinic-setup/setupGoals";
 import { AssistantActionList } from "./AssistantActions";
 import { AssistantCandidateList } from "./AssistantCandidateList";
 import { AssistantComposer, AssistantErrorState, AssistantMessage, AssistantMessageList } from "./AssistantPanel";
-import { AssistantOutcomeUnknownState, AssistantProvisionalReply } from "./AssistantStates";
+import { AssistantOutcomeUnknownState, AssistantProvisionalReply, AssistantTurnActivity } from "./AssistantStates";
 import { OperationsGuidedReply } from "./OperationsGuidedReply";
 import { AssistantPresentedSurfaces, presentsPatientCandidates } from "./AssistantPresentedSurfaces";
 import {
@@ -342,7 +342,9 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
           ))}
           {timeline.segments.length ? scopeDivider(liveScope, timeline.segments.at(-1)?.scope) : focus ? scopeDivider(liveScope, undefined) : null}
           <MessageRun snapshot={active.snapshot} scope={focus ? "patient" : "operations"} onRetry={active.lastMessage ? () => void active.retry() : undefined} />
-          {activeConversation.isPending ? (
+          {!focus && operationsConversation.activity ? (
+            <AssistantTurnActivity key={operationsConversation.activity.turnId} steps={operationsConversation.activity.steps} />
+          ) : activeConversation.isPending ? (
             <ChatMessage.Assistant>
               <ChatMessage.Avatar show alt={title} fallback="AI" />
               <ChatMessage.Body><ChatLoader.Dots label={t("clinic.assistantWorkspace.running")} /></ChatMessage.Body>
@@ -350,6 +352,9 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
           ) : null}
           {!focus && operationsConversation.provisional ? <AssistantProvisionalReply answer={operationsConversation.provisional} /> : null}
           {!focus && operationsConversation.isOutcomeUnknown ? <AssistantOutcomeUnknownState /> : null}
+          {!focus && operationsConversation.isCanceled ? (
+            <p role="status" className="text-sm text-muted">{t("clinic.assistantWorkspace.stopped")}</p>
+          ) : null}
           {countError ? <p role="alert" className="text-sm text-danger">{t("clinic.assistantWorkspace.todayCount.error")}</p> : null}
           {activeConversation.isError ? <AssistantErrorState scope={focus ? "patient" : "operations"} onRetry={active.lastMessage ? () => void active.retry() : undefined} /> : null}
           {focus ? (

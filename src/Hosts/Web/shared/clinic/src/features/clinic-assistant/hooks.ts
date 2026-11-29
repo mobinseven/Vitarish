@@ -9,6 +9,7 @@ import {
   runAgentConversationTurn,
   toGuidedSurface,
   useConversationController,
+  type AgentTurnActivityStep,
   type ConversationController,
   type GuidedSurface,
   type GuidedSurfaceActionGroup,
@@ -145,6 +146,7 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
       conversationId: string | null,
       signal: AbortSignal,
       onProvisionalAnswer: (answer: ProvisionalAnswer) => void,
+      onActivityStep: (step: AgentTurnActivityStep) => void,
     ) => {
       // The agent profile's streaming capability picks the route; both return the same authoritative reply.
       const response = await runAgentConversationTurn(
@@ -155,7 +157,7 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
           message,
           conversationId,
         },
-        { signal, onProvisionalAnswer },
+        { signal, onProvisionalAnswer, onActivityStep },
       );
       const result: ClinicAssistantReply = {
         ...(response.result as unknown as RunClinicAssistantResponse),
