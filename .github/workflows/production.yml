@@ -427,7 +427,7 @@ jobs:
     name: Deploy affected production services
     needs: [changes, required, publish]
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
-    runs-on: self-hosted
+    runs-on: [self-hosted, production-runner]
     timeout-minutes: 45
     environment: production
     permissions:
@@ -458,14 +458,20 @@ jobs:
       - name: Configure loopback SSH access to the deployment host
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          PUBLIC_INGRESS_IPV4: ${{ secrets.PRODUCTION_SSH_HOST }}
         run: |
           set -euo pipefail
           install -m 0700 -d ~/.ssh
+          pins="$(mktemp)"
+          trap 'rm -f -- "$pins"' EXIT
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$pins"
+          entries="$(ssh-keygen -F 127.0.0.1 -f "$pins" || ssh-keygen -F "$PUBLIC_INGRESS_IPV4" -f "$pins")"
+          printf '%s\n' "$entries" | awk '$1 !~ /^#/ && NF >= 3 { if ($1 ~ /^@/) exit 1; print "127.0.0.1", $2, $3; found=1 } END { if (!found) exit 1 }' > "$pins"
+          install -m 0600 "$pins" ~/.ssh/known_hosts
+          umask 077
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 0600 ~/.ssh/id_ed25519
-          [[ -r /etc/ssh/ssh_host_ed25519_key.pub ]] || { printf 'Local SSH host key is unavailable.\n' >&2; exit 1; }
-          printf '127.0.0.1 %s %s\n' "$(awk '{print $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub)" > ~/.ssh/known_hosts
-          chmod 0600 ~/.ssh/known_hosts
       - name: Install browser evidence dependencies
         working-directory: src/Hosts/Web
         env:
