@@ -148,7 +148,7 @@ describe("ClinicAssistantWorkspace", () => {
     expect(screen.queryByText(new RegExp(second))).toBeNull();
   });
 
-  it("uses the localized date as the title of an unenriched patient appointment", () => {
+  it("uses the localized date as the title of an unenriched patient appointment", async () => {
     const kind = clinicPresentedKinds.appointment;
     const date = "2030-01-02";
     render(<AssistantPresentedSurfaces surfaces={[{
@@ -165,7 +165,7 @@ describe("ClinicAssistantWorkspace", () => {
       }] } },
     }]} />, { wrapper: Wrapper });
 
-    expect(screen.getByText(formatDate(date, "en"), { exact: true })).toBeVisible();
+    expect(await screen.findByText(formatDate(date, "en"), { exact: true })).toBeVisible();
     expect(screen.queryByText(new RegExp(text.appointmentContext.unavailable))).toBeNull();
   });
 
