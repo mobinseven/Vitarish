@@ -28,7 +28,7 @@ export default defineConfig({
   workers: 1,
   grep: process.env[twoHostE2eGrepEnvironmentKey] ? new RegExp(process.env[twoHostE2eGrepEnvironmentKey]) : undefined,
   outputDir: resolve(artifactDirectory, "test-results"),
-  reporter: [["list"], ["html", { outputFolder: resolve(artifactDirectory, "report"), open: "never" }]],
+  reporter: [["line"], ["html", { outputFolder: resolve(artifactDirectory, "report"), open: "never" }]],
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3005",
     ...device,

@@ -33,11 +33,11 @@ function observeLandingDirectory(page: Page) {
 }
 const landingWorkspaceHandoffPathTemplate = generatedOperationPath(landingIssueWorkspaceHandoff);
 
-/** Submits the password form on the sign-in host and returns the sign-in response. */
-export async function submitPasswordOnSignInHost(page: Page, username: string, password: string): Promise<Response> {
+/** Submits the central password form, optionally entering through an app to preserve its return intent. */
+export async function submitPasswordOnSignInHost(page: Page, username: string, password: string, entryUrl = `${signInOrigin}${Routes.Login.Password}`): Promise<Response> {
   observeLandingDirectory(page);
   landingDirectoryResponses.delete(page);
-  await page.goto(`${signInOrigin}${Routes.Login.Password}`, { waitUntil: "domcontentloaded" });
+  await page.goto(entryUrl, { waitUntil: "domcontentloaded" });
   await expect(page.locator("form")).toHaveAttribute("method", "post", { timeout: 60_000 });
   await expect(page.locator('button[type="submit"]')).toBeEnabled({ timeout: 60_000 });
   await page.locator('input[name="username"]').fill(username);

@@ -94,15 +94,7 @@ async function login(page: Page, username: string, origin = ""): Promise<void> {
     await signInToClinic(page, username, password!, origin || webOrigin);
     return;
   }
-  await page.goto(`${origin}${ClinicRoutes.Login.Password}`, { waitUntil: "domcontentloaded" });
-  await expect(page.locator("form")).toHaveAttribute("method", "post");
-  await expect(page.locator('button[type="submit"]')).toBeEnabled({ timeout: 30_000 });
-  await page.locator('input[name="username"]').fill(username);
-  await page.locator('input[name="password"]').fill(password!);
-  const [response] = await Promise.all([
-    page.waitForResponse((candidate) => candidate.url().endsWith("/api/modules/authentication/login/password")),
-    page.locator('button[type="submit"]').click(),
-  ]);
+  const response = await submitPasswordOnSignInHost(page, username, password!, `${origin}${AuthenticationWebRoutes.SignInPassword}`);
   expect(response.status()).toBe(200);
   await expect(page).toHaveURL(url => url.origin === platformOrigin && !url.pathname.startsWith(AuthenticationWebRoutes.SignIn) && url.pathname !== AuthenticationWebRoutes.Handoff, { timeout: 120_000 });
 }
