@@ -12,6 +12,7 @@ import {
 import { GuidedSurfaceBlockKindResponse } from "../../../intelligence/src/api/generated/intelligence/model";
 import { presentedSurfaceCatalogId } from "../../../intelligence/src/surfaces/surfaceCatalog";
 import { appointmentDetailFields, appointmentIdentityFields, clinicPresentedKinds } from "../features/clinic-assistant/presentedKinds";
+import { AssistantPresentedSurfaces } from "../features/clinic-assistant/AssistantPresentedSurfaces";
 import { ClinicAssistantWorkspace } from "../features/clinic-assistant/ClinicAssistantWorkspace";
 import { operationsConversationStorageKey } from "../features/clinic-assistant/operationsConversationStorageKey";
 import { formatDate, formatTimeOfDay, LocalizationProvider, clinicMessageCatalogs } from "../localization";
@@ -145,6 +146,27 @@ describe("ClinicAssistantWorkspace", () => {
     });
     expect(screen.getByText(followUp, { exact: true })).toBeVisible();
     expect(screen.queryByText(new RegExp(second))).toBeNull();
+  });
+
+  it("uses the localized date as the title of an unenriched patient appointment", () => {
+    const kind = clinicPresentedKinds.appointment;
+    const date = "2030-01-02";
+    render(<AssistantPresentedSurfaces surfaces={[{
+      surfaceId: "patient-appointment",
+      protocol: "a2ui",
+      protocolVersion: "1.0",
+      catalogId: presentedSurfaceCatalogId,
+      components: [{ id: "root", component: "RecordList", result: { path: "/appointments" }, fields: [] }],
+      dataModel: { appointments: { kind, isList: true, hasMore: false, records: [{
+        kind,
+        reference: "patient-reservation",
+        title: { type: "Date", value: date },
+        fields: {},
+      }] } },
+    }]} />, { wrapper: Wrapper });
+
+    expect(screen.getByText(formatDate(date, "en"), { exact: true })).toBeVisible();
+    expect(screen.queryByText(new RegExp(text.appointmentContext.unavailable))).toBeNull();
   });
 
   it("shows localized appointment identity and clinic clock times in the Persian right-to-left workspace", async () => {

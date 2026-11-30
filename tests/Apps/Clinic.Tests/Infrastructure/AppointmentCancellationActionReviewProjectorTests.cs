@@ -8,15 +8,17 @@ using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Appointments.Domain.Enums;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Domain.Models;
-using Vitarish.Clinic.Infrastructure.Assistant.Actions;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Operations;
 using Vitarish.Entities.Contracts.Models;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
 using Xunit;
+using static Vitarish.Clinic.Application.Assistant.Operations.AppointmentAdministrationPayload;
+using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionReview;
 
 namespace Vitarish.Clinic.Tests.Infrastructure;
 
@@ -37,7 +39,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
         scheduling.Setup(capability => capability.GetAppointmentAsync(
                 It.Is<AgentSchedulingContext>(scope =>
                     scope.PracticeId == "practice-1" && scope.AgentRunId == "run-1" &&
-                    scope.ToolCallId == "call-1" && scope.ToolName == AppointmentAdministrationAgentTool.ToolName &&
+                    scope.ToolCallId == "call-1" && scope.ToolName == AppointmentAdministrationToolName &&
                     scope.ActorId == "owner-1"),
                 ReservationId,
                 It.IsAny<CancellationToken>()))
@@ -86,7 +88,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
         scheduling.Setup(capability => capability.GetAppointmentAsync(
                 It.Is<AgentSchedulingContext>(scope =>
                     scope.PracticeId == "practice-1" && scope.AgentRunId == "run-1" &&
-                    scope.ToolCallId == "call-1" && scope.ToolName == OperationsAgentCapability.PrepareCancelAppointmentToolName &&
+                    scope.ToolCallId == "call-1" && scope.ToolName == PrepareCancelAppointmentToolName &&
                     scope.ActorId == "owner-1"),
                 ReservationId,
                 It.IsAny<CancellationToken>()))
@@ -163,7 +165,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
         using JsonDocument schema = JsonDocument.Parse(tool.Definition.ParametersJsonSchema);
         schema.RootElement.GetProperty("properties").GetProperty("operation").GetProperty("enum")
             .EnumerateArray().Select(value => value.GetString())
-            .Should().Contain(AppointmentAdministrationAgentTool.CancelReservationOperation);
+            .Should().Contain(CancelReservationOperation);
     }
 
     private static AppointmentCancellationActionReviewProjector Projector(
@@ -205,18 +207,18 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
     };
 
     private static AssistantAction CompositeCancellationAction(Guid targetId) => Action(
-        AppointmentAdministrationAgentTool.ToolName,
+        AppointmentAdministrationToolName,
         new JsonObject
         {
-            ["operation"] = AppointmentAdministrationAgentTool.CancelReservationOperation,
-            ["payload"] = new JsonObject { ["id"] = targetId.ToString("D") }
+            [OperationProperty] = CancelReservationOperation,
+            [PayloadProperty] = new JsonObject { [IdProperty] = targetId.ToString("D") }
         }.ToJsonString());
 
     private static AssistantAction LegacyCancellationAction(Guid? entityId)
     {
         JsonObject review = new()
         {
-            ["actionType"] = OperationsAgentCapability.CancelAppointmentActionType,
+            ["actionType"] = CancelAppointmentActionType,
             ["actionId"] = ProposalId.ToString("D"),
             ["patient"] = null,
             ["appointment"] = null,
@@ -227,7 +229,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
             ["expectedShiftStatus"] = null,
             ["expiresAt"] = "2030-01-01T00:00:00+00:00"
         };
-        return Action(OperationsAgentCapability.CancelAppointmentActionType, review.ToJsonString());
+        return Action(CancelAppointmentActionType, review.ToJsonString());
     }
 
     private static AssistantAction Action(string actionType, string reviewPayload) => new(
@@ -247,9 +249,9 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
     {
         SubjectKind = AssistantSubjects.PracticeKind,
         ToolCallId = "call-1",
-        ToolName = string.Equals(actionType, AppointmentAdministrationAgentTool.ToolName, StringComparison.Ordinal)
-            ? AppointmentAdministrationAgentTool.ToolName
-            : OperationsAgentCapability.PrepareCancelAppointmentToolName
+        ToolName = string.Equals(actionType, AppointmentAdministrationToolName, StringComparison.Ordinal)
+            ? AppointmentAdministrationToolName
+            : PrepareCancelAppointmentToolName
     };
 
     private static AssistantContext PracticeContext() => new(

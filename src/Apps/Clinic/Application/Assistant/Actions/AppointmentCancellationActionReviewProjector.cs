@@ -3,13 +3,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Dto;
-using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Application.Assistant.Presentation;
-using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Operations;
 using Vitarish.Intelligence.Application.Agents;
+using static Vitarish.Clinic.Application.Assistant.Operations.AppointmentAdministrationPayload;
+using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionReview;
 
-namespace Vitarish.Clinic.Infrastructure.Assistant.Actions;
+namespace Vitarish.Clinic.Application.Assistant.Actions;
 
 /// <summary>Enriches only the authorized read view of a cancellation action from its current stored target.</summary>
 public sealed class AppointmentCancellationActionReviewProjector(
@@ -56,10 +56,10 @@ public sealed class AppointmentCancellationActionReviewProjector(
     private static bool TryGetCancellationTarget(AssistantAction action, out Guid? reservationId)
     {
         reservationId = null;
-        if (string.Equals(action.ActionType, AppointmentAdministrationAgentTool.ToolName, StringComparison.Ordinal))
-            return AppointmentAdministrationAgentTool.TryReadCancellationTarget(action.ReviewPayload, out reservationId);
+        if (string.Equals(action.ActionType, AppointmentAdministrationToolName, StringComparison.Ordinal))
+            return TryReadCancellationTarget(action.ReviewPayload, out reservationId);
 
-        if (!string.Equals(action.ActionType, OperationsAgentCapability.CancelAppointmentActionType, StringComparison.Ordinal))
+        if (!string.Equals(action.ActionType, CancelAppointmentActionType, StringComparison.Ordinal))
             return false;
 
         reservationId = LegacyCancellationTarget(action.ReviewPayload, action.OwningProposalId);
@@ -74,7 +74,7 @@ public sealed class AppointmentCancellationActionReviewProjector(
             JsonElement root = document.RootElement;
             if (!TryGetProperty(root, JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType)), out JsonElement actionType) ||
                 actionType.ValueKind != JsonValueKind.String ||
-                !string.Equals(actionType.GetString(), OperationsAgentCapability.CancelAppointmentActionType, StringComparison.Ordinal) ||
+                !string.Equals(actionType.GetString(), CancelAppointmentActionType, StringComparison.Ordinal) ||
                 !TryGetGuid(root, JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionId)), out Guid proposalId) ||
                 proposalId != expectedProposalId ||
                 !TryGetGuid(root, JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.EntityId)), out Guid reservationId) ||
@@ -123,9 +123,9 @@ public sealed class AppointmentCancellationActionReviewProjector(
         string.Equals(action.RequestedByUserId, context.AuthenticatedUserId, StringComparison.Ordinal);
 
     private static string ToolNameFor(string actionType) =>
-        string.Equals(actionType, AppointmentAdministrationAgentTool.ToolName, StringComparison.Ordinal)
-            ? AppointmentAdministrationAgentTool.ToolName
-            : OperationsAgentCapability.PrepareCancelAppointmentToolName;
+        string.Equals(actionType, AppointmentAdministrationToolName, StringComparison.Ordinal)
+            ? AppointmentAdministrationToolName
+            : PrepareCancelAppointmentToolName;
 
     private static JsonObject? ParseObject(string payload)
     {

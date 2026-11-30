@@ -2,6 +2,7 @@ using System.Text.Json;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
+using Vitarish.Clinic.Application.Assistant.Operations;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant.Actions;
 
@@ -12,7 +13,7 @@ public sealed class OperationsAssistantActionCommitter(IAppointmentSchedulingAge
     {
         ["book_appointment"] = AgentSchedulingOperation.BookAppointment,
         ["reschedule_appointment"] = AgentSchedulingOperation.RescheduleAppointment,
-        ["cancel_appointment"] = AgentSchedulingOperation.CancelAppointment,
+        [OperationsActionReview.CancelAppointmentActionType] = AgentSchedulingOperation.CancelAppointment,
         ["reject_appointment"] = AgentSchedulingOperation.RejectAppointment,
         ["create_shift"] = AgentSchedulingOperation.CreateShift,
         ["edit_shift"] = AgentSchedulingOperation.EditShift,

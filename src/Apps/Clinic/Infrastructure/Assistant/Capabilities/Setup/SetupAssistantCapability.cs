@@ -42,7 +42,7 @@ public sealed class SetupAssistantCapability(GetClinicSetupProgressTool tool, Pr
         (address and logo: prepare the address, description, phones and website with {ClinicSetupAssistant.PrepareProfileToolName};
         the owner uploads the logo in clinic settings).
         Propose a whole step in one reply: prepare every needed item with the preparing tools (for example one shift per
-        working day seeded from the clinic's working hours with appointment_manage in prepare mode), and never commit.
+        working day seeded from the clinic's working hours with {AppointmentAdministrationPayload.AppointmentAdministrationToolName} in prepare mode), and never commit.
         The owner reviews and confirms everything you prepare.
         End each setup reply with a question whose options are the owner's sensible next choices, and set nextAction to
         the goal whose screen the owner may want to open.

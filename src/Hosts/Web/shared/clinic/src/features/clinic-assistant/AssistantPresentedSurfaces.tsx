@@ -24,6 +24,10 @@ const reservationReferencePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12
 const selectableAppointment = (record: PresentedRecord) =>
   record.kind === clinicPresentedKinds.appointment && reservationReferencePattern.test(record.reference);
 
+const hasAppointmentIdentity = (record: PresentedRecord) =>
+  record.kind === clinicPresentedKinds.appointment &&
+  appointmentIdentityFields.some((field) => Object.hasOwn(record.fields, field));
+
 export interface AssistantPresentedSurfacesProps {
   surfaces: readonly GuidedSurfaceSurfaceResponse[];
   /** Opens a patient the search presented; the reference is the run-scoped candidate token. */
@@ -55,11 +59,11 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         ? translated(`clinic.setup.goals.${value}`, value)
         : translated(`clinic.assistantSurface.statuses.${value}`, value),
       kindIcon: (kind) => clinicPresentedKindIcons[kind] ?? "file-lines",
-      primaryField: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentPrimaryField : undefined,
-      titleDetailLabel: (record) => record.kind === clinicPresentedKinds.appointment
+      primaryField: (record) => hasAppointmentIdentity(record) ? appointmentPrimaryField : undefined,
+      titleDetailLabel: (record) => hasAppointmentIdentity(record)
         ? translated(`clinic.assistantSurface.fields.${record.title.type === "DateTime" ? appointmentDateTimeDetailField : appointmentDateDetailField}`, appointmentDateDetailField)
         : undefined,
-      identityFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentIdentityFields : [],
+      identityFields: (record) => hasAppointmentIdentity(record) ? appointmentIdentityFields : [],
       detailFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentDetailFields : [],
       formatField: (record, field) => record.kind === clinicPresentedKinds.appointment && field === appointmentDetailFields[0]
         ? formatAppointmentTimeOfDay(record.fields[field]?.value, locale)
