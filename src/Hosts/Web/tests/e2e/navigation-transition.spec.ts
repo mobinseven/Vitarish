@@ -135,7 +135,11 @@ test("navigation-transition preserves the presentation attempt through correlate
     releaseChunks();
     expect((await redeemed).status()).toBe(200);
     await expect(page).toHaveURL(twoHostE2eClinicOrigin + Routes.Home, { timeout: 120_000 });
-    await expect(page.locator(`#${navigationTransitionDocument.surfaceId}`)).toBeHidden();
+    const destinationSurface = page.locator(`#${navigationTransitionDocument.surfaceId}`);
+    await expect(destinationSurface).toHaveAttribute(navigationTransitionDocument.stateAttribute, navigationTransitionStates.Ready, {
+      timeout: navigationTransitionPolicy.recoveryMilliseconds,
+    });
+    await expect(destinationSurface).toBeHidden();
     expect(incoming.filter(entry => entry.carried)).toEqual([
       { origin: twoHostE2eClinicOrigin, path: Routes.Login.Index, carried: true, attempt: attempt.attempt },
       { origin: twoHostE2eSignInOrigin, path: AuthenticationWebRoutes.SignIn, carried: true, attempt: attempt.attempt },
