@@ -1,0 +1,42 @@
+namespace Vitarish.Clinic.Application.Assistant.Operations;
+
+public sealed record OperationsActionReview(
+    string ActionType,
+    Guid ActionId,
+    OperationsPatientReview? Patient,
+    OperationsAppointmentReview? Appointment,
+    OperationsRescheduleReview? Reschedule,
+    OperationsShiftReview? Shift,
+    Guid? EntityId,
+    string? ExpectedAppointmentStatus,
+    string? ExpectedShiftStatus,
+    DateTimeOffset ExpiresAt)
+{
+    public const string CancelAppointmentActionType = "cancel_appointment";
+    public const string PrepareCancelAppointmentToolName = "prepare_cancel_appointment";
+}
+
+public sealed record OperationsPatientReview(string DisplayName, string MaskedIdentification, string MaskedPhone);
+
+public sealed record OperationsAppointmentReview(
+    Guid ShiftId,
+    DateOnly Date,
+    TimeSpan? EstimatedSessionLength);
+
+public sealed record OperationsRescheduleReview(
+    Guid ReservationId,
+    Guid TargetShiftId,
+    DateOnly TargetDate);
+
+public sealed record OperationsShiftReview(
+    Guid Id,
+    string Visibility,
+    string DayOfWeek,
+    TimeOnly StartTime,
+    TimeOnly EndTime,
+    string TimeZone,
+    int TotalSeats,
+    Guid? ServiceProviderId,
+    Guid? ServiceId,
+    int? BookingOpensBefore,
+    int? BookingCloseBefore);

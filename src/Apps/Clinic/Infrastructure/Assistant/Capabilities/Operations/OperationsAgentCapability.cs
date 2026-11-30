@@ -6,6 +6,8 @@ using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Intelligence.Application.Agents;
+using static Vitarish.Clinic.Application.Assistant.Operations.AppointmentAdministrationPayload;
+using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionReview;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Operations;
 
@@ -20,7 +22,7 @@ public sealed class OperationsAgentCapability(IEnumerable<IClinicOperationsAgent
         AssistantActionPolicies.Prepare("close_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_close_shift"]),
         AssistantActionPolicies.Prepare("cancel_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_cancel_shift"]),
         AssistantActionPolicies.Prepare("archive_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_archive_shift"]),
-        AssistantActionPolicies.Prepare(AppointmentAdministrationAgentTool.ToolName, "appointment-management", [], [AssistantOperationsScope.TenantOwnerRole], [AppointmentAdministrationAgentTool.ToolName], revisable: true),
+        AssistantActionPolicies.Prepare(AppointmentAdministrationToolName, AppointmentAdministrationWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [AppointmentAdministrationToolName], revisable: true),
         AssistantActionPolicies.Prepare("reminder_manage", "reminder-management", [], [AssistantOperationsScope.TenantOwnerRole], ["reminder_manage"]),
         AssistantActionPolicies.Direct("confirm_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_confirm_appointment"]),
         AssistantActionPolicies.Direct("present_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_present_appointment"]),
@@ -29,9 +31,6 @@ public sealed class OperationsAgentCapability(IEnumerable<IClinicOperationsAgent
         AssistantActionPolicies.Direct("pause_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_pause_shift"])
     ])
 {
-    public const string CancelAppointmentActionType = "cancel_appointment";
-    public const string PrepareCancelAppointmentToolName = "prepare_cancel_appointment";
-
     public override string Name => "Operations";
     public override string Description => "Search patients and inspect or safely operate the authenticated practice schedule.";
     public override IReadOnlySet<string> RequiredPermissions { get; } = new HashSet<string>(StringComparer.Ordinal);
@@ -210,7 +209,7 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
 {
     private static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["prepare_book_appointment"]="book_appointment", ["prepare_reschedule_appointment"]="reschedule_appointment", [OperationsAgentCapability.PrepareCancelAppointmentToolName]=OperationsAgentCapability.CancelAppointmentActionType, ["prepare_reject_appointment"]="reject_appointment", ["prepare_create_shift"]="create_shift", ["prepare_edit_shift"]="edit_shift", ["prepare_close_shift"]="close_shift", ["prepare_cancel_shift"]="cancel_shift", ["prepare_archive_shift"]="archive_shift"
+        ["prepare_book_appointment"]="book_appointment", ["prepare_reschedule_appointment"]="reschedule_appointment", [PrepareCancelAppointmentToolName]=CancelAppointmentActionType, ["prepare_reject_appointment"]="reject_appointment", ["prepare_create_shift"]="create_shift", ["prepare_edit_shift"]="edit_shift", ["prepare_close_shift"]="close_shift", ["prepare_cancel_shift"]="cancel_shift", ["prepare_archive_shift"]="archive_shift"
     };
     public override AgentToolDefinition Definition { get; }
     private readonly string _actionType;
@@ -240,7 +239,7 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
         {
             "book_appointment" => await Scheduling.PrepareBookAppointmentAsync(s, new(Guid(a,"shiftId"), Date(a,"date"), patient!.PatientId.ToString("D")), cancellationToken),
             "reschedule_appointment" => await Scheduling.PrepareRescheduleAppointmentAsync(s, new(Guid(a,"reservationId"),Guid(a,"targetShiftId"),Date(a,"targetDate")), cancellationToken),
-            OperationsAgentCapability.CancelAppointmentActionType => await Scheduling.PrepareCancelAppointmentAsync(s, Guid(a,"id"), cancellationToken),
+            CancelAppointmentActionType => await Scheduling.PrepareCancelAppointmentAsync(s, Guid(a, IdProperty), cancellationToken),
             "reject_appointment" => await Scheduling.PrepareRejectAppointmentAsync(s, Guid(a,"id"), cancellationToken),
             "create_shift" => await Scheduling.PrepareCreateShiftAsync(s, Shift(a,false), cancellationToken),
             "edit_shift" => await Scheduling.PrepareEditShiftAsync(s, Shift(a,true), cancellationToken),
@@ -354,40 +353,3 @@ internal sealed record OperationsPreparedActionResult(
     OperationsActionReview? Review,
     DateTimeOffset? ExpiresAt,
     string? Message);
-
-internal sealed record OperationsActionReview(
-    string ActionType,
-    Guid ActionId,
-    OperationsPatientReview? Patient,
-    OperationsAppointmentReview? Appointment,
-    OperationsRescheduleReview? Reschedule,
-    OperationsShiftReview? Shift,
-    Guid? EntityId,
-    string? ExpectedAppointmentStatus,
-    string? ExpectedShiftStatus,
-    DateTimeOffset ExpiresAt);
-
-internal sealed record OperationsPatientReview(string DisplayName, string MaskedIdentification, string MaskedPhone);
-
-internal sealed record OperationsAppointmentReview(
-    Guid ShiftId,
-    DateOnly Date,
-    TimeSpan? EstimatedSessionLength);
-
-internal sealed record OperationsRescheduleReview(
-    Guid ReservationId,
-    Guid TargetShiftId,
-    DateOnly TargetDate);
-
-internal sealed record OperationsShiftReview(
-    Guid Id,
-    string Visibility,
-    string DayOfWeek,
-    TimeOnly StartTime,
-    TimeOnly EndTime,
-    string TimeZone,
-    int TotalSeats,
-    Guid? ServiceProviderId,
-    Guid? ServiceId,
-    int? BookingOpensBefore,
-    int? BookingCloseBefore);

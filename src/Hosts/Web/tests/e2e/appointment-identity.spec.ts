@@ -92,8 +92,8 @@ const presentSurfaceTool = sourceStringConstant(
   "Name",
 );
 const appointmentManagementTool = sourceStringConstant(
-  "src/Apps/Clinic/Infrastructure/Assistant/Capabilities/Operations/AppointmentAdministrationAgentTool.cs",
-  "ToolName",
+  "src/Apps/Clinic/Application/Assistant/Operations/AppointmentAdministrationPayload.cs",
+  "AppointmentAdministrationToolName",
 );
 const credentialHeaderName = sourceStringConstant(
   "src/Modules/Base/Core/Endpoints/InternalServiceEndpointConventions.cs",
