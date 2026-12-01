@@ -20,6 +20,9 @@ public sealed class AppointmentCancellationActionReviewProjector(
     IAppointmentSchedulingAgentCapability scheduling,
     AppointmentPresentation appointmentPresentation) : IAssistantActionReviewProjector
 {
+    private static readonly string ReviewActionTypeProperty =
+        JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType));
+
     private const string TargetFingerprint = "cancellationTargetFingerprint";
 
     public static bool IsCancellation(AssistantAction action) => TryGetCancellationTarget(action, out _);
@@ -63,6 +66,12 @@ public sealed class AppointmentCancellationActionReviewProjector(
 
         JsonObject? details = await ReadBoundDetailsAsync(context, action, payload, cancellationToken);
         payload.Remove(TargetFingerprint);
+        if (details is not null && string.Equals(action.ActionType, CancelAppointmentActionType, StringComparison.Ordinal))
+        {
+            // Proposals created by the original serializer used CLR property names.
+            payload.Remove(nameof(OperationsActionReview.ActionType));
+            payload[ReviewActionTypeProperty] = CancelAppointmentActionType;
+        }
         payload[ClinicAssistantActionReviewFields.AppointmentReview] = details;
         return action with { ReviewPayload = payload.ToJsonString() };
     }
@@ -139,7 +148,7 @@ public sealed class AppointmentCancellationActionReviewProjector(
         {
             using JsonDocument document = JsonDocument.Parse(reviewPayload);
             JsonElement root = document.RootElement;
-            if (!TryGetProperty(root, JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType)), out JsonElement actionType) ||
+            if (!TryGetProperty(root, ReviewActionTypeProperty, out JsonElement actionType) ||
                 actionType.ValueKind != JsonValueKind.String ||
                 !string.Equals(actionType.GetString(), CancelAppointmentActionType, StringComparison.Ordinal) ||
                 !TryGetGuid(root, JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionId)), out Guid proposalId) ||
