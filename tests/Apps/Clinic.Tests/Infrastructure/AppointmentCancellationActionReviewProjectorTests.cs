@@ -105,6 +105,9 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
         AssistantAction projected = await projector.ProjectAsync(PracticeContext(), bound!);
 
         using JsonDocument review = JsonDocument.Parse(projected.ReviewPayload);
+        string actionTypeProperty = JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType));
+        review.RootElement.GetProperty(actionTypeProperty).GetString().Should().Be(CancelAppointmentActionType);
+        review.RootElement.TryGetProperty(nameof(OperationsActionReview.ActionType), out _).Should().BeFalse();
         JsonElement appointment = review.RootElement.GetProperty(ClinicAssistantActionReviewFields.AppointmentReview);
         appointment.ValueKind.Should().Be(JsonValueKind.Object, projected.ReviewPayload);
         appointment
@@ -260,23 +263,10 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
             [PayloadProperty] = new JsonObject { [IdProperty] = targetId.ToString("D") }
         }.ToJsonString());
 
-    private static AssistantAction LegacyCancellationAction(Guid? entityId)
-    {
-        JsonObject review = new()
-        {
-            ["actionType"] = CancelAppointmentActionType,
-            ["actionId"] = ProposalId.ToString("D"),
-            ["patient"] = null,
-            ["appointment"] = null,
-            ["reschedule"] = null,
-            ["shift"] = null,
-            ["entityId"] = entityId is { } id ? JsonValue.Create(id.ToString("D")) : null,
-            ["expectedAppointmentStatus"] = nameof(ReservationStatus.Confirmed),
-            ["expectedShiftStatus"] = null,
-            ["expiresAt"] = "2030-01-01T00:00:00+00:00"
-        };
-        return Action(CancelAppointmentActionType, review.ToJsonString());
-    }
+    private static AssistantAction LegacyCancellationAction(Guid? entityId) =>
+        Action(CancelAppointmentActionType, JsonSerializer.Serialize(new OperationsActionReview(
+            CancelAppointmentActionType, ProposalId, null, null, null, null, entityId,
+            nameof(ReservationStatus.Confirmed), null, DateTimeOffset.Parse("2030-01-01T00:00:00+00:00"))));
 
     private static AssistantAction Action(string actionType, string reviewPayload) => new(
         ProposalId,

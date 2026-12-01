@@ -45,6 +45,7 @@ import {
   appointmentManagementOperationIds,
   appointmentReviewProjectionKey,
   operationsActionTypes,
+  operationsReviewActionTypes,
 } from "../../shared/clinic/src/features/clinic-assistant/operationsActionTypes";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { formatDate, formatNumber, formatTimeOfDay } from "../../shared/clinic/src/localization";
@@ -94,6 +95,10 @@ const presentSurfaceTool = sourceStringConstant(
 const appointmentManagementTool = sourceStringConstant(
   "src/Apps/Clinic/Application/Assistant/Operations/AppointmentAdministrationPayload.cs",
   "AppointmentAdministrationToolName",
+);
+const prepareCancelAppointmentTool = sourceStringConstant(
+  "src/Apps/Clinic/Application/Assistant/Operations/OperationsActionReview.cs",
+  "PrepareCancelAppointmentToolName",
 );
 const credentialHeaderName = sourceStringConstant(
   "src/Modules/Base/Core/Endpoints/InternalServiceEndpointConventions.cs",
@@ -376,13 +381,17 @@ test(`signed appointment callbacks and browser review preserve appointment ident
           })
         : contextMessages.length <= 4
           ? script({
-              calls: [{
-                tool: appointmentManagementTool,
-                arguments: { operation: appointmentManagementOperationIds.cancelReservation, payload: { id: reservationIds[contextMessages.length === 3 ? 0 : 1] } },
-              }],
+              calls: contextMessages.length === 3
+                ? [{
+                  tool: appointmentManagementTool,
+                  arguments: { operation: appointmentManagementOperationIds.cancelReservation, payload: { id: reservationIds[0] } },
+                }]
+                : [{ tool: prepareCancelAppointmentTool, arguments: { id: reservationIds[1] } }],
               result: messageResult(cancellationSummary, [{
                 capability: operationsCapability,
-                actionType: operationsActionTypes.appointmentManage,
+                actionType: contextMessages.length === 3
+                  ? operationsActionTypes.appointmentManage
+                  : operationsReviewActionTypes.cancelAppointment,
                 summary: cancellationSummary,
               }]),
             })
@@ -589,6 +598,7 @@ test(`signed appointment callbacks and browser review preserve appointment ident
     const actionDetails = await callApi(page, "GET", operationPath(clinicGetAssistantAction, { actionId: assistantActionId! }));
     expect(actionDetails.status, errorMessage(actionDetails)).toBe(200);
     const reviewPayload = (actionDetails.body as { reviewPayload: Record<string, unknown> }).reviewPayload;
+    expect(reviewPayload.actionType).toBe(operationsReviewActionTypes.cancelAppointment);
     expect(reviewPayload[appointmentReviewProjectionKey]).toMatchObject({
       patientName: patientNames[1],
       serviceName: serviceNames[1],

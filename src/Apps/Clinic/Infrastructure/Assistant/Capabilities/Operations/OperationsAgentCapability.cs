@@ -207,6 +207,9 @@ public sealed class PauseShiftTool(IAppointmentSchedulingAgentCapability s) : Di
 
 public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPreparationTool
 {
+    private static readonly OperationsAgentToolJsonSerializerContext ReviewJson =
+        new(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
     private static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["prepare_book_appointment"]="book_appointment", ["prepare_reschedule_appointment"]="reschedule_appointment", [PrepareCancelAppointmentToolName]=CancelAppointmentActionType, ["prepare_reject_appointment"]="reject_appointment", ["prepare_create_shift"]="create_shift", ["prepare_edit_shift"]="edit_shift", ["prepare_close_shift"]="close_shift", ["prepare_cancel_shift"]="cancel_shift", ["prepare_archive_shift"]="archive_shift"
@@ -272,7 +275,7 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
                 "Operations",
                 _actionType,
                 actionId,
-                JsonSerializer.Serialize(review, OperationsAgentToolJsonSerializerContext.Default.OperationsActionReview),
+                JsonSerializer.Serialize(review, ReviewJson.OperationsActionReview),
                 expiresAt)
             : null;
     }
