@@ -61,7 +61,7 @@ test("configuration-only deployments remain eligible when publishing is skipped"
 test("publishes selected images when unrelated test matrices are skipped", () => {
   assert.match(workflow, /publish:\r?\n[\s\S]*?needs: \[changes\]/);
   assert.match(workflow, /publish:\r?\n[\s\S]*?if: \$\{\{ github\.event_name == 'workflow_dispatch'[^\n]*needs\.changes\.outputs\.image_matrix != '\[\]'[^\n]*&& !cancelled\(\) \}\}/);
-  assert.match(workflow, /deploy_production:\r?\n[\s\S]*?needs: \[changes, required, publish\][\s\S]*?needs\.required\.result == 'success'/);
+  assert.match(workflow, /deploy_production:\r?\n[\s\S]*?needs: \[changes, required, publish, production_browser_dependencies\][\s\S]*?needs\.required\.result == 'success'[^\n]*needs\.production_browser_dependencies\.result == 'success'/);
 });
 
 test("deployment script changes select every production service without publishing application images", () => {
