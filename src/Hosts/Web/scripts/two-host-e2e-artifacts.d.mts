@@ -14,6 +14,7 @@ export declare const twoHostE2eAgentSharedSecretEnvironmentKey: string;
 export declare const twoHostE2eAccountDeletionClientIp: string;
 export declare const twoHostE2eForwardedForHeaderName: string;
 export declare const twoHostE2eClinicOrigin: string;
+export declare const twoHostE2eDarmanOrigin: string;
 export declare const twoHostE2eLandingOrigin: string;
 export declare const twoHostE2eOwnerListenerOrigin: string;
 export declare const twoHostE2eLandingListenerOrigin: string;

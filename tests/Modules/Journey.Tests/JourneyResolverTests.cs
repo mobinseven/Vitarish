@@ -187,7 +187,7 @@ public class JourneyResolverTests
     }
 
     [Fact]
-    public async Task ResolveAsync_OnTheClinicFrontPage_SendsToTheFrontPagesClinicListBeforeAnyReturnUrl()
+    public async Task ResolveAsync_OnTheClinicFrontPage_SendsToWorkspaceSelectionBeforeAnyReturnUrl()
     {
         var request = new JourneyRequest("user1", "/assistant", "/", null, null, true);
         SetUpCompleteAccount();
@@ -198,7 +198,7 @@ public class JourneyResolverTests
 
         result.HasBlockingGate.Should().BeTrue();
         result.BlockingGate!.Kind.Should().Be(JourneyGateKind.WorkspaceSelection);
-        result.DestinationUrl.Should().Be(JourneyPolicy.AppRootUrl);
+        result.DestinationUrl.Should().Be(JourneyPolicy.WorkspaceSelectionUrl);
     }
 
     [Fact]

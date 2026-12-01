@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useSignInNavigation } from "../LoginFrame";
 import { LoginPageCard, PasskeyButton } from "@vitarish/auth";
 import { useLocalizedText } from "@/localization";
 import { Routes } from "@/app/routes";
 
 export default function PasskeyLoginPage() {
   const { t } = useLocalizedText();
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const navigate = useCallback((href: string) => router.push(href), [router]);
+  const navigate = useSignInNavigation();
 
   return (
     <LoginPageCard

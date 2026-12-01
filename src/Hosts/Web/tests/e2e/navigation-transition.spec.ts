@@ -145,7 +145,12 @@ test("navigation-transition preserves the presentation attempt through correlate
       { origin: twoHostE2eSignInOrigin, path: AuthenticationWebRoutes.SignIn, carried: true, attempt: attempt.attempt },
       { origin: twoHostE2eClinicOrigin, path: Routes.Handoff, carried: true, attempt: attempt.attempt },
     ]);
-    expect(apiReturnPaths.map(value => value === expectedReturnPath)).toEqual([true]);
+    expect(incoming.map(({ origin, path }) => ({ origin, path }))).toEqual([
+      { origin: twoHostE2eClinicOrigin, path: Routes.Login.Index },
+      { origin: twoHostE2eSignInOrigin, path: AuthenticationWebRoutes.SignIn },
+      { origin: twoHostE2eClinicOrigin, path: Routes.Handoff },
+    ]);
+    expect(apiReturnPaths.map(value => value === (expectedReturnPath ?? Routes.Home))).toEqual([true]);
     expect([...hydrationConsoleErrors, ...pageErrors.filter(error => error.reactCode === reactHydrationMismatchCode)]).toEqual([]);
     expect(pageErrors).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("02-navigation-destination.png") });

@@ -1,4 +1,10 @@
 export const enMessages = {
+  workspaceSelection: {
+    title: "Darman workspaces",
+    open: "Open {clinic}",
+    empty: "You have no Darman clinics yet.",
+    create: "Create a clinic",
+  },
   common: {
     actions: {
       save: "Save",
