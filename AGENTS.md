@@ -2,6 +2,8 @@
 
 Repository-wide operating contract for coding agents.
 
+> **Critical [MUST] — Challenge every request before acting.** Identify the intended outcome and evaluate the proposed approach against existing design decisions, established engineering practice, and foreseeable changes to the affected system. When you find a material risk or a better approach, explain the trade-off and recommend a concrete improvement. Apply improvements within the authorized scope. If an improvement requires changing the requested outcome or exceeding that scope, raise the decision with the owner.
+
 - **[MUST]** is mandatory. Deviate only with explicit owner approval recorded in the narrowest authoritative document or ADR. Never waive security, authorization, secret handling, or data-loss protection merely to finish work.
 - **[SHOULD]** is the strong default. Deviate only for a clearly simpler or safer solution and state why.
 
@@ -66,6 +68,14 @@ Stop at the first complete option:
 7. Add only the minimum custom code or dependency.
 
 For bugs, trace callers and fix the shared root cause when that is the smallest correct fix. Never simplify away security, data safety, validation, cancellation, idempotency, accessibility, localization, boundaries, or required tests.
+
+### Recurring issues [MUST]
+
+Apply this rule to every issue reported or discovered during a session when another case shares its cause or you can identify a concrete way it could recur in architecture, design, implementation, or usage. Isolated issues follow the ordinary scope rules above.
+
+1. Trace the cause and identify the affected paths. Fix the shared rule, default, contract, or procedure at the narrowest owner that can prevent recurrence across all those paths. Verify the original case and a representative case that would otherwise fail for the same reason.
+2. If a shared remedy is unclear, search the repository for analogous cases, existing owners, and prior decisions. If that search is inconclusive, consult relevant primary sources such as official documentation or upstream implementations. Evaluate candidates against the observed cases and repository boundaries. Prior knowledge alone is insufficient.
+3. Implement a supported remedy within the authorized scope. If the search yields no sound shared fix, or the fix requires separately scoped work, create an issue in the project issue/debt tracker during the session. Update an existing issue if it already covers the same cause. Record the evidence, sources checked, blocker, responsible owner, and verifiable closure condition. Include the issue reference in the handoff. If tracker access fails, report the failure and provide the issue text.
 
 ## Planning and delivery
 
