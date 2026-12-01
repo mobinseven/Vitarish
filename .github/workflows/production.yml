@@ -474,9 +474,7 @@ jobs:
           chmod 0600 ~/.ssh/id_ed25519
       - name: Install browser evidence dependencies
         working-directory: src/Hosts/Web
-        env:
-          HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
-        run: npm ci
+        run: npm ci --workspaces=false
       - name: Resolve the Playwright browser cache key
         id: playwright_version
         working-directory: src/Hosts/Web
