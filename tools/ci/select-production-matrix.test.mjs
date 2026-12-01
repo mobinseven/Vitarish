@@ -61,7 +61,7 @@ test("configuration-only deployments remain eligible when publishing is skipped"
 test("publishes selected images when unrelated test matrices are skipped", () => {
   assert.match(workflow, /publish:\r?\n[\s\S]*?needs: \[changes\]/);
   assert.match(workflow, /publish:\r?\n[\s\S]*?if: \$\{\{ github\.event_name == 'workflow_dispatch'[^\n]*needs\.changes\.outputs\.image_matrix != '\[\]'[^\n]*&& !cancelled\(\) \}\}/);
-  assert.match(workflow, /deploy_production:\r?\n[\s\S]*?needs: \[changes, required, publish\][\s\S]*?needs\.required\.result == 'success'/);
+  assert.match(workflow, /deploy_production:\r?\n[\s\S]*?needs: \[changes, required, publish, production_browser_dependencies\][\s\S]*?needs\.required\.result == 'success'[^\n]*needs\.production_browser_dependencies\.result == 'success'/);
 });
 
 test("deployment script changes select every production service without publishing application images", () => {
@@ -126,7 +126,7 @@ test("a shared authentication change selects every consuming app with shared aut
   assert.match(workflow, /authentication_web:[\s\S]*?env:\r?\n          HEROUI_AUTH_TOKEN: \$\{\{ secrets\.HEROUI_AUTH_TOKEN \}\}/);
   assert.match(workflow, /npm ci/);
   assert.match(workflow, /authentication_web:[\s\S]*?if: \$\{\{ contains\(needs\.changes\.outputs\.filters, 'web_auth'\) \}\}/);
-  assert.match(workflow, /needs: \[changes, dotnet, web, web_shared_tests, authentication_web, security\]/);
+  assert.match(workflow, /needs: \[changes, dotnet, web, web_shared_tests, authentication_web, security, production_browser_dependencies\]/);
 });
 
 test("an authentication-only change selects every consuming app and shared auth", () => {

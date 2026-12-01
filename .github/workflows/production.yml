@@ -18,6 +18,9 @@ concurrency:
   group: production-cicd-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
+env:
+  PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT: production-browser-dependencies
+
 jobs:
   changes:
     name: Detect affected consumers
@@ -343,10 +346,37 @@ jobs:
           docker compose --env-file .env.shared.example --env-file .env.production.example -f docker-compose.production.yml config --quiet
           docker compose --env-file .env.shared.example -f docker-compose.mail.yml config --quiet
 
+  production_browser_dependencies:
+    name: Prepare production browser dependencies
+    needs: changes
+    if: ${{ (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/Hosts/Web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Hosts/Web/package-lock.json
+      - name: Package the locked Playwright dependencies
+        run: |
+          npm ci --workspaces=false
+          node --input-type=module -e 'import { chromium } from "@playwright/test"; if (!chromium) process.exit(1)'
+          tar -czf "$RUNNER_TEMP/playwright-dependencies.tar.gz" -C node_modules @playwright/test playwright playwright-core
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT }}
+          path: ${{ runner.temp }}/playwright-dependencies.tar.gz
+          if-no-files-found: error
+
   required:
     name: Required CI checks
     if: ${{ always() }}
-    needs: [changes, dotnet, web, web_shared_tests, authentication_web, security]
+    needs: [changes, dotnet, web, web_shared_tests, authentication_web, security, production_browser_dependencies]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -425,8 +455,8 @@ jobs:
 
   deploy_production:
     name: Deploy affected production services
-    needs: [changes, required, publish]
-    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    needs: [changes, required, publish, production_browser_dependencies]
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && needs.production_browser_dependencies.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: [self-hosted, production-runner]
     timeout-minutes: 45
     environment: production
@@ -472,9 +502,15 @@ jobs:
           umask 077
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 0600 ~/.ssh/id_ed25519
-      - name: Install browser evidence dependencies
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT }}
+          path: ${{ runner.temp }}/production-browser-dependencies
+      - name: Restore browser evidence dependencies
         working-directory: src/Hosts/Web
-        run: npm ci --workspaces=false
+        run: |
+          mkdir -p node_modules
+          tar -xzf "$RUNNER_TEMP/production-browser-dependencies/playwright-dependencies.tar.gz" -C node_modules
       - name: Resolve the Playwright browser cache key
         id: playwright_version
         working-directory: src/Hosts/Web
@@ -490,7 +526,7 @@ jobs:
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright_version.outputs.version }}
       - name: Install Chromium for production evidence
         working-directory: src/Hosts/Web
-        run: npx playwright install --with-deps chromium
+        run: node node_modules/playwright/cli.js install --with-deps chromium
       - name: Resolve this run's published image digests
         env:
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}

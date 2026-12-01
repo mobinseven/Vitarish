@@ -133,7 +133,7 @@ internal static class SecurityBaselineCheck
             !Regex.IsMatch(workflow[publishStart..deployStart], @"(?ms)^    permissions:\r?\n      contents: read\r?\n      packages: write\s*$"))
             violations.Add(DeploymentViolation(workflowPath, "ProductionWorkflowPermissionsInvalid", "Keep PR permissions read-only and grant package write only to publication in manual main releases."));
         if (!Regex.IsMatch(workflow, @"(?ms)^  publish:\r?\n(?:(?!^  [a-z_]+:).)*?^    needs: \[changes\].*?^    if: \$\{\{ github\.event_name == 'workflow_dispatch'.*?github\.ref == 'refs/heads/main'.*?needs\.changes\.outputs\.image_matrix != '\[\]'.*?&& !cancelled\(\) \}\}") ||
-            !Regex.IsMatch(workflow, @"(?ms)^  deploy_production:\r?\n(?:(?!^  [a-z_]+:).)*?^    needs: \[changes, required, publish\].*?^    if: \$\{\{ always\(\) && !cancelled\(\) && github\.event_name == 'workflow_dispatch'.*?github\.ref == 'refs/heads/main'.*?needs\.required\.result == 'success'.*?needs\.publish\.result == 'success'.*?\}\}") ||
+            !Regex.IsMatch(workflow, @"(?ms)^  deploy_production:\r?\n(?:(?!^  [a-z_]+:).)*?^    needs: \[changes, required, publish, production_browser_dependencies\].*?^    if: \$\{\{ always\(\) && !cancelled\(\) && github\.event_name == 'workflow_dispatch'.*?github\.ref == 'refs/heads/main'.*?needs\.required\.result == 'success'.*?needs\.production_browser_dependencies\.result == 'success'.*?needs\.publish\.result == 'success'.*?\}\}") ||
             !HasCompleteRequiredCheckDependencies(workflow) ||
             !Regex.IsMatch(workflow, @"(?ms)^  required:\r?\n(?:(?!^  [a-z_]+:).)*?^    if: \$\{\{ always\(\) \}\}") ||
             !workflow.Contains("contains(needs.*.result, 'failure')", StringComparison.Ordinal) ||
