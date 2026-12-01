@@ -1,0 +1,57 @@
+name: Appointment cancellation proof
+
+on:
+  push:
+    branches: [fix/1099-selected-appointment-cancellation]
+    paths:
+      - .github/workflows/appointment-cancellation-proof.yml
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Hosts/Web/package-lock.json
+      - name: Generate the Intelligence OpenAPI document
+        run: dotnet build src/Hosts/Main/Main.csproj -p:ModuleBuildProfile=All
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intelligence-openapi
+          path: src/Hosts/Web/src/api/specs/Main_intelligence.json
+          if-no-files-found: error
+      - name: Generate Web clients
+        working-directory: src/Hosts/Web
+        run: |
+          cp src/api/specs/Main_intelligence.json shared/intelligence/src/api/specs/Main_intelligence.json
+          npm ci
+          npm run generate:api
+      - name: Install Chromium and the local development certificate
+        working-directory: src/Hosts/Web
+        run: |
+          npx playwright install --with-deps chromium
+          dotnet dev-certs https --trust
+      - name: Run real-host browser tests
+        working-directory: src/Hosts/Web
+        run: npm run test:e2e:two-host
+      - name: Upload authenticated screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appointment-cancellation-screenshots
+          path: |
+            src/Hosts/Web/artifacts/two-host-e2e/**/authenticated-user-security-proof.png
+            src/Hosts/Web/artifacts/two-host-e2e/**/appointment-cancellation-review.png
