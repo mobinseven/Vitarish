@@ -27,6 +27,11 @@ jobs:
           cache: npm
           cache-dependency-path: src/Hosts/Web/package-lock.json
       - name: Generate the Intelligence OpenAPI document
+        env:
+          Vitarish__Identity__Authority: https://localhost
+          Vitarish__Identity__DataProtectionPassword: openapi-generation-placeholder
+          ConnectionStrings__Db: Host=localhost;Database=openapi;Username=postgres
+          ConnectionStrings__Redis: localhost:6379,abortConnect=false
         run: dotnet build src/Hosts/Main/Main.csproj -p:ModuleBuildProfile=All
       - uses: actions/upload-artifact@v4
         with:
