@@ -25,12 +25,13 @@ public sealed record ConfirmAssistantAction(Guid ActionId, AssistantContext Cont
 public sealed class ConfirmAssistantActionHandler(
     PreparedActionLifecycle lifecycle,
     IAssistantActionCommitterRegistry committers,
-    AssistantCapabilityRegistry capabilityRegistry) : IRequestHandler<ConfirmAssistantAction, AssistantActionResult>
+    AssistantCapabilityRegistry capabilityRegistry,
+    AppointmentCancellationActionReviewProjector cancellations) : IRequestHandler<ConfirmAssistantAction, AssistantActionResult>
 {
     public async Task<AssistantActionResult> Handle(ConfirmAssistantAction request, CancellationToken cancellationToken) =>
         ClinicPreparedActionMapping.ToClinic(await lifecycle.ConfirmAsync(
             request.ActionId,
-            new ClinicPreparedActionApp(request.Context, capabilityRegistry, committers),
+            new ClinicPreparedActionApp(request.Context, capabilityRegistry, committers, cancellations),
             cancellationToken));
 }
 
@@ -102,6 +103,9 @@ public sealed class ReviseAssistantActionHandler(
         PreparedAction original,
         CancellationToken cancellationToken)
     {
+        if (AppointmentCancellationActionReviewProjector.IsCancellation(ClinicPreparedActionMapping.ToClinic(original)))
+            return null;
+
         AssistantActionPolicy? policy = capabilityRegistry.ResolveAction(original.ActionType);
         if (policy is not { Revisable: true, RequiresConfirmation: true } || original.ToolName is not { } toolName ||
             !policy.ToolNames.Contains(toolName) || !KeepsOperation(original.ReviewPayload, request.ArgumentsJson))

@@ -489,7 +489,7 @@ export const clinicFaMessages = {
       appointmentReview: {
         title: "نوبتی که قرار است لغو شود",
         unavailableTitle: "مشخصات نوبت برای لغو در دسترس نیست",
-        unavailableDescription: "سرور نتوانست نوبت هدف این پیشنهاد را پیدا کند. اگر نوبت را تشخیص نمی‌دهید، پیشنهاد را رد کنید.",
+        unavailableDescription: "این پیشنهاد را رد کنید، فهرست نوبت‌ها را دوباره بگیرید و پیش از درخواست لغو، نوبت را دوباره انتخاب کنید.",
       },
       invite: {
         title: "دعوت از یک همکار",

@@ -19,6 +19,7 @@ public sealed class AssistantConversationRunner(
     AssistantCapabilityRegistry capabilityRegistry,
     TimeProvider timeProvider,
     PresentedSurfaceCollector surfaces,
+    AppointmentCancellationActionReviewProjector cancellations,
     ILogger<AssistantConversationRunner>? logger = null)
 {
     public async Task<AssistantResult> RunAsync(
@@ -82,11 +83,20 @@ public sealed class AssistantConversationRunner(
                     };
                     if (parsedResult.PreparedActions.Count > 0)
                     {
-                        IReadOnlyList<AssistantAction> actions = await PersistActionsAsync(
+                        (IReadOnlyList<AssistantAction> actions, bool unavailableCancellation) = await PersistActionsAsync(
                             parsedResult,
                             persistedContext,
+                            input.SelectedAppointmentId,
                             callbackCancellationToken);
                         parsedResult = parsedResult with { Actions = actions, PreparedActions = [] };
+                        if (unavailableCancellation)
+                        {
+                            parsedResult = parsedResult with
+                            {
+                                Messages = [new(AssistantMessageKind.MissingInformationRequest,
+                                    AppointmentCancellationActionReviewProjector.RecoveryMessage(persistedContext))]
+                            };
+                        }
                     }
                     return AgentConversationOutcome.Succeeded;
                 }
@@ -138,13 +148,15 @@ public sealed class AssistantConversationRunner(
             : parsedResult with { ConversationId = conversation.ConversationId!.Value.ToString("N") };
     }
 
-    private async Task<IReadOnlyList<AssistantAction>> PersistActionsAsync(
+    private async Task<(IReadOnlyList<AssistantAction> Actions, bool UnavailableCancellation)> PersistActionsAsync(
         AssistantResult result,
         AssistantContext context,
+        Guid? selectedAppointmentId,
         CancellationToken cancellationToken)
     {
         DateTimeOffset preparedAt = timeProvider.GetUtcNow();
         List<AssistantAction> actions = [];
+        bool unavailableCancellation = false;
         foreach (AssistantPreparedAction prepared in result.PreparedActions)
         {
             AssistantActionPolicy? policy = capabilityRegistry.ResolveAction(prepared.ActionType);
@@ -161,9 +173,21 @@ public sealed class AssistantConversationRunner(
                 preparedAt,
                 prepared.Expiration ?? preparedAt.Add(policy.DefaultProposalLifetime ?? TimeSpan.FromMinutes(30)),
                 policy.Revision);
+            AssistantAction clinicAction = ClinicPreparedActionMapping.ToClinic(action);
+            if (AppointmentCancellationActionReviewProjector.IsCancellation(clinicAction))
+            {
+                AssistantAction? bound = await cancellations.BindTargetAsync(
+                    context, clinicAction, selectedAppointmentId, cancellationToken);
+                if (bound is null)
+                {
+                    unavailableCancellation = true;
+                    continue;
+                }
+                action = action with { ReviewPayload = bound.ReviewPayload };
+            }
             await preparedActions.PrepareAsync(action, cancellationToken);
-            actions.Add(ClinicPreparedActionMapping.ToClinic(action));
+            actions.Add(clinicAction);
         }
-        return actions;
+        return (actions, unavailableCancellation);
     }
 }

@@ -128,6 +128,12 @@ const confirmedReservationStatus = sourceEnumOrdinal(
   "Confirmed",
 );
 
+const cancelledReservationStatus = sourceEnumOrdinal(
+  "src/Modules/Appointments/Contracts/Enums/ReservationStatus.cs",
+  "ReservationStatus",
+  "Cancelled",
+);
+
 const antiforgeryPath = generatedOperationPath(authenticationAntiforgeryGet);
 const sessionPath = generatedOperationPath(authenticationSessionGet);
 const runPath = generatedOperationPath(intelligenceRunAgentConversation);
@@ -143,7 +149,7 @@ const operationsCapability = sourceStringProperty(
 const appointmentRequestFields = appointmentIdentityFields;
 
 type ApiReply = { status: number; body: unknown };
-type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string };
+type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string; selectedRecordId?: string };
 type CallbackEnvelope = Record<string, unknown> & {
   executionId: string;
   toolCallId: string;
@@ -324,6 +330,7 @@ test(`signed appointment callbacks and browser review preserve appointment ident
   const reservationIds: string[] = [];
   const cleanupFailures: string[] = [];
   let assistantActionId: string | undefined;
+  let confirmed = false;
 
   await page.setExtraHTTPHeaders({ [forwardedForHeaderName]: "198.51.100.63" });
   await signInToClinic(page, ownerUsername, password!, appointmentProofOrigin.origin);
@@ -344,9 +351,7 @@ test(`signed appointment callbacks and browser review preserve appointment ident
   const listAnswer = locale === "fa" ? "فهرست نوبت‌ها آماده است." : "The appointment list is ready.";
   const followUp = locale === "fa" ? "وضعیت این نوبت چیست؟" : "What is this appointment's status?";
   const followUpAnswer = locale === "fa" ? "این نوبت تأیید شده است." : "This appointment is confirmed.";
-  const cancellationMessage = locale === "fa"
-    ? `برای ${patientNames[0]} پیش‌نویس لغو بساز.`
-    : `Prepare a cancellation for ${patientNames[0]}.`;
+  const cancellationMessage = locale === "fa" ? "این نوبت رو کنسل کن" : "Cancel this appointment.";
   const cancellationSummary = locale === "fa" ? "پیش‌نویس لغو نوبت" : "Appointment cancellation review";
 
   await page.route((url) => url.pathname === runPath || url.pathname === streamPath, async (route) => {
@@ -356,6 +361,8 @@ test(`signed appointment callbacks and browser review preserve appointment ident
       return;
     }
     contextMessages.push(body.message);
+    if (contextMessages.length > 1)
+      expect(body.selectedRecordId).toBe(reservationIds[1]);
     const nextScript = contextMessages.length === 1
       ? script({
           calls: [{ tool: listOperationsAppointmentsTool, arguments: { dateFrom: appointmentDate, dateTo: appointmentDate } }],
@@ -367,11 +374,11 @@ test(`signed appointment callbacks and browser review preserve appointment ident
             calls: [{ tool: getOperationsAppointmentTool, arguments: { id: reservationIds[1] } }],
             result: messageResult(followUpAnswer),
           })
-        : contextMessages.length === 3
+        : contextMessages.length <= 4
           ? script({
               calls: [{
                 tool: appointmentManagementTool,
-                arguments: { operation: appointmentManagementOperationIds.cancelReservation, payload: { id: reservationIds[0] } },
+                arguments: { operation: appointmentManagementOperationIds.cancelReservation, payload: { id: reservationIds[contextMessages.length === 3 ? 0 : 1] } },
               }],
               result: messageResult(cancellationSummary, [{
                 capability: operationsCapability,
@@ -557,14 +564,18 @@ test(`signed appointment callbacks and browser review preserve appointment ident
       .replace("{message}", followUp));
 
     await sendFromComposer(page, cancellationMessage);
+    await expect(page.getByText(locale === "fa" ? /پیشنهاد لغو قابل تأیید نیست/ : /This cancellation cannot be confirmed/)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: operationsMessages.confirm, exact: true })).toHaveCount(0);
+
+    await sendFromComposer(page, cancellationMessage);
     const cancellationGroup = page.getByRole("group", { name: operationsMessages.appointmentReview.title, exact: true });
     await expect(cancellationGroup).toBeVisible({ timeout: 60_000 });
-    await expect(cancellationGroup.getByText(patientNames[0], { exact: true })).toBeVisible();
-    await expect(cancellationGroup.getByText(patientNames[1], { exact: true })).toHaveCount(0);
-    await expect(cancellationGroup.getByText(serviceNames[0], { exact: true })).toBeVisible();
-    await expect(cancellationGroup.getByText(providerNames[0], { exact: true })).toBeVisible();
+    await expect(cancellationGroup.getByText(patientNames[1], { exact: true })).toBeVisible();
+    await expect(cancellationGroup.getByText(patientNames[0], { exact: true })).toHaveCount(0);
+    await expect(cancellationGroup.getByText(serviceNames[1], { exact: true })).toBeVisible();
+    await expect(cancellationGroup.getByText(providerNames[1], { exact: true })).toBeVisible();
     await expect(cancellationGroup.getByText(formatDate(appointmentDate, locale), { exact: true })).toBeVisible();
-    await expect(cancellationGroup.getByText(formatTimeOfDay("09:00", locale) ?? "09:00", { exact: true })).toBeVisible();
+    await expect(cancellationGroup.getByText(formatTimeOfDay("10:00", locale) ?? "10:00", { exact: true })).toBeVisible();
     await expect(cancellationGroup.getByText("UTC", { exact: true })).toBeVisible();
     await expect(cancellationGroup.getByText(operationsMessages.states.confirmed, { exact: true })).toBeVisible();
     await expect(cancellationGroup.getByText(formatNumber(60, locale), { exact: true })).toBeVisible();
@@ -579,23 +590,31 @@ test(`signed appointment callbacks and browser review preserve appointment ident
     expect(actionDetails.status, errorMessage(actionDetails)).toBe(200);
     const reviewPayload = (actionDetails.body as { reviewPayload: Record<string, unknown> }).reviewPayload;
     expect(reviewPayload[appointmentReviewProjectionKey]).toMatchObject({
-      patientName: patientNames[0],
-      serviceName: serviceNames[0],
-      providerName: providerNames[0],
+      patientName: patientNames[1],
+      serviceName: serviceNames[1],
+      providerName: providerNames[1],
       date: appointmentDate,
-      shiftStartTime: "09:00",
+      shiftStartTime: "10:00",
       timeZone: "UTC",
       status: "Confirmed",
       estimatedSessionMinutes: 60,
     });
-    expect(JSON.stringify(reviewPayload[appointmentReviewProjectionKey])).not.toContain(reservationIds[0]);
+    expect(JSON.stringify(reviewPayload[appointmentReviewProjectionKey])).not.toContain(reservationIds[1]);
 
-    const appointmentAfterReview = await callApi(page, "GET", operationPath(appointmentsGetReservation, { id: reservationIds[0] }));
+    const appointmentAfterReview = await callApi(page, "GET", operationPath(appointmentsGetReservation, { id: reservationIds[1] }));
     expect(appointmentAfterReview.status, errorMessage(appointmentAfterReview)).toBe(200);
     expect(appointmentAfterReview.body).toMatchObject({ status: confirmedReservationStatus, cancelledAt: null });
-    expect(contextMessages).toHaveLength(3);
+    await page.getByRole("button", { name: operationsMessages.confirm, exact: true }).click();
+    await expect.poll(async () => {
+      const updated = await callApi(page, "GET", operationPath(appointmentsGetReservation, { id: reservationIds[1] }));
+      return updated.body;
+    }).toMatchObject({ status: cancelledReservationStatus });
+    confirmed = true;
+    const differentAppointment = await callApi(page, "GET", operationPath(appointmentsGetReservation, { id: reservationIds[0] }));
+    expect(differentAppointment.body).toMatchObject({ status: confirmedReservationStatus, cancelledAt: null });
+    expect(contextMessages).toHaveLength(4);
   } finally {
-    if (assistantActionId) {
+    if (assistantActionId && !confirmed) {
       await cleanup("POST", operationPath(clinicRejectAssistantAction, { actionId: assistantActionId }), {
         actionId: assistantActionId,
         reason: "E2E appointment review cleanup",

@@ -1,3 +1,4 @@
+using Vitarish.Appointments.Domain.Services;
 using Vitarish.Appointments.Application.Events;
 using Vitarish.Audit.Application;
 using Vitarish.Audit.Domain;
@@ -22,18 +23,6 @@ internal class StatusCoordinator(
         [ShiftStatus.Closed] = [ShiftStatus.Archived],
         [ShiftStatus.Cancelled] = [ShiftStatus.Archived],
         [ShiftStatus.Archived] = []
-    };
-
-    private static readonly Dictionary<ReservationStatus, ReservationStatus[]> ReservationTransitions = new()
-    {
-        [ReservationStatus.Pending] = [ReservationStatus.Confirmed, ReservationStatus.Cancelled, ReservationStatus.Rejected, ReservationStatus.Expired, ReservationStatus.Waitlisted],
-        [ReservationStatus.Confirmed] = [ReservationStatus.Cancelled, ReservationStatus.Present],
-        [ReservationStatus.Waitlisted] = [ReservationStatus.Pending, ReservationStatus.Cancelled],
-        [ReservationStatus.Present] = [ReservationStatus.Completed],
-        [ReservationStatus.Cancelled] = [],
-        [ReservationStatus.Rejected] = [],
-        [ReservationStatus.Expired] = [],
-        [ReservationStatus.Completed] = []
     };
 
     public async Task<EntityResult> TransitionShiftAsync(Guid shiftId, ShiftStatus newStatus, string? actorId, CancellationToken cancellationToken)
@@ -75,7 +64,7 @@ internal class StatusCoordinator(
             return EntityResult.Failure(EntityError.NotFound("Reservation not found.", nameof(reservationId)));
         }
 
-        if (!ReservationTransitions.TryGetValue(reservation.Status, out ReservationStatus[]? allowed) || !allowed.Contains(newStatus))
+        if (!ReservationStatusTransitions.Allows(reservation.Status, newStatus))
         {
             return EntityResult.Failure(EntityError.Conflict($"Cannot transition reservation from {reservation.Status} to {newStatus}."));
         }

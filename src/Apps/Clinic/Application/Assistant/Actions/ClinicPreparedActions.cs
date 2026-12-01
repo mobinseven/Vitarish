@@ -12,7 +12,8 @@ namespace Vitarish.Clinic.Application.Assistant.Actions;
 public sealed class ClinicPreparedActionApp(
     AssistantContext context,
     AssistantCapabilityRegistry capabilityRegistry,
-    IAssistantActionCommitterRegistry committers) : IPreparedActionApp
+    IAssistantActionCommitterRegistry committers,
+    AppointmentCancellationActionReviewProjector? cancellations = null) : IPreparedActionApp
 {
     public PreparedActionCaller Caller { get; } = new(
         AssistantSubjects.CanonicalAgentKey(context),
@@ -35,8 +36,13 @@ public sealed class ClinicPreparedActionApp(
     {
         IAssistantActionCommitter committer = committers.Resolve(action.ActionType)
             ?? throw new InvalidOperationException("The action type has no committer.");
-        AssistantActionCommitResult result = await committer.CommitAsync(
-            ClinicPreparedActionMapping.ToClinic(action), context, cancellationToken);
+        AssistantAction clinicAction = ClinicPreparedActionMapping.ToClinic(action);
+        if (AppointmentCancellationActionReviewProjector.IsCancellation(clinicAction) &&
+            (cancellations is null || !await cancellations.CanConfirmAsync(context, clinicAction, cancellationToken)))
+            return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.CancellationTargetUnavailable,
+                AppointmentCancellationActionReviewProjector.RecoveryMessage(context));
+
+        AssistantActionCommitResult result = await committer.CommitAsync(clinicAction, context, cancellationToken);
         return new(
             result.Succeeded,
             result.CompletionPayload,

@@ -1,8 +1,12 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Dto;
+using Vitarish.Appointments.Domain.Enums;
+using Vitarish.Appointments.Domain.Services;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Intelligence.Application.Agents;
@@ -11,47 +15,110 @@ using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionRe
 
 namespace Vitarish.Clinic.Application.Assistant.Actions;
 
-/// <summary>Enriches only the authorized read view of a cancellation action from its current stored target.</summary>
+/// <summary>Binds a cancellation proposal to its authorized target and projects the review while that target is current.</summary>
 public sealed class AppointmentCancellationActionReviewProjector(
     IAppointmentSchedulingAgentCapability scheduling,
     AppointmentPresentation appointmentPresentation) : IAssistantActionReviewProjector
 {
+    private const string TargetFingerprint = "cancellationTargetFingerprint";
+
+    public static bool IsCancellation(AssistantAction action) => TryGetCancellationTarget(action, out _);
+
+    public static string RecoveryMessage(AssistantContext context) =>
+        CultureInfo.GetCultureInfo(context.Locale).TwoLetterISOLanguageName == "fa"
+            ? "پیشنهاد لغو قابل تأیید نیست. فهرست نوبت‌ها را دوباره بگیرید، نوبت موردنظر را انتخاب کنید و دوباره درخواست لغو بدهید."
+            : "This cancellation cannot be confirmed. List appointments again, select the intended appointment, and ask to cancel it again.";
+
+    public async Task<AssistantAction?> BindTargetAsync(
+        AssistantContext context,
+        AssistantAction action,
+        Guid? selectedAppointmentId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCancellationTarget(action, out Guid? targetId) || targetId is null ||
+            selectedAppointmentId is { } selected && selected != targetId ||
+            ParseObject(action.ReviewPayload) is not { } payload ||
+            await ReadDetailsAsync(context, action, targetId.Value, cancellationToken) is not { } details)
+            return null;
+
+        payload.Remove(ClinicAssistantActionReviewFields.AppointmentReview);
+        payload[TargetFingerprint] = details.Fingerprint;
+        return action with { ReviewPayload = payload.ToJsonString() };
+    }
+
+    public async Task<bool> CanConfirmAsync(
+        AssistantContext context,
+        AssistantAction action,
+        CancellationToken cancellationToken) =>
+        !IsCancellation(action) ||
+        await ReadBoundDetailsAsync(context, action, ParseObject(action.ReviewPayload), cancellationToken) is not null;
+
     public async Task<AssistantAction> ProjectAsync(
         AssistantContext context,
         AssistantAction action,
         CancellationToken cancellationToken = default)
     {
-        if (!TryGetCancellationTarget(action, out Guid? reservationId))
+        if (!IsCancellation(action) || ParseObject(action.ReviewPayload) is not { } payload)
             return action;
 
-        JsonObject? reviewPayload = ParseObject(action.ReviewPayload);
-        if (reviewPayload is null)
-            return action;
-
-        AppointmentReviewDetails? details = null;
-        if (reservationId is { } targetId && IsAuthorizedScope(context, action))
-        {
-            AgentSchedulingContext scope = new(
-                context.PracticeId,
-                action.AgentRunId,
-                action.ToolCallId ?? action.ActionId.ToString("N"),
-                action.ToolName ?? ToolNameFor(action.ActionType),
-                context.AuthenticatedUserId);
-            AgentSchedulingResult<ReservationReadDto> result = await scheduling.GetAppointmentAsync(scope, targetId, cancellationToken);
-            if (result.Status == AgentSchedulingStatus.Succeeded)
-            {
-                if (result.Value is { } reservation && reservation.Id == targetId)
-                    details = await appointmentPresentation.GetReviewDetailsAsync(reservation, cancellationToken);
-            }
-            else if (result.Status is not (AgentSchedulingStatus.NotFound or AgentSchedulingStatus.Forbidden or AgentSchedulingStatus.ValidationFailure))
-            {
-                throw new InvalidOperationException("The appointment review projection could not read its stored target.");
-            }
-        }
-
-        reviewPayload[ClinicAssistantActionReviewFields.AppointmentReview] = details is null ? null : ToJson(details);
-        return action with { ReviewPayload = reviewPayload.ToJsonString() };
+        JsonObject? details = await ReadBoundDetailsAsync(context, action, payload, cancellationToken);
+        payload.Remove(TargetFingerprint);
+        payload[ClinicAssistantActionReviewFields.AppointmentReview] = details;
+        return action with { ReviewPayload = payload.ToJsonString() };
     }
+
+    private async Task<JsonObject?> ReadBoundDetailsAsync(
+        AssistantContext context,
+        AssistantAction action,
+        JsonObject? payload,
+        CancellationToken cancellationToken)
+    {
+        if (payload?[TargetFingerprint] is not JsonValue fingerprint ||
+            !fingerprint.TryGetValue(out string? expected) ||
+            !TryGetCancellationTarget(action, out Guid? targetId) || targetId is null)
+            return null;
+
+        CancellationReviewTarget? details = await ReadDetailsAsync(context, action, targetId.Value, cancellationToken);
+        return details is not null && string.Equals(expected, details.Fingerprint, StringComparison.Ordinal)
+            ? details.Projection
+            : null;
+    }
+
+    private async Task<CancellationReviewTarget?> ReadDetailsAsync(
+        AssistantContext context,
+        AssistantAction action,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAuthorizedScope(context, action))
+            return null;
+
+        AgentSchedulingContext scope = new(
+            context.PracticeId,
+            action.AgentRunId,
+            action.ToolCallId ?? action.ActionId.ToString("N"),
+            action.ToolName ?? ToolNameFor(action.ActionType),
+            context.AuthenticatedUserId);
+        AgentSchedulingResult<ReservationReadDto> result = await scheduling.GetAppointmentAsync(scope, targetId, cancellationToken);
+        if (result.Status is AgentSchedulingStatus.NotFound or AgentSchedulingStatus.Forbidden or AgentSchedulingStatus.ValidationFailure)
+            return null;
+        if (result.Status != AgentSchedulingStatus.Succeeded)
+            throw new InvalidOperationException("The appointment review could not read its stored target.");
+        if (result.Value is not { } reservation || reservation.Id != targetId ||
+            !ReservationStatusTransitions.Allows(reservation.Status, ReservationStatus.Cancelled))
+            return null;
+
+        AppointmentReviewDetails details = await appointmentPresentation.GetReviewDetailsAsync(reservation, cancellationToken);
+        if (details is not { PatientName: not null, ServiceName: not null, ProviderName: not null, Date: not null,
+            ShiftStartTime: not null, TimeZone: not null, Status: not null })
+            return null;
+
+        JsonObject projection = ToJson(details);
+        string fingerprintInput = $"{reservation.Id:D}:{reservation.ShiftId:D}:{reservation.ReservingPartyId}:{projection.ToJsonString()}";
+        return new(projection, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprintInput))));
+    }
+
+    private sealed record CancellationReviewTarget(JsonObject Projection, string Fingerprint);
 
     private static bool TryGetCancellationTarget(AssistantAction action, out Guid? reservationId)
     {

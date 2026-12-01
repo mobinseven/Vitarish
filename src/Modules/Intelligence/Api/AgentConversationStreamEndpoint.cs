@@ -51,7 +51,7 @@ internal static class AgentConversationStreamEndpoint
             try
             {
                 result = await registration.Endpoint.RunAsync(
-                    new(request.AgentKey, request.SubjectKind, request.SubjectId, request.Message, request.ConversationId, writer),
+                    new(request.AgentKey, request.SubjectKind, request.SubjectId, request.Message, request.ConversationId, writer, request.SelectedRecordId),
                     turn.Token);
             }
             catch (OperationCanceledException)

@@ -12,6 +12,7 @@ public sealed record OperationsActionReview(
     string? ExpectedShiftStatus,
     DateTimeOffset ExpiresAt)
 {
+    public const string CancellationTargetUnavailable = "cancellation_target_unavailable";
     public const string CancelAppointmentActionType = "cancel_appointment";
     public const string PrepareCancelAppointmentToolName = "prepare_cancel_appointment";
 }

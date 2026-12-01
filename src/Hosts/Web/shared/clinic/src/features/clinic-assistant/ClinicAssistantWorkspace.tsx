@@ -138,7 +138,7 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
     const context = !focus && selectedAppointment
       ? t("clinic.assistantWorkspace.appointmentContext.request", { reference: selectedAppointment.reference, message })
       : message;
-    await active.submit(message, context);
+    await active.submit(message, context, !focus ? selectedAppointment?.reference : undefined);
   }, [active, focus, selectedAppointment, t]);
 
   // The count comes straight from the practice schedule: no conversation, agent or provider is involved.

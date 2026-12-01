@@ -133,8 +133,8 @@ public static class IntelligenceApiEndpointMapping
     internal static IResult? RejectInvalidConversationRequest(RunAgentConversationRequest request) =>
         request is null || string.IsNullOrWhiteSpace(request.AgentKey) ||
         string.IsNullOrWhiteSpace(request.SubjectKind) || string.IsNullOrWhiteSpace(request.SubjectId) ||
-        string.IsNullOrWhiteSpace(request.Message)
-            ? Results.BadRequest(new IntelligenceError(IntelligenceErrorCode.ValidationFailure, "Agent, subject, and message are required."))
+        string.IsNullOrWhiteSpace(request.Message) || request.SelectedRecordId == Guid.Empty
+            ? Results.BadRequest(new IntelligenceError(IntelligenceErrorCode.ValidationFailure, "Agent, subject, and message are required. A selected record ID, when supplied, must be nonempty."))
             : null;
 
     private static Task<IResult> StreamAgentConversationAsync(
@@ -177,7 +177,7 @@ public static class IntelligenceApiEndpointMapping
         try
         {
             AgentConversationEndpointResult result = await endpoint.RunAsync(
-                new(request.AgentKey, request.SubjectKind, request.SubjectId, request.Message, request.ConversationId), ct);
+                new(request.AgentKey, request.SubjectKind, request.SubjectId, request.Message, request.ConversationId, SelectedRecordId: request.SelectedRecordId), ct);
             outcome = result.Outcome.ToString();
             return IntelligenceAgentConversationResultMapper.ToHttpResult(result, IntelligenceAgentConversationResultMapper.IsResume(request));
         }

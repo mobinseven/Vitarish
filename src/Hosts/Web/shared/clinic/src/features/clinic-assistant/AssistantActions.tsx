@@ -7,7 +7,8 @@ import { FaIcon } from "@vitarish/ui";
 import { useState } from "react";
 import { clinicGetAssistantAction } from "../../api/generated/clinic/clinic";
 import { ClinicProfileActionCard, ManageActionCard, StaffInviteActionCard, StaffRemovalActionCard } from "./ManageActionCard";
-import { operationsActionTypes } from "./operationsActionTypes";
+import { readAppointmentReview } from "./AppointmentCancellationReview";
+import { appointmentManagementOperationIds, operationsActionTypes, operationsReviewActionTypes } from "./operationsActionTypes";
 import { useLocalizedText } from "../../localization";
 import {
   AppointmentActionCard,
@@ -233,6 +234,12 @@ export function OperationsAssistantActionReview({
   const [requestError, setRequestError] = useState(false);
   const pending = confirm.isPending || reject.isPending;
   const payload = asRecord(action.reviewPayload);
+  const isCancellation = action.actionType === operationsReviewActionTypes.cancelAppointment ||
+    (action.actionType === operationsActionTypes.appointmentManage &&
+      payload.operation === appointmentManagementOperationIds.cancelReservation);
+  const canConfirm = !isCancellation ||
+    ((action.actionType !== operationsReviewActionTypes.cancelAppointment || payload.actionType === action.actionType) &&
+      readAppointmentReview(payload) !== null);
   const completion = asRecord(action.completionPayload);
   const completionId = asText(completion.entityId) ?? asText(completion.operationId);
   const update = async (kind: "confirm" | "reject") => {
@@ -253,14 +260,14 @@ export function OperationsAssistantActionReview({
         <AssistantActionStatus status={pending ? "Confirming" : action.status} completionId={completionId} failure={action.failure?.message} />
       </Card.Header>
       <Card.Content className="space-y-4">
-        {isSurgeryActionType(action.actionType) ? (
+        {isCancellation && action.status === "Completed" ? null : isSurgeryActionType(action.actionType) ? (
           <SurgeryActionCard actionType={action.actionType} payload={payload} expiresAt={action.expiresAt} />
         ) : isProcedureActionType(action.actionType) ? (
           <ProcedureChangeActionCard payload={payload} expiresAt={action.expiresAt} />
         ) : action.actionType === operationsActionTypes.appointmentManage ? (
           <ManageActionCard
             reviewPayload={action.reviewPayload}
-            onRevise={action.status === "Proposed" && !pending ? async (argumentsJson) => {
+            onRevise={action.status === "Proposed" && !pending && !isCancellation ? async (argumentsJson) => {
               const replacement = await revise.mutateAsync({ actionId: action.actionId, argumentsJson });
               onReplaced?.(action.actionId, replacement.actionId);
             } : undefined}
@@ -283,7 +290,9 @@ export function OperationsAssistantActionReview({
         {requestError ? <p role="alert" className="text-sm text-danger">{t("clinic.operationsAssistant.actionError")}</p> : null}
         {action.status === "Proposed" && (!isProcedureActionType(action.actionType) || isDescribableProcedureChange(action.reviewPayload)) ? (
           <div className="flex flex-wrap gap-2">
-            <Tooltip><Button variant="primary" isDisabled={pending} onPress={() => void update("confirm")}><FaIcon icon="check" aria-hidden="true" />{t("clinic.operationsAssistant.confirm")}</Button><Tooltip.Content>{t("clinic.operationsAssistant.confirm")}</Tooltip.Content></Tooltip>
+            {canConfirm ? (
+              <Tooltip><Button variant="primary" isDisabled={pending} onPress={() => void update("confirm")}><FaIcon icon="check" aria-hidden="true" />{t("clinic.operationsAssistant.confirm")}</Button><Tooltip.Content>{t("clinic.operationsAssistant.confirm")}</Tooltip.Content></Tooltip>
+            ) : null}
             <Tooltip><Button variant="outline" isDisabled={pending} onPress={() => void update("reject")}><FaIcon icon="xmark" aria-hidden="true" />{t("clinic.operationsAssistant.reject")}</Button><Tooltip.Content>{t("clinic.operationsAssistant.reject")}</Tooltip.Content></Tooltip>
           </div>
         ) : null}
