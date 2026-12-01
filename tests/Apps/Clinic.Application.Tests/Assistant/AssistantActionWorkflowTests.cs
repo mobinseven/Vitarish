@@ -207,7 +207,8 @@ public sealed class AssistantActionWorkflowTests
     }
 
     private static ConfirmAssistantActionHandler Handler(InMemoryActionStore store, params StubCommitter[] committers) =>
-        new(Lifecycle(store), new AssistantActionCommitterRegistry(committers), RegistryFor(committers));
+        new(Lifecycle(store), new AssistantActionCommitterRegistry(committers), RegistryFor(committers),
+            cancellations: new(null!, null!));
 
     private static PreparedActionLifecycle Lifecycle(InMemoryActionStore store) => new(store, new FixedTimeProvider(Now));
 

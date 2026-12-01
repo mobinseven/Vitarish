@@ -69,7 +69,7 @@ public sealed class AssistantConversationEndpoint(
             return new(AgentConversationOutcome.NotFound);
         context = context with { AgentKey = request.AgentKey };
         AssistantResult result = await sender.Send(
-            new RunAssistant(context, new AssistantInput(request.Message), request.Observer),
+            new RunAssistant(context, new AssistantInput(request.Message, operations && !help ? request.SelectedRecordId : null), request.Observer),
             cancellationToken);
         if (result.Outcome is AssistantRunOutcome.NotFound)
             return new(AgentConversationOutcome.NotFound, result.AgentRunId, ParseConversationId(result.ConversationId));

@@ -53,7 +53,9 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddSingleton(new ProjectObjectTypeDefinition(SurgeryObjectTypes.CatalogOwnerEntityType, SurgeryObjectTypes.SettingsObjectType));
             _ = services.AddTransient<IClinicActorContext, RequestClinicActorContext>();
             _ = services.AddTransient<IAssistantContextFactory, HttpAssistantContextFactory>();
-            _ = services.AddTransient<IAssistantActionReviewProjector, AppointmentCancellationActionReviewProjector>();
+            _ = services.AddTransient<AppointmentCancellationActionReviewProjector>();
+            _ = services.AddTransient<IAssistantActionReviewProjector>(provider =>
+                provider.GetRequiredService<AppointmentCancellationActionReviewProjector>());
             _ = services.AddTransient<IAssistantRoutePatientResolver, ClinicRoutePatientResolver>();
             _ = services.AddTransient<IAssistantPatientAccessVerifier, AssistantPatientAccessVerifier>();
             _ = services.AddTransient<IVisitsEventWriter, SeaVisitsEventWriter>();

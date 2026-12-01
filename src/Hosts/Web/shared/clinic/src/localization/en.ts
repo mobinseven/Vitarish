@@ -489,7 +489,7 @@ export const clinicEnMessages = {
       appointmentReview: {
         title: "Appointment targeted for cancellation",
         unavailableTitle: "Cancellation target details unavailable",
-        unavailableDescription: "The server could not resolve this proposal's appointment target. Reject it if you cannot identify the appointment.",
+        unavailableDescription: "Reject this proposal, refresh the appointment list, and select the appointment again before asking to cancel it.",
       },
       invite: {
         title: "Invite a staff member",

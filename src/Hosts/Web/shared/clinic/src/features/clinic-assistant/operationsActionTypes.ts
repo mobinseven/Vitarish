@@ -24,17 +24,6 @@ export const operationsReviewActionTypes = {
 /** The resolved target identity added by the guarded appointment action detail response. */
 export const appointmentReviewProjectionKey = "appointmentReview" as const;
 
-export const appointmentReviewProjectionFields = [
-  "patientName",
-  "serviceName",
-  "providerName",
-  "date",
-  "shiftStartTime",
-  "timeZone",
-  "status",
-  "estimatedSessionMinutes",
-] as const;
-
 /** Appointment administration payload field names used by its raw mutation contract. */
 export const appointmentManagementArgumentFields = {
   reservationId: "id",

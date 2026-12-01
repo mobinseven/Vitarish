@@ -146,8 +146,8 @@ describe("clinic-assistant independent actions", () => {
   });
   afterEach(cleanup);
 
-  it("shows the server-resolved composite cancellation target and excludes the display projection from edits", async () => {
-    reviseOperation.mockResolvedValue({ actionId: "cancel-composite-revised" });
+  it("shows the server-resolved composite cancellation target and confirms only the bound proposal", async () => {
+    confirmOperation.mockResolvedValue({ actionId: "cancel-composite", status: "Completed" });
     const reservationId = "opaque-reservation-id";
     const appointmentReview: AppointmentReviewPresentation = {
       patientName: "Sara Amini",
@@ -190,19 +190,9 @@ describe("clinic-assistant independent actions", () => {
     expect(within(target).getByText("Confirmed")).toBeInTheDocument();
     expect(screen.queryByText(reservationId)).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    const recordEditor = screen.getByRole("textbox", { name: "Record" });
-    expect(recordEditor).toHaveValue(reservationId);
-    fireEvent.change(recordEditor, { target: { value: "edited-reservation-id" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(reviseOperation).toHaveBeenCalledWith({
-      actionId: "cancel-composite",
-      argumentsJson: {
-        operation: appointmentManagementOperationIds.cancelReservation,
-        payload: { [appointmentManagementArgumentFields.reservationId]: "edited-reservation-id" },
-      },
-    }));
-    expect(reviseOperation.mock.calls[0][0].argumentsJson).not.toHaveProperty(appointmentReviewProjectionKey);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm action" }));
+    await waitFor(() => expect(confirmOperation).toHaveBeenCalledWith("cancel-composite"));
   });
 
   it("uses the persisted target in the legacy cancellation card and keeps the confirm action available", async () => {
@@ -287,7 +277,8 @@ describe("clinic-assistant independent actions", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(3);
     expect(screen.getAllByText("Cancellation target details unavailable")).toHaveLength(3);
     expect(screen.queryByText("Must not appear")).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Confirm action" })).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Confirm action" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Reject action" })).toHaveLength(3);
   });
 
   it("keeps a proposal actionable when confirmation transport fails", async () => {

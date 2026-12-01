@@ -147,6 +147,7 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
       signal: AbortSignal,
       onProvisionalAnswer: (answer: ProvisionalAnswer) => void,
       onActivityStep: (step: AgentTurnActivityStep) => void,
+      selectedRecordId?: string,
     ) => {
       // The agent profile's streaming capability picks the route; both return the same authoritative reply.
       const response = await runAgentConversationTurn(
@@ -156,6 +157,7 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
           subjectId: "practice",
           message,
           conversationId,
+          ...(selectedRecordId ? { selectedRecordId } : {}),
         },
         { signal, onProvisionalAnswer, onActivityStep },
       );
@@ -280,7 +282,7 @@ export function useClinicAssistantConversationSurface(
   );
 
   const submit = useCallback(
-    async (message: string, contextualMessage = message) => {
+    async (message: string, contextualMessage = message, selectedRecordId?: string) => {
       const submittedScope = activeScope.current;
       const requestId = requestSequence.current + 1;
       requestSequence.current = requestId;
@@ -295,7 +297,7 @@ export function useClinicAssistantConversationSurface(
         ...(presented.length > 0 ? [{ kind: "Presented", surfaces: presented } as const] : []),
         { kind: "UserMessage", content: message },
       ]);
-      appendResult(await conversation.submit(contextualMessage), submittedScope, message, requestId);
+      appendResult(await conversation.submit(contextualMessage, ...(selectedRecordId ? [selectedRecordId] as const : [])), submittedScope, message, requestId);
     },
     [appendResult, conversation, surface.surfaces],
   );

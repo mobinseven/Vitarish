@@ -28,6 +28,7 @@ export interface UseConversationControllerOptions<TResult> {
     /** Reports the provisional answer text of a streamed turn; ignored once the turn is no longer the active one. */
     onProvisionalAnswer: (answer: ProvisionalAnswer) => void,
     onActivityStep: (step: AgentTurnActivityStep) => void,
+    selectedRecordId?: string,
   ) => Promise<ConversationRunResult<TResult>>;
   deleteConversation: (conversationId: string) => Promise<void>;
   /** Whether a failed delete means the conversation is already gone. It is also the stale-conversation test unless `isStaleConversation` is given. */
@@ -55,7 +56,7 @@ export interface ConversationController<TResult> {
   /** Text of the answer being written by the running streamed turn; absent otherwise and never authoritative. */
   provisional: ActiveTurnProvisionalAnswer | null;
   activity?: { turnId: number; steps: readonly AgentTurnActivityStep[] };
-  submit: (message: string) => Promise<TResult | undefined>;
+  submit: (message: string, selectedRecordId?: string) => Promise<TResult | undefined>;
   retry: () => Promise<TResult | undefined>;
   reset: () => void;
   deleteCurrent: () => Promise<void>;
@@ -75,7 +76,7 @@ export function useConversationController<TResult>({
   onConversationIdChange,
 }: UseConversationControllerOptions<TResult>): ConversationController<TResult> {
   const conversationId = useRef<string | null>(initialConversationId);
-  const lastMessage = useRef<string | null>(null);
+  const lastTurn = useRef<{ message: string; selectedRecordId?: string } | null>(null);
   const instance = useRef(0);
   const wasOpen = useRef(isOpen);
   const activeRequest = useRef<AbortController | null>(null);
@@ -110,7 +111,7 @@ export function useConversationController<TResult>({
     instance.current += 1;
     conversationId.current = null;
     onConversationIdChange?.(null);
-    lastMessage.current = null;
+    lastTurn.current = null;
     setPending(false);
     setError(false);
     setCanceled(false);
@@ -142,7 +143,7 @@ export function useConversationController<TResult>({
   }, [isOpen, reset, resetOnClose]);
 
   const execute = useCallback(
-    async (message: string) => {
+    async (message: string, selectedRecordId?: string) => {
       if (activeRequest.current) return undefined;
 
       const submittedInstance = instance.current;
@@ -150,7 +151,7 @@ export function useConversationController<TResult>({
       const turnId = (turnSequence.current += 1);
       const controller = new AbortController();
       activeRequest.current = controller;
-      lastMessage.current = message;
+      lastTurn.current = { message, selectedRecordId };
       setPending(true);
       setError(false);
       setCanceled(false);
@@ -182,12 +183,14 @@ export function useConversationController<TResult>({
             controller.signal,
             onProvisionalAnswer,
             onActivityStep,
+            ...(selectedRecordId ? [selectedRecordId] as const : []),
           );
         } catch (error) {
           if (!currentConversationId || !isStaleConversation(error)) throw error;
           conversationId.current = null;
           clearProvisional();
-          runResult = await run(message, null, controller.signal, onProvisionalAnswer, onActivityStep);
+          runResult = await run(message, null, controller.signal, onProvisionalAnswer, onActivityStep,
+            ...(selectedRecordId ? [selectedRecordId] as const : []));
         }
         if (instance.current !== submittedInstance) {
           void deleteConversation(runResult.conversationId).catch(
@@ -220,8 +223,8 @@ export function useConversationController<TResult>({
   const retry = useCallback(
     () =>
       // A turn whose outcome is unknown may already be saved; replaying it could do its work twice.
-      lastMessage.current && !outcomeUnknown.current
-        ? execute(lastMessage.current)
+      lastTurn.current && !outcomeUnknown.current
+        ? execute(lastTurn.current.message, lastTurn.current.selectedRecordId)
         : Promise.resolve(undefined),
     [execute],
   );

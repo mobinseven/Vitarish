@@ -142,6 +142,7 @@ describe("ClinicAssistantWorkspace", () => {
     await screen.findByText("The second appointment is confirmed.");
     expect(run.mock.calls[1][0]).toMatchObject({
       conversationId: "ops-appointment",
+      selectedRecordId: second,
       message: text.appointmentContext.request.replace("{reference}", second).replace("{message}", followUp),
     });
     expect(screen.getByText(followUp, { exact: true })).toBeVisible();

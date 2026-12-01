@@ -48,7 +48,12 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
         AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, reservation);
         AssistantAction action = CompositeCancellationAction(ReservationId);
 
-        AssistantAction projected = await projector.ProjectAsync(PracticeContext(), action);
+        AssistantAction? bound = await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default);
+        bound.Should().NotBeNull();
+        AssistantAction projected = await projector.ProjectAsync(PracticeContext(), bound!);
+        (await projector.CanConfirmAsync(PracticeContext(), bound!, default)).Should().BeTrue();
+        reservation.Date = reservation.Date.AddDays(1);
+        (await projector.CanConfirmAsync(PracticeContext(), bound!, default)).Should().BeFalse();
 
         using JsonDocument review = JsonDocument.Parse(projected.ReviewPayload);
         JsonElement appointment = review.RootElement.GetProperty(ClinicAssistantActionReviewFields.AppointmentReview);
@@ -95,7 +100,9 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, reservation));
         AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, reservation);
 
-        AssistantAction projected = await projector.ProjectAsync(PracticeContext(), LegacyCancellationAction(ReservationId));
+        AssistantAction? bound = await projector.BindTargetAsync(PracticeContext(), LegacyCancellationAction(ReservationId), ReservationId, default);
+        bound.Should().NotBeNull();
+        AssistantAction projected = await projector.ProjectAsync(PracticeContext(), bound!);
 
         using JsonDocument review = JsonDocument.Parse(projected.ReviewPayload);
         JsonElement appointment = review.RootElement.GetProperty(ClinicAssistantActionReviewFields.AppointmentReview);
@@ -114,12 +121,51 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, Reservation(Guid.NewGuid())));
         AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
 
-        AssistantAction projected = await projector.ProjectAsync(PracticeContext(), CompositeCancellationAction(ReservationId));
+        AssistantAction action = CompositeCancellationAction(ReservationId);
+        (await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default)).Should().BeNull();
+        AssistantAction projected = await projector.ProjectAsync(PracticeContext(), action);
 
         using JsonDocument review = JsonDocument.Parse(projected.ReviewPayload);
         review.RootElement.GetProperty(ClinicAssistantActionReviewFields.AppointmentReview).ValueKind.Should().Be(JsonValueKind.Null);
         review.RootElement.GetProperty("payload").GetProperty("id").GetString().Should().Be(ReservationId.ToString("D"));
         scheduling.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Selection_mismatch_is_rejected_for_both_cancellation_tools_before_any_lookup()
+    {
+        Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
+        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
+        Guid differentSelection = Guid.NewGuid();
+
+        foreach (AssistantAction action in new[] { CompositeCancellationAction(ReservationId), LegacyCancellationAction(ReservationId) })
+        {
+            (await projector.BindTargetAsync(PracticeContext(), action, differentSelection, default)).Should().BeNull();
+            (await projector.CanConfirmAsync(PracticeContext(), action, default)).Should().BeFalse();
+        }
+
+        scheduling.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(AgentSchedulingStatus.NotFound)]
+    [InlineData(AgentSchedulingStatus.Forbidden)]
+    public async Task Unavailable_target_cannot_be_bound_or_confirmed(AgentSchedulingStatus status)
+    {
+        ReservationReadDto reservation = Reservation(ReservationId);
+        Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
+        scheduling.SetupSequence(capability => capability.GetAppointmentAsync(
+                It.IsAny<AgentSchedulingContext>(), ReservationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, reservation))
+            .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(status))
+            .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(status));
+        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, reservation);
+        AssistantAction action = CompositeCancellationAction(ReservationId);
+
+        AssistantAction? bound = await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default);
+        bound.Should().NotBeNull();
+        (await projector.CanConfirmAsync(PracticeContext(), bound!, default)).Should().BeFalse();
+        (await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default)).Should().BeNull();
     }
 
     [Fact]

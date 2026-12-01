@@ -1733,6 +1733,13 @@
               "null",
               "string"
             ]
+          },
+          "selectedRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
