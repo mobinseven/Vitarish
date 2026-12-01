@@ -126,7 +126,7 @@ test("a shared authentication change selects every consuming app with shared aut
   assert.match(workflow, /authentication_web:[\s\S]*?env:\r?\n          HEROUI_AUTH_TOKEN: \$\{\{ secrets\.HEROUI_AUTH_TOKEN \}\}/);
   assert.match(workflow, /npm ci/);
   assert.match(workflow, /authentication_web:[\s\S]*?if: \$\{\{ contains\(needs\.changes\.outputs\.filters, 'web_auth'\) \}\}/);
-  assert.match(workflow, /needs: \[changes, dotnet, web, web_shared_tests, authentication_web, security\]/);
+  assert.match(workflow, /needs: \[changes, dotnet, web, web_shared_tests, authentication_web, security, production_browser_dependencies\]/);
 });
 
 test("an authentication-only change selects every consuming app and shared auth", () => {
