@@ -10,6 +10,27 @@ permissions:
   contents: read
 
 jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Generate the Intelligence OpenAPI document
+        env:
+          Vitarish__Identity__Authority: https://localhost
+          Vitarish__Identity__DataProtectionPassword: openapi-generation-placeholder
+          Vitarish__Intelligence__DefaultResponseModel: gpt-5.6-luna
+          ConnectionStrings__Db: Host=localhost;Database=openapi;Username=postgres
+          ConnectionStrings__Redis: localhost:6379,abortConnect=false
+        run: dotnet build src/Hosts/Main/Main.csproj -p:ModuleBuildProfile=All
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intelligence-openapi
+          path: src/Hosts/Web/src/api/specs/Main_intelligence.json
+          if-no-files-found: error
   proof:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -26,22 +47,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: src/Hosts/Web/package-lock.json
-      - name: Generate the Intelligence OpenAPI document
-        env:
-          Vitarish__Identity__Authority: https://localhost
-          Vitarish__Identity__DataProtectionPassword: openapi-generation-placeholder
-          ConnectionStrings__Db: Host=localhost;Database=openapi;Username=postgres
-          ConnectionStrings__Redis: localhost:6379,abortConnect=false
-        run: dotnet build src/Hosts/Main/Main.csproj -p:ModuleBuildProfile=All
-      - uses: actions/upload-artifact@v4
-        with:
-          name: intelligence-openapi
-          path: src/Hosts/Web/src/api/specs/Main_intelligence.json
-          if-no-files-found: error
       - name: Generate Web clients
         working-directory: src/Hosts/Web
         run: |
-          cp src/api/specs/Main_intelligence.json shared/intelligence/src/api/specs/Main_intelligence.json
           npm ci
           npm run generate:api
       - name: Install Chromium and the local development certificate
