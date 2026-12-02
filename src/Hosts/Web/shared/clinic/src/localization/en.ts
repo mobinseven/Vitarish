@@ -298,6 +298,8 @@ export const clinicEnMessages = {
         request: "For my follow-up, use the authorized appointment with reservation ID {reference}. My question: {message}",
       },
       occurrenceContext: {
+        choose: "Select",
+        shift: "Shift {reference}",
         select: "Select shift occurrence for follow-up",
         selected: "Selected shift occurrence",
         clear: "Clear selected shift occurrence",

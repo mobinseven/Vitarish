@@ -128,7 +128,7 @@ function isValidExecutionEnvelope(value: unknown): value is AgentRuntimeExecutio
   if (typedEnvelope.subjectKind === "event" && !isGuid(typedEnvelope.subjectId)) return false;
   const { selectedRecordId, selectedRecordDate } = typedEnvelope;
   if ((selectedRecordId != null || selectedRecordDate != null) &&
-      (typedEnvelope.subjectKind !== "practice" || !isGuid(selectedRecordId) ||
+      (typedEnvelope.subjectKind !== "practice" || typeof selectedRecordId !== "string" || !isGuid(selectedRecordId) ||
        typeof selectedRecordDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(selectedRecordDate))) return false;
   if (typedEnvelope.subjectKind === "practice" && (typedEnvelope.subjectId !== typedEnvelope.practiceId || typedEnvelope.tenantId !== typedEnvelope.practiceId)) return false;
   return true;

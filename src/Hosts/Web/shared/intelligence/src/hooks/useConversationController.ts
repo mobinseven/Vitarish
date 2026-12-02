@@ -193,7 +193,7 @@ export function useConversationController<TResult>({
             ...selection,
           );
         } catch (error) {
-          if (controller.signal.aborted || !currentConversationId || !isStaleConversation(error)) throw error;
+          if (controller.signal.aborted || selectedRecordDate || !currentConversationId || !isStaleConversation(error)) throw error;
           conversationId.current = null;
           clearProvisional();
           runResult = await run(message, null, controller.signal, onProvisionalAnswer, onActivityStep,

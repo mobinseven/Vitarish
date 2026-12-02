@@ -3,6 +3,8 @@ import { parseLocaleCookie } from "@vitarish/localization";
 import { clinicDeleteOperationsAssistantConversation } from "../../clinic/src/api/generated/clinic/clinic";
 import { generatedOperationPath } from "./generatedOperationPath";
 import { ClinicAssistantActionStatus } from "../../clinic/src/api/generated/clinic/model/clinicAssistantActionStatus";
+import { operationsActionTypes } from "../../clinic/src/features/clinic-assistant/operationsActionTypes";
+import { clinicPresentedKinds, occurrenceAvailabilityField, occurrenceEndField, occurrenceOpenStatus, occurrenceStartField, occurrenceStatusField } from "../../clinic/src/features/clinic-assistant/presentedKinds";
 import { createMockStore, mockFixtureIds } from "./mockStore";
 import { isMockAnonymousSession } from "./mockSession";
 import { createAuthMockHandlers } from "./mockAuthHandlers";
@@ -53,6 +55,28 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
     ? generatedConversationPath + ":conversationId"
     : generatedConversationPath.replace(/\$\{[^}]+\}/, ":conversationId");
   let appointmentActionStatus: ClinicAssistantActionStatus = ClinicAssistantActionStatus.Proposed;
+  const occurrenceHours = new Map<string, string>(mockFixtureIds.assistantOccurrenceDates.map((date) => [date, "18:00"]));
+  const occurrenceReviews = new Map<string, ReturnType<typeof createOccurrenceReview>>();
+  function createOccurrenceReview(date: string, conversationId: string) {
+    const actionId = crypto.randomUUID();
+    const target = { shiftId: mockFixtureIds.assistantOccurrenceShift, originalDate: date };
+    const window = { date, startTime: "16:00", endTime: occurrenceHours.get(date) };
+    return {
+      actionId,
+      agentRunId: "mock-occurrence-run",
+      conversationId,
+      capability: "Operations",
+      actionType: operationsActionTypes.changeShiftOccurrence,
+      status: ClinicAssistantActionStatus.Proposed as ClinicAssistantActionStatus,
+      reviewPayload: {
+        proposalId: actionId,
+        change: { target, kind: "Shorten", proposedWindow: { ...window, endTime: "17:00" } },
+        before: { current: { key: target, window }, bookingCount: 1, timeZone: "Asia/Tehran" },
+      },
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      failure: null,
+    };
+  }
   let taminCredentialId = "mock-tamin-credential";
   let taminAuthorized = false;
   const badRequest = (detail: string) => HttpResponse.json({ status: 400, code: "InvalidRequest", title: "Invalid mock request", detail }, { status: 400 });
@@ -692,6 +716,8 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
       await withDelay();
       if (activeScenario === "error") return unavailable();
       if (request.url.includes(mockFixtureIds.surgeryAssistantAction)) return HttpResponse.json(mockSurgeryCancellationAction(isPersianRequest(request)));
+      const occurrenceReview = occurrenceReviews.get(new URL(request.url).pathname.split("/").at(-1) ?? "");
+      if (occurrenceReview) return HttpResponse.json(occurrenceReview);
       return HttpResponse.json({
         actionId: mockFixtureIds.appointmentAssistantAction,
         agentRunId: "mock-agent-run",
@@ -710,6 +736,18 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
       if (activeScenario === "error") return unavailable();
       const [, actionId, decision] = new URL(request.url).pathname.split("/").slice(-3);
       const status = decision === "confirm" ? ClinicAssistantActionStatus.Completed : ClinicAssistantActionStatus.Rejected;
+      const occurrenceReview = occurrenceReviews.get(actionId);
+      if (occurrenceReview) {
+        if (occurrenceReview.status !== ClinicAssistantActionStatus.Proposed) {
+          return HttpResponse.json({ actionId, status: occurrenceReview.status });
+        }
+        occurrenceReview.status = status;
+        if (status === ClinicAssistantActionStatus.Completed) {
+          const { target, proposedWindow } = occurrenceReview.reviewPayload.change;
+          occurrenceHours.set(target.originalDate, proposedWindow.endTime);
+        }
+        return HttpResponse.json({ actionId, status });
+      }
       if (actionId === mockFixtureIds.appointmentAssistantAction) appointmentActionStatus = status;
       return HttpResponse.json({ actionId, status, completionPayload: status === ClinicAssistantActionStatus.Completed ? { appointmentId: mockFixtureIds.reservation } : {}, failure: null });
     }),
@@ -787,16 +825,41 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
     http.post(/\/api\/modules\/intelligence\/agent-conversations(?:\?|$)/, async ({ request }) => {
       await withDelay();
       if (activeScenario === "error") return unavailable();
-      const body = await request.json().catch(() => null) as { agentKey?: unknown; message?: unknown } | null;
+      const body = await request.json().catch(() => null) as {
+        agentKey?: unknown; message?: unknown; selectedRecordId?: unknown; selectedRecordDate?: unknown; conversationId?: unknown;
+      } | null;
       const isClinic = body?.agentKey === "clinic.assistant.patient";
       // The operations assistant prepares a surgery cancellation, so its review card can be captured.
       if (body?.agentKey === "clinic.assistant.operations") {
+        if (body.selectedRecordId === mockFixtureIds.assistantOccurrenceShift && typeof body.selectedRecordDate === "string" &&
+            typeof body.conversationId === "string" && occurrenceHours.has(body.selectedRecordDate)) {
+          const occurrenceReview = createOccurrenceReview(body.selectedRecordDate, body.conversationId);
+          const { actionId, agentRunId, conversationId, actionType, capability, status, reviewPayload } = occurrenceReview;
+          occurrenceReviews.set(actionId, occurrenceReview);
+          const summary = isPersianRequest(request) ? "بررسی کوتاه کردن این نوبت شیفت" : "Review shortening this shift occurrence";
+          return HttpResponse.json({
+            agentRunId,
+            conversationId,
+            result: { agentRunId, conversationId, previousResponseId: null,
+              messages: [{ kind: "AssistantMessage", content: summary }],
+              actions: [{ id: actionId, capability, actionType, status, arguments: reviewPayload, summary }],
+            },
+            blocks: [{ kind: "ActionGroup", actionGroup: { agentRunId, actionIds: [actionId] } }],
+          });
+        }
         // A free-slot question gets the reply production sent: a record list, laid out by the model, as the whole surface.
         if (typeof body.message === "string" && /free slots|آزاد/i.test(body.message)) {
           const isPersian = isPersianRequest(request);
           const slot = (date: string) => ({
-            kind: "clinic.shift-occurrence", reference: "mock-shift", title: { type: "Date", value: date },
-            fields: { startTime: { type: "Text", value: "16:00" }, endTime: { type: "Text", value: "18:00" }, availableSeats: { type: "Number", value: 10 }, totalSeats: { type: "Number", value: 10 }, state: { type: "Status", value: "open" } },
+            kind: clinicPresentedKinds.shiftOccurrence,
+            reference: `${mockFixtureIds.assistantOccurrenceShift}/${date}`,
+            title: { type: "Date", value: date },
+            fields: {
+              [occurrenceStartField]: { type: "Text", value: "16:00" },
+              [occurrenceEndField]: { type: "Text", value: occurrenceHours.get(date) },
+              [occurrenceAvailabilityField]: { type: "Number", value: 9 },
+              [occurrenceStatusField]: { type: "Status", value: occurrenceOpenStatus },
+            },
           });
           return HttpResponse.json({
             agentRunId: "mock-agent-run",
@@ -815,8 +878,8 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
                 protocol: "a2ui",
                 protocolVersion: "1.0",
                 catalogId: "vitarish:assistant-catalog:v1",
-                components: [{ id: "root", component: "RecordList", result: { path: "/r1-slots" }, fields: ["startTime", "endTime", "availableSeats"] }],
-                dataModel: { "r1-slots": { kind: "clinic.shift-occurrence", isList: true, hasMore: false, records: [slot("2026-11-15"), slot("2026-11-22")] } },
+                components: [{ id: "root", component: "RecordList", result: { path: "/r1-slots" }, fields: [occurrenceStartField, occurrenceEndField, occurrenceAvailabilityField] }],
+                dataModel: { "r1-slots": { kind: clinicPresentedKinds.shiftOccurrence, isList: true, hasMore: false, records: mockFixtureIds.assistantOccurrenceDates.map(slot) } },
               },
             }],
           });

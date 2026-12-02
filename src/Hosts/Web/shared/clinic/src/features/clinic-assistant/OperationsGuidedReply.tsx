@@ -14,7 +14,7 @@ export interface OperationsGuidedReplyProps {
   surfaces?: readonly GuidedSurfaceSurfaceResponse[];
   /** Opens a patient a presented search shows. */
   onSelectCandidate?: (candidateToken: string) => void;
-  appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
+  recordSelection?: AssistantPresentedSurfacesProps["recordSelection"];
   question: InteractiveQuestion | null;
   nextAction: string | null;
   /** Changes whenever a new message is sent, so an answered question resets. */
@@ -33,7 +33,7 @@ export function OperationsGuidedReply({
   actionGroups,
   surfaces = [],
   onSelectCandidate,
-  appointmentSelection,
+  recordSelection,
   question,
   nextAction,
   turnKey,
@@ -59,7 +59,7 @@ export function OperationsGuidedReply({
           />
         </div>
       ) : null}
-      <AssistantPresentedSurfaces surfaces={surfaces} onSelectCandidate={onSelectCandidate} appointmentSelection={appointmentSelection} />
+      <AssistantPresentedSurfaces surfaces={surfaces} onSelectCandidate={onSelectCandidate} recordSelection={recordSelection} />
       {actionGroups.map((group) => (
         <OperationsActionGroup key={`${group.agentRunId}:${group.actionIds[0]}`} actionIds={group.actionIds} onReplaced={replaceAction} />
       ))}

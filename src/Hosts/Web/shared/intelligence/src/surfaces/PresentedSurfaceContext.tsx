@@ -34,7 +34,7 @@ export interface PresentedSurfaceAppearance {
   /** Overrides default formatting for app-owned field types such as a localized time of day. */
   formatField?(record: PresentedRecord, field: string): string | null | undefined;
   missingIdentityLabel?: string;
-  selection?(record: PresentedRecord): { label: string; selectedLabel: string; selected: boolean } | undefined;
+  selection?(record: PresentedRecord): { label: string; selectedLabel: string; actionLabel?: string; selected: boolean } | undefined;
   /** Opens the full screen behind a shortened list of the given kind. */
   showAll?(kind: string): void;
 }

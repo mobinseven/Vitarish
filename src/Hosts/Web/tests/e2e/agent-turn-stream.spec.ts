@@ -1,13 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
 import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { authenticationAntiforgeryGet } from "../../shared/auth/src/api/generated/authentication/authentication";
-import { twoHostE2eLocaleEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { twoHostE2eLocaleEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
 import { getLocaleDirection } from "../../shared/localization/src/locales";
 import { appointmentIdentityFields } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
+import { formatDate } from "../../shared/clinic/src/localization";
+import { appointmentsListBookableDates } from "../../shared/clinic/src/api/generated/appointments/appointments";
+import type { ShiftReservationReadDto } from "../../shared/clinic/src/api/generated/appointments/model/shiftReservationReadDto";
 import { StreamChunkKindValue } from "../../shared/intelligence/src/api/intelligence/agentTurnFrames";
 import {
   intelligenceRunAgentConversation,
@@ -35,7 +40,7 @@ const prepareShiftTool = "prepare_create_shift";
 const assistantMessageKind = "assistantMessage";
 const turnTimeoutMilliseconds = 30_000;
 
-type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string; selectedRecordId?: string };
+type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string; selectedRecordId?: string; selectedRecordDate?: string };
 type TurnBody = { agentRunId: string; conversationId: string; result: { messages: { kind: string; content: string }[]; actions: unknown[] } };
 type StreamFrame = { kind: number; delta?: { text?: string; messageId?: string; result?: TurnBody } | null; error?: unknown };
 type StreamState = {
@@ -65,6 +70,10 @@ async function signIn(page: Page) {
 
 /** One buffered turn through the browser's own origin, as the shared Web transport sends it. */
 async function runBuffered(page: Page, request: TurnRequest): Promise<{ status: number; body: TurnBody }> {
+  return postFromBrowser<TurnBody>(page, runPath, request);
+}
+
+async function postFromBrowser<TResult>(page: Page, endpoint: string, request: unknown): Promise<{ status: number; body: TResult }> {
   return page.evaluate(async ({ path, antiforgery, tenantHeader, requestIdHeader, payload }) => {
     const tenantHeaders = { [tenantHeader]: window.location.host };
     const token = await (await fetch(antiforgery, { credentials: "include", headers: tenantHeaders })).json() as { headerName: string; requestToken: string };
@@ -76,8 +85,8 @@ async function runBuffered(page: Page, request: TurnRequest): Promise<{ status: 
     });
     let body: unknown = null;
     try { body = await response.json(); } catch { /* the status is the diagnostic */ }
-    return { status: response.status, body: body as TurnBody };
-  }, { path: runPath, antiforgery: antiforgeryPath, tenantHeader: TENANT_HOST_HEADER, requestIdHeader: REQUEST_ID_HEADER, payload: request });
+    return { status: response.status, body: body as TResult };
+  }, { path: endpoint, antiforgery: antiforgeryPath, tenantHeader: TENANT_HOST_HEADER, requestIdHeader: REQUEST_ID_HEADER, payload: request });
 }
 
 /**
@@ -485,4 +494,76 @@ test("a presented appointment can be selected by keyboard for a contextual follo
   });
   await expect(page.getByText(followUp, { exact: true })).toBeVisible();
   await expect(row).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a selected shift occurrence is shortened once and the sibling date stays intact", async ({ page }, testInfo) => {
+  const clinic = clinicMessageCatalogs[locale].clinic;
+  const workspace = clinic.assistantWorkspace;
+  const shiftId = "f6b9fc45-e3c3-4fa0-a39e-6f21a0a37cb0";
+  const shiftDatesPath = generatedOperationPath(appointmentsListBookableDates);
+  const dateDaysAhead = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const from = dateDaysAhead(2);
+  const to = dateDaysAhead(16);
+  const dates = async () => {
+    const response = await postFromBrowser<ShiftReservationReadDto[]>(page, shiftDatesPath, { shiftId, from, to });
+    expect(response.status).toBe(200);
+    return response.body;
+  };
+
+  await signIn(page);
+  const before = await dates();
+  expect(before.length).toBeGreaterThanOrEqual(2);
+  const [target, sibling] = before;
+  if (!target?.date || !sibling?.date) throw new Error("Two dated shift occurrences are required.");
+  const prompt = locale === "fa" ? "شیفت‌های این هفته را نشان بده" : "Show my shift occurrences";
+  const followUp = locale === "fa" ? "همین نوبت را تا ۹:۴۵ کوتاه کن" : "Shorten this occurrence to 9:45";
+  let contextualRequest: TurnRequest | undefined;
+  await page.route((url) => url.pathname === streamPath || url.pathname === runPath, async (route) => {
+    const request = route.request().postDataJSON() as TurnRequest;
+    const message = request.message === prompt
+      ? script({
+          calls: [{ tool: "get_operations_shift_occurrences", arguments: { shiftId, dateFrom: from, dateTo: to } }],
+          presentListFields: ["availableSeats"],
+          result: messageResult(prompt),
+        })
+      : script({
+          calls: [{ tool: "prepare_shift_occurrence_change", arguments: {
+            kind: "Shorten", date: target.date, startTime: "09:00", endTime: "09:45",
+          } }],
+          result: messageResult(followUp),
+        });
+    if (request.message === followUp) contextualRequest = request;
+    await route.continue({ postData: JSON.stringify({ ...request, message }) });
+  });
+  await page.goto(ClinicRoutes.Clinic.Assistant, { waitUntil: "domcontentloaded" });
+  await sendFromComposer(page, prompt);
+  const label = formatDate(target.date, locale);
+  const row = page.getByRole("button").filter({ hasText: label });
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  await row.focus();
+  await row.press("Enter");
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: workspace.context })).toContainText(label);
+  expect(await dates()).toEqual(before);
+  await sendFromComposer(page, followUp);
+  const review = page.getByRole("heading", { name: operationsMessages.shiftReview.title });
+  await expect(review).toBeVisible({ timeout: turnTimeoutMilliseconds });
+  expect(contextualRequest).toMatchObject({ selectedRecordId: shiftId, selectedRecordDate: target.date, message: followUp });
+  expect(await dates()).toEqual(before);
+  const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
+  if (proof) {
+    await mkdir(dirname(proof), { recursive: true });
+    await page.screenshot({ path: proof, animations: "disabled" });
+  }
+  await page.screenshot({ path: testInfo.outputPath("dated-shift-review.png"), animations: "disabled" });
+  await page.getByRole("button", { name: operationsMessages.confirm, exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed })).toBeVisible();
+  const after = await dates();
+  expect(after.find(({ date }) => date === target.date)).toMatchObject({ originalDate: target.date, endTime: "09:45:00" });
+  expect(after.find(({ date }) => date === sibling.date)).toEqual(sibling);
+  await expect(page.getByRole("button", { name: operationsMessages.confirm, exact: true })).toHaveCount(0);
 });

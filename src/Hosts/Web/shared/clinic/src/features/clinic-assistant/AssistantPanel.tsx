@@ -91,14 +91,14 @@ export function AssistantMessage({
   onRetry,
   scope = "patient",
   copyable = false,
-  appointmentSelection,
+  recordSelection,
 }: {
   message: AssistantChatMessage;
   onRetry?: () => void;
   scope?: "patient" | "operations";
   /** Offer a copy action under assistant replies. */
   copyable?: boolean;
-  appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
+  recordSelection?: AssistantPresentedSurfacesProps["recordSelection"];
 }) {
   const { t } = useLocalizedText();
   if (message.kind === "UserMessage")
@@ -113,7 +113,7 @@ export function AssistantMessage({
     return <AssistantErrorState onRetry={onRetry} scope={scope} />;
   }
 
-  if (message.kind === "Presented") return <AssistantPresentedSurfaces surfaces={message.surfaces} appointmentSelection={appointmentSelection} />;
+  if (message.kind === "Presented") return <AssistantPresentedSurfaces surfaces={message.surfaces} recordSelection={recordSelection} />;
 
   const labels = {
     AssistantMessage: "assistant",

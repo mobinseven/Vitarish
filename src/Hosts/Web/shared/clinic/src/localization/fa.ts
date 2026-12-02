@@ -298,6 +298,8 @@ export const clinicFaMessages = {
         request: "این پرسش دربارهٔ نوبت با شناسهٔ رزرو {reference} است: {message}",
       },
       occurrenceContext: {
+        choose: "انتخاب",
+        shift: "شیفت {reference}",
         select: "انتخاب این نوبت شیفت برای پیگیری",
         selected: "نوبت شیفت انتخاب‌شده",
         clear: "پاک کردن نوبت شیفت انتخاب‌شده",

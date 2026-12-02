@@ -49,7 +49,7 @@ export interface AssistantPresentedSurfacesProps {
   surfaces: readonly GuidedSurfaceSurfaceResponse[];
   /** Opens a patient the search presented; the reference is the run-scoped candidate token. */
   onSelectCandidate?: (candidateToken: string) => void;
-  appointmentSelection?: { reference?: string; select: (record: PresentedRecord) => void };
+  recordSelection?: { reference?: string; select: (record: PresentedRecord) => void };
 }
 
 /** True when a reply's surfaces already show its patient search, so the plain candidate list stays hidden. */
@@ -63,7 +63,7 @@ export function presentsPatientCandidates(surfaces: readonly GuidedSurfaceSurfac
 }
 
 /** The Clinic assistant's presented surfaces (ADR-0022 decision 8), with Clinic's labels, icons and screens. */
-export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appointmentSelection }: AssistantPresentedSurfacesProps) {
+export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, recordSelection }: AssistantPresentedSurfacesProps) {
   const { t, locale } = useLocalizedText();
   const appearance = useMemo<PresentedSurfaceAppearance>(() => {
     const translated = (key: string, fallback: string) => {
@@ -112,19 +112,20 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         ? formatAppointmentTimeOfDay(record.fields[field]?.value, locale)
         : undefined,
       missingIdentityLabel: t("clinic.assistantWorkspace.appointmentContext.unavailable"),
-      selection: (record) => appointmentSelection && (selectableAppointment(record) || readOccurrenceSelection(record)) ? {
+      selection: (record) => recordSelection && (selectableAppointment(record) || readOccurrenceSelection(record)) ? {
         label: t(record.kind === clinicPresentedKinds.shiftOccurrence ? "clinic.assistantWorkspace.occurrenceContext.select" : "clinic.assistantWorkspace.appointmentContext.select"),
+        actionLabel: record.kind === clinicPresentedKinds.shiftOccurrence ? t("clinic.assistantWorkspace.occurrenceContext.choose") : undefined,
         selectedLabel: t(record.kind === clinicPresentedKinds.shiftOccurrence ? "clinic.assistantWorkspace.occurrenceContext.selected" : "clinic.assistantWorkspace.appointmentContext.selected"),
-        selected: record.reference === appointmentSelection.reference,
+        selected: record.reference === recordSelection.reference,
       } : undefined,
       canOpen: (record) => (record.kind === clinicPresentedKinds.patientCandidate && Boolean(onSelectCandidate)) ||
-        Boolean(appointmentSelection && (selectableAppointment(record) || readOccurrenceSelection(record))),
+        Boolean(recordSelection && (selectableAppointment(record) || readOccurrenceSelection(record))),
       openRecord: (record: PresentedRecord) => {
         if (record.kind === clinicPresentedKinds.patientCandidate) onSelectCandidate?.(record.reference);
-        if (selectableAppointment(record) || readOccurrenceSelection(record)) appointmentSelection?.select(record);
+        if (selectableAppointment(record) || readOccurrenceSelection(record)) recordSelection?.select(record);
       },
     };
-  }, [appointmentSelection, locale, onSelectCandidate, t]);
+  }, [recordSelection, locale, onSelectCandidate, t]);
   if (surfaces.length === 0) return null;
   return (
     <PresentedSurfaceAppearanceProvider value={appearance}>

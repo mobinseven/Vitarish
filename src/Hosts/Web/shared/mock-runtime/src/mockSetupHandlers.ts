@@ -110,8 +110,8 @@ export function createSetupMockHandlers({ scenario, isPersianRequest, withDelay,
     }),
     // A shift question gets two prepared proposals plus a follow-up question and a next step; anything else falls through.
     http.post(/\/api\/modules\/intelligence\/agent-conversations(?:\?|$)/, async ({ request }) => {
-      const body = await request.clone().json().catch(() => null) as { agentKey?: unknown; message?: unknown } | null;
-      if (body?.agentKey !== operationsAgentKey || typeof body.message !== "string" || !shiftMessagePattern.test(body.message)) return undefined;
+      const body = await request.clone().json().catch(() => null) as { agentKey?: unknown; message?: unknown; selectedRecordDate?: unknown } | null;
+      if (body?.agentKey !== operationsAgentKey || body.selectedRecordDate || typeof body.message !== "string" || !shiftMessagePattern.test(body.message)) return undefined;
       await withDelay();
       if (scenario === "error") return unavailable();
       const isPersian = isPersianRequest(request);
