@@ -299,6 +299,8 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
         }
         return element.clientHeight;
       })).toBeGreaterThan(16);
+      await transcript.press("End");
+      await expect(transcript.getByRole("button", { name: clinic.operationsAssistant.reject, exact: true }).last()).toBeInViewport({ ratio: 0.75 });
       await capture("assistant-short-height-with-dated-review");
       await operationsDraft.clear();
       await page.setViewportSize(viewport);

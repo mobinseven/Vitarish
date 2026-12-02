@@ -358,6 +358,17 @@
   [data-vitarish-layout="agent-chat-workspace"] [data-slot="chat-conversation"] {
     --chat-conversation-shadow-size: 0.25rem;
   }
+
+  [data-vitarish-layout="agent-chat-workspace"] [data-slot="chat-conversation-scroll-button-container"] {
+    /* Keep the jump button reachable without reserving the last line of a short thread. */
+    block-size: 0;
+    inset-block-end: 3rem;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"]
+    [data-slot="chat-conversation-scroll-button-container"][data-state="hidden"] {
+    overflow: clip;
+  }
 }
 
 .vitarish-skip-link {

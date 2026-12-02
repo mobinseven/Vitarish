@@ -172,7 +172,7 @@ export function AssistantMessageList({
       tabIndex={0}
       aria-label={scope === "operations" ? t("clinic.operationsAssistant.messages.label") : t("clinic.clinicAssistant.messages.label")}
     >
-      <ChatConversation.Content className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5">
+      <ChatConversation.Content className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 [@media(max-height:23rem)]:gap-2 [@media(max-height:23rem)]:py-1">
         {messages.map((message, index) => (
           <AssistantMessage
             key={`${message.kind}-${index}`}
