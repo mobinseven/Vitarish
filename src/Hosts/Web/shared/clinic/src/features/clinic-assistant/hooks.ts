@@ -48,8 +48,6 @@ export type AssistantMessageResult = ClinicAssistantMessageResponse;
 export type ClinicAssistantChatMessage =
   | AssistantMessageResult
   | { kind: "UserMessage"; content: string }
-  /** The person stopped waiting for a turn; work the server already did is kept. */
-  | { kind: "Stopped" }
   /** What an earlier reply presented, kept under that reply once the next message is sent. */
   | { kind: "Presented"; surfaces: readonly GuidedSurfaceSurfaceResponse[] };
 
@@ -318,17 +316,6 @@ export function useClinicAssistantConversationSurface(
     })));
     setActionIds((current) => current.map((id) => (id === originalId ? replacementId : id)));
   }, []);
-  /** Shows messages the page produced itself, such as a shortcut's result; the conversation and its agent are not involved. */
-  const appendLocalMessages = useCallback((added: ClinicAssistantChatMessage[]) => {
-    setMessages((current) => [...current, ...added]);
-  }, []);
-  /** Stops waiting for the running turn; the conversation continues. */
-  const cancel = useCallback(() => {
-    if (!conversation.isPending) return;
-    requestSequence.current += 1;
-    conversation.cancel();
-    setMessages((current) => [...current, { kind: "Stopped" }]);
-  }, [conversation]);
   /** Empties what the surface shows without touching the conversation, for example once it is moved into a timeline. */
   const clearView = useCallback(() => {
     requestSequence.current += 1;
@@ -365,9 +352,7 @@ export function useClinicAssistantConversationSurface(
     submit,
     retry,
     replaceAction,
-    appendLocalMessages,
     deleteCurrent,
-    cancel,
     clearView,
     /** What the surface shows now, for moving it into a timeline. */
     snapshot: { messages, actionIds, actionGroups, surface, lastMessage } satisfies ClinicAssistantSurfaceSnapshot,

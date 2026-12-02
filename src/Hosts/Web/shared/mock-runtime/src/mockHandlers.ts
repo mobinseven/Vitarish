@@ -1,5 +1,6 @@
 import { HttpResponse, http, type RequestHandler } from "msw";
 import { parseLocaleCookie } from "@vitarish/localization";
+import { ClinicAssistantActionStatus } from "../../clinic/src/api/generated/clinic/model/clinicAssistantActionStatus";
 import { createMockStore, mockFixtureIds } from "./mockStore";
 import { isMockAnonymousSession } from "./mockSession";
 import { createAuthMockHandlers } from "./mockAuthHandlers";
@@ -43,6 +44,7 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
     { status: 503 },
   );
   const store = createMockStore(activeScenario === "empty" ? "empty" : "ready");
+  let appointmentActionStatus: ClinicAssistantActionStatus = ClinicAssistantActionStatus.Proposed;
   let taminCredentialId = "mock-tamin-credential";
   let taminAuthorized = false;
   const badRequest = (detail: string) => HttpResponse.json({ status: 400, code: "InvalidRequest", title: "Invalid mock request", detail }, { status: 400 });
@@ -683,22 +685,25 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
       if (activeScenario === "error") return unavailable();
       if (request.url.includes(mockFixtureIds.surgeryAssistantAction)) return HttpResponse.json(mockSurgeryCancellationAction(isPersianRequest(request)));
       return HttpResponse.json({
-        actionId: "mock-agent-action",
+        actionId: mockFixtureIds.appointmentAssistantAction,
         agentRunId: "mock-agent-run",
         conversationId: "mock-agent-conversation",
         capability: "Appointment scheduling",
         actionType: "create_appointment",
-        status: "Proposed",
+        status: appointmentActionStatus,
         reviewPayload: { slot: { date: "2026-08-12", startTime: "10:30", durationMinutes: 30, service: "Initial consultation", practitioner: "Dr. Ada Lovelace" }, appointmentType: "Consultation", description: "Follow-up appointment proposed by the patient assistant.", availabilityWarnings: [] },
         expiresAt: "2026-08-12T09:30:00.000Z",
-        completionPayload: {},
+        completionPayload: appointmentActionStatus === ClinicAssistantActionStatus.Completed ? { appointmentId: mockFixtureIds.reservation } : {},
         failure: null,
       });
     }),
     http.post(/\/api\/modules\/clinic\/(?:patients\/[^/]+\/assistant|assistant)\/actions\/[^/]+\/(confirm|reject)(?:\?|$)/, async ({ request }) => {
       await withDelay();
       if (activeScenario === "error") return unavailable();
-      return HttpResponse.json({ actionId: "mock-agent-action", status: request.url.endsWith("/confirm") ? "Completed" : "Rejected", completionPayload: request.url.endsWith("/confirm") ? { appointmentId: "mock-reservation" } : {}, failure: null });
+      const [, actionId, decision] = new URL(request.url).pathname.split("/").slice(-3);
+      const status = decision === "confirm" ? ClinicAssistantActionStatus.Completed : ClinicAssistantActionStatus.Rejected;
+      if (actionId === mockFixtureIds.appointmentAssistantAction) appointmentActionStatus = status;
+      return HttpResponse.json({ actionId, status, completionPayload: status === ClinicAssistantActionStatus.Completed ? { appointmentId: mockFixtureIds.reservation } : {}, failure: null });
     }),
     // Streaming is off for every agent, as on the server by default; the stream route below is its equivalent.
     http.get(/\/api\/modules\/intelligence\/agent-conversations\/capabilities(?:\?|$)/, async () => {
@@ -907,7 +912,7 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
           conversationId: "mock-agent-conversation",
           previousResponseId: null,
           messages: [{ kind: "AssistantMessage", content: "I found a suitable appointment slot. Review the proposed action before confirming it." }],
-          actions: [{ id: "mock-agent-action", capability: "Appointment scheduling", actionType: "create_appointment", status: "Proposed", arguments: {}, summary: "Book a 30-minute consultation with Dr. Ada Lovelace." }],
+          actions: [{ id: mockFixtureIds.appointmentAssistantAction, capability: "Appointment scheduling", actionType: "create_appointment", status: ClinicAssistantActionStatus.Proposed, arguments: {}, summary: "Book a 30-minute consultation with Dr. Ada Lovelace." }],
         } : { text: "Deterministic mock agent result." },
       });
     }),

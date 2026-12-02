@@ -6,12 +6,11 @@ import { intelligenceRunAgentConversation, UnknownTurnOutcomeError } from "@vita
 import {
   clinicDeleteOperationsAssistantConversation,
   clinicDeletePatientAssistantConversation,
-  clinicGetTodayAppointmentCount,
   clinicResolveClinicAssistantCandidate,
 } from "../api/generated/clinic/clinic";
 import { GuidedSurfaceBlockKindResponse } from "../../../intelligence/src/api/generated/intelligence/model";
 import { presentedSurfaceCatalogId } from "../../../intelligence/src/surfaces/surfaceCatalog";
-import { appointmentDetailFields, appointmentIdentityFields, clinicPresentedKinds } from "../features/clinic-assistant/presentedKinds";
+import { appointmentDetailFields, appointmentIdentityFields, appointmentStatusField, clinicPresentedKinds } from "../features/clinic-assistant/presentedKinds";
 import { AssistantPresentedSurfaces } from "../features/clinic-assistant/AssistantPresentedSurfaces";
 import { ClinicAssistantWorkspace } from "../features/clinic-assistant/ClinicAssistantWorkspace";
 import { operationsConversationStorageKey } from "../features/clinic-assistant/operationsConversationStorageKey";
@@ -25,7 +24,6 @@ vi.mock("@vitarish/auth", async (importOriginal) => ({
 vi.mock("../api/generated/clinic/clinic", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/generated/clinic/clinic")>()),
   clinicResolveClinicAssistantCandidate: vi.fn(),
-  clinicGetTodayAppointmentCount: vi.fn(),
   clinicDeleteOperationsAssistantConversation: vi.fn(),
   clinicDeletePatientAssistantConversation: vi.fn(),
   useClinicGetSetupProgress: () => ({ data: undefined }),
@@ -91,13 +89,14 @@ describe("ClinicAssistantWorkspace", () => {
     const first = "11111111-1111-1111-1111-111111111111";
     const second = "22222222-2222-2222-2222-222222222222";
     const kind = clinicPresentedKinds.appointment;
-    const record = (reference: string, names: readonly (string | null)[], details: readonly (string | null)[]) => ({
+    const record = (reference: string, names: readonly (string | null)[], details: readonly (string | null)[], status: string) => ({
       kind,
       reference,
       title: { type: "Date", value: "2030-01-02" },
       fields: Object.fromEntries([
         ...appointmentIdentityFields.map((key, index) => [key, { type: "Text", value: names[index] }] as const),
         ...appointmentDetailFields.map((key, index) => [key, { type: "Text", value: details[index] }] as const),
+        [appointmentStatusField, { type: "Status", value: status }],
       ]),
     });
     const initialReply = reply("ops-appointment", "Here are the appointments.");
@@ -112,8 +111,8 @@ describe("ClinicAssistantWorkspace", () => {
           catalogId: presentedSurfaceCatalogId,
           components: [{ id: "root", component: "RecordList", result: { path: "/appointments" }, fields: [] }],
           dataModel: { appointments: { kind, isList: true, hasMore: false, records: [
-            record(first, ["First patient", "Exam", "First provider"], ["09:30", "Asia/Tehran"]),
-            record(second, ["Second patient", "Follow-up", null], [null, null]),
+            record(first, ["First patient", "Exam", "First provider"], ["09:30", "Asia/Tehran"], "Pending"),
+            record(second, ["Second patient", "Follow-up", null], [null, null], "Confirmed"),
           ] } },
         },
       }],
@@ -124,8 +123,15 @@ describe("ClinicAssistantWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: new RegExp(text.suggestions.items.todaySchedule.title) }));
     const firstRow = await screen.findByRole("button", { name: /First patient.*Exam.*First provider/ });
     const secondRow = screen.getByRole("button", { name: new RegExp(`Second patient.*Follow-up.*${text.appointmentContext.unavailable}`) });
+    expect(firstRow).toHaveTextContent(clinicMessageCatalogs.en.clinic.assistantSurface.statuses.Pending);
+    expect(firstRow.querySelector(".fa-bell")).toBeTruthy();
+    expect(secondRow).toHaveTextContent(clinicMessageCatalogs.en.clinic.assistantSurface.statuses.Confirmed);
+    expect(secondRow.querySelector(".fa-shield-check")).toBeTruthy();
     fireEvent.click(firstRow);
     expect(firstRow).toHaveAttribute("aria-pressed", "true");
+    const activeContext = screen.getByRole("group", { name: text.context });
+    expect(activeContext).toHaveTextContent("First patient");
+    expect(activeContext).not.toHaveTextContent("Asia/Tehran");
     fireEvent.click(secondRow);
     expect(firstRow).toHaveAttribute("aria-pressed", "false");
     expect(secondRow).toHaveAttribute("aria-pressed", "true");
@@ -167,6 +173,7 @@ describe("ClinicAssistantWorkspace", () => {
     }]} />, { wrapper: Wrapper });
 
     expect(await screen.findByText(formatDate(date, "en"), { exact: true })).toBeVisible();
+    expect(screen.getByText(clinicMessageCatalogs.en.clinic.assistantSurface.unknownStatus)).toBeVisible();
     expect(screen.queryByText(new RegExp(text.appointmentContext.unavailable))).toBeNull();
   });
 
@@ -237,18 +244,19 @@ describe("ClinicAssistantWorkspace", () => {
       message: text.suggestions.items.findPatient.prompt,
     });
     expect(screen.getByText("Which patient?")).toBeInTheDocument();
-    expect(screen.getByRole("separator", { name: "Now about Sara Ahmadi" })).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: text.focus.label })).getByText("Patient: Sara Ahmadi")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: text.context })).getByText("Sara Ahmadi")).toBeInTheDocument();
+    expect(screen.getByRole("log")).not.toHaveTextContent("Now about Sara Ahmadi");
 
     fireEvent.click(screen.getByRole("button", { name: text.focus.clear }));
 
     expect(await screen.findByRole("separator", { name: text.backToClinic })).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: text.focus.label })).toBeNull();
+    expect(screen.queryByRole("group", { name: text.context })).toBeNull();
+    expect(screen.getByRole("separator", { name: "Patient: Sara Ahmadi" })).toBeInTheDocument();
     expect(screen.getByText("Sara's last visit was in May.")).toBeInTheDocument();
     await waitFor(() => expect(clinicDeletePatientAssistantConversation).toHaveBeenCalledWith("patient-id-1", "patient-1"));
   });
 
-  it("stops waiting without an error and keeps the conversation", async () => {
+  it("stops waiting with an empty draft, reports uncertainty, and keeps the conversation", async () => {
     userId = "stop";
     run.mockImplementationOnce((_request, _options, signal) => new Promise((_resolve, reject) => {
       signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
@@ -258,9 +266,32 @@ describe("ClinicAssistantWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: new RegExp(text.suggestions.items.addShift.title) }));
     fireEvent.click(await screen.findByRole("button", { name: text.stop }));
 
-    expect(await screen.findByText(text.stopped)).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await screen.findByRole("alert")).toHaveTextContent(clinicMessageCatalogs.en.clinic.operationsAssistant.outcomeUnknown);
+    expect(screen.getByRole("button", { name: clinicMessageCatalogs.en.clinic.operationsAssistant.composer.send })).toBeDisabled();
     expect(clinicDeleteOperationsAssistantConversation).not.toHaveBeenCalled();
+  });
+
+  it("keeps the active patient and names the patient record when a stopped reply has no outcome", async () => {
+    userId = "stop-patient";
+    const clinic = clinicMessageCatalogs.en.clinic;
+    run
+      .mockResolvedValueOnce(reply("ops-stop-patient", "Which patient?", {
+        candidates: [{ candidateToken: "token-1", displayName: "Sara Ahmadi", maskedIdentification: "***12" }],
+      }))
+      .mockImplementationOnce((_request, _options, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }));
+    vi.mocked(clinicResolveClinicAssistantCandidate).mockResolvedValueOnce({ patientId: "patient-id-1" } as never);
+    renderWorkspace();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(text.suggestions.items.findPatient.title) }));
+    fireEvent.click(await screen.findByRole("button", { name: clinic.operationsAssistant.candidates.select }));
+    fireEvent.click(await screen.findByRole("button", { name: text.stop }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(clinic.clinicAssistant.outcomeUnknown);
+    expect(screen.getByRole("group", { name: text.context })).toHaveTextContent("Sara Ahmadi");
+    expect(screen.getByRole("textbox", { name: clinic.clinicAssistant.composer.label })).toBeEnabled();
+    expect(clinicDeletePatientAssistantConversation).not.toHaveBeenCalled();
   });
 
   it("asks before starting a new conversation, then deletes the current one", async () => {
@@ -303,43 +334,6 @@ describe("ClinicAssistantWorkspace", () => {
 
     expect(screen.getByText(text.continuing.title)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: text.newConversation })).toBeEnabled();
-  });
-
-  describe("today's appointment count shortcut", () => {
-    const countButton = () => screen.getByRole("button", { name: text.todayCount.label });
-
-    it("shows the count in the thread from the schedule alone, with no conversation or agent request", async () => {
-      userId = "count";
-      const fetchSpy = vi.spyOn(globalThis, "fetch");
-      vi.mocked(clinicGetTodayAppointmentCount).mockResolvedValueOnce({ date: "2026-11-21", count: 4 });
-      renderWorkspace();
-
-      fireEvent.click(countButton());
-
-      expect(await screen.findByText(text.todayCount.other.replace("{count}", "4"))).toBeInTheDocument();
-      expect(clinicGetTodayAppointmentCount).toHaveBeenCalledTimes(1);
-      expect(run).not.toHaveBeenCalled();
-      expect(clinicDeleteOperationsAssistantConversation).not.toHaveBeenCalled();
-      expect(clinicDeletePatientAssistantConversation).not.toHaveBeenCalled();
-      // Dictation availability is unrelated; no request may reach an agent conversation route.
-      expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes("agent-conversations"))).toEqual([]);
-      fetchSpy.mockRestore();
-    });
-
-    it("uses the singular wording for one appointment and says when the count fails", async () => {
-      userId = "count-one";
-      vi.mocked(clinicGetTodayAppointmentCount)
-        .mockResolvedValueOnce({ date: "2026-11-21", count: "1" })
-        .mockRejectedValueOnce(new Error("down"));
-      renderWorkspace();
-
-      fireEvent.click(countButton());
-      expect(await screen.findByText(text.todayCount.one.replace("{count}", "1"))).toBeInTheDocument();
-
-      fireEvent.click(countButton());
-      expect(await screen.findByText(text.todayCount.error)).toBeInTheDocument();
-      expect(run).not.toHaveBeenCalled();
-    });
   });
 
   describe("streamed turns", () => {

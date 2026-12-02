@@ -1,12 +1,14 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Tooltip } from "@heroui/react";
 import { PromptInput } from "@heroui-pro/react/prompt-input";
+import { FaIcon } from "../icons/FaIcon";
 import type { ChatTextDirection } from "./types";
 
 export interface ChatPromptInputProps {
   actions?: ReactNode;
+  context?: ReactNode;
   direction?: ChatTextDirection;
   footer?: ReactNode;
   helperIcon?: ReactNode;
@@ -17,6 +19,7 @@ export interface ChatPromptInputProps {
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
   placeholder: string;
+  stop?: { label: string; onPress: () => void; isPending?: boolean };
   submitLabel: string;
   toolbarStart?: ReactNode;
   value: string;
@@ -24,6 +27,7 @@ export interface ChatPromptInputProps {
 
 export function ChatPromptInput({
   actions,
+  context,
   direction,
   footer,
   helperIcon,
@@ -34,11 +38,17 @@ export function ChatPromptInput({
   onChange,
   onSubmit,
   placeholder,
+  stop,
   submitLabel,
   toolbarStart,
   value,
 }: ChatPromptInputProps) {
   const canSend = value.trim().length > 0;
+  const activeStop = isPending ? stop : undefined;
+  const actionLabel = activeStop?.label ?? submitLabel;
+  const prompt = useRef<HTMLDivElement>(null);
+  const primaryAction = useRef<HTMLButtonElement>(null);
+  const restoreDraftFocus = useRef(false);
   const toolbarEndStyle: CSSProperties | undefined =
     direction === "rtl"
       ? { marginInlineStart: "auto", marginLeft: 0 }
@@ -49,15 +59,33 @@ export function ChatPromptInput({
     onSubmit(value);
   };
 
+  const handleStop = () => {
+    if (!activeStop || activeStop.isPending) return;
+    restoreDraftFocus.current = document.activeElement === primaryAction.current;
+    activeStop.onPress();
+  };
+
+  useLayoutEffect(() => {
+    if (isPending || !restoreDraftFocus.current) return;
+    restoreDraftFocus.current = false;
+    if (document.activeElement === document.body || document.activeElement === primaryAction.current) {
+      prompt.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    }
+  }, [isPending]);
+
   return (
     <PromptInput
+      ref={prompt}
       layout="compact"
-      status={isPending ? "streaming" : "ready"}
+      status={activeStop ? "streaming" : "ready"}
+      maxHeight="min(10rem, 24dvh)"
       value={value}
       variant="primary"
       onSubmit={handleSubmit}
+      onStop={activeStop ? handleStop : undefined}
       onValueChange={onChange}
     >
+      {context}
       <PromptInput.Shell>
         <PromptInput.Content>
           <PromptInput.TextArea
@@ -80,10 +108,14 @@ export function ChatPromptInput({
             {actions}
             <Tooltip>
               <PromptInput.Send
-                aria-label={submitLabel}
-                isDisabled={isPending || isSendDisabled || !canSend}
-              />
-              <Tooltip.Content>{submitLabel}</Tooltip.Content>
+                ref={primaryAction}
+                aria-label={actionLabel}
+                aria-busy={activeStop?.isPending || undefined}
+                isDisabled={activeStop ? Boolean(activeStop.isPending) : isPending || isSendDisabled || !canSend}
+              >
+                {activeStop ? <FaIcon icon="stop" aria-hidden="true" /> : <FaIcon icon="arrow-up" aria-hidden="true" />}
+              </PromptInput.Send>
+              <Tooltip.Content>{actionLabel}</Tooltip.Content>
             </Tooltip>
           </PromptInput.ToolbarEnd>
         </PromptInput.Toolbar>

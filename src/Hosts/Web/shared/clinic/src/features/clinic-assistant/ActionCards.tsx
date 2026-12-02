@@ -27,7 +27,7 @@ import { procedureChangeTitleKey } from "./procedureActionTypes";
 
 interface ActionCardProps {
   payload: AssistantReviewPayload;
-  expiresAt: string;
+  expiresAt?: string;
 }
 
 function ReviewField({
@@ -105,10 +105,10 @@ export function AppointmentActionCard({ payload, expiresAt }: ActionCardProps) {
         label={t("clinic.clinicAssistant.fields.warnings")}
         value={asList(payload.availabilityWarnings)}
       />
-      <ReviewField
+      {expiresAt ? (<ReviewField
         label={t("clinic.clinicAssistant.fields.expiration")}
         value={formatDateTime(expiresAt, locale)}
-      />
+      />) : null}
     </dl>
   );
 }
@@ -138,10 +138,10 @@ export function PrescriptionActionCard({
           label={t("clinic.clinicAssistant.fields.warnings")}
           value={asList(payload.warnings)}
         />
-        <ReviewField
+        {expiresAt ? (<ReviewField
           label={t("clinic.clinicAssistant.fields.expiration")}
           value={formatDateTime(expiresAt, locale)}
-        />
+        />) : null}
       </dl>
       {items.map((item, index) => {
         const dosage = parseRecord(item.dosage ?? item.dosageJson);
@@ -237,10 +237,10 @@ export function ClinicalEventActionCard({
         label={t("clinic.clinicAssistant.fields.warnings")}
         value={asList(payload.warnings)}
       />
-      <ReviewField
+      {expiresAt ? (<ReviewField
         label={t("clinic.clinicAssistant.fields.expiration")}
         value={formatDateTime(expiresAt, locale)}
-      />
+      />) : null}
     </dl>
   );
 }
@@ -296,7 +296,7 @@ export function OperationsActionCard({ payload, expiresAt, preparedActionType }:
           </>
         ) : null}
         <ReviewField label={t("clinic.operationsAssistant.fields.proposedState")} value={actionLabel} />
-        <ReviewField label={t("clinic.operationsAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} />
+        {expiresAt ? (<ReviewField label={t("clinic.operationsAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} />) : null}
       </dl>
     </div>
   );
@@ -422,7 +422,7 @@ export function SurgeryActionCard({
         {rows.map((row) => (
           <ReviewField key={row.key} label={row.label} value={row.value} />
         ))}
-        <ReviewField label={t("clinic.clinicAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} />
+        {expiresAt ? (<ReviewField label={t("clinic.clinicAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} />) : null}
       </dl>
     </div>
   );

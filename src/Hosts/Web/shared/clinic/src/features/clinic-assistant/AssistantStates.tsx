@@ -106,16 +106,16 @@ export function AssistantProvisionalReply({ answer }: { answer: ActiveTurnProvis
 }
 
 /** A turn that was accepted but whose outcome never arrived: no retry is offered, because the answer may be saved. */
-export function AssistantOutcomeUnknownState() {
+export function AssistantOutcomeUnknownState({ scope = "operations" }: { scope?: "operations" | "patient" }) {
   const { t } = useLocalizedText();
   return (
     <ChatMessage.Assistant data-kind="OutcomeUnknown">
-      <ChatMessage.Avatar alt={t("clinic.operationsAssistant.title")} fallback="AI" show />
+      <ChatMessage.Avatar alt={t(scope === "patient" ? "clinic.clinicAssistant.title" : "clinic.operationsAssistant.title")} fallback="AI" show />
       <ChatMessage.Body>
         <ChatMessage.Content>
           <p role="alert" className="text-foreground">
             <FaIcon icon="circle-exclamation" className="me-2" aria-hidden="true" />
-            {t("clinic.operationsAssistant.outcomeUnknown")}
+            {t(scope === "patient" ? "clinic.clinicAssistant.outcomeUnknown" : "clinic.operationsAssistant.outcomeUnknown")}
           </p>
         </ChatMessage.Content>
       </ChatMessage.Body>

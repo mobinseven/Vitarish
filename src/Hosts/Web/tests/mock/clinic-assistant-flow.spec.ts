@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { Routes } from "../../apps/private-practice-owner/src/app/routes";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { intelligenceMessageCatalogs } from "../../shared/intelligence/src/localization/catalogs";
+import { mockFixtureIds } from "../../shared/mock-runtime/src/mockStore";
 import { describeSurgeryFlow } from "./surgerySteps";
 
 // Walks the owner's full-page assistant against the mock API: the starters, a reply with a prepared review group,
@@ -12,18 +13,35 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
   const clinic = clinicMessageCatalogs[locale].clinic;
   const workspace = clinic.assistantWorkspace;
   const group = intelligenceMessageCatalogs[locale].intelligence.guidedSurface.actionGroup;
+  const transcript = page.getByRole("log");
+  const operationsDraft = page.getByRole("textbox", { name: clinic.operationsAssistant.composer.label });
+  const patientDraft = page.getByRole("textbox", { name: clinic.clinicAssistant.composer.label });
+  const activeContext = page.getByRole("group", { name: workspace.context });
+
+  const expectRightAligned = async () => {
+    const userRow = transcript.locator('[data-slot="chat-message-user"]').last();
+    const bubble = userRow.locator('[data-slot="chat-message-bubble"]');
+    const rowBounds = await userRow.boundingBox();
+    const bubbleBounds = await bubble.boundingBox();
+    expect(rowBounds).toBeTruthy();
+    expect(bubbleBounds).toBeTruthy();
+    expect(bubbleBounds!.x + bubbleBounds!.width).toBeCloseTo(rowBounds!.x + rowBounds!.width, 0);
+  };
 
   await test.step("starters", async () => {
     await page.goto(Routes.Clinic.Assistant, { waitUntil: "load" });
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     await expect(page.getByRole("heading", { name: workspace.suggestions.title })).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });
+    const retiredCountLabel = locale === "fa" ? "تعداد نوبت‌های امروز" : "Today's appointment count";
+    await expect(page.getByRole("button", { name: retiredCountLabel, exact: true })).toHaveCount(0);
     await capture("assistant-starters");
   });
 
   await test.step("prepared shifts", async () => {
     await page.getByRole("button", { name: new RegExp(workspace.suggestions.items.addShift.title) }).click();
     await expect(page.getByRole("button", { name: group.confirmAll })).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });
+    await expectRightAligned();
     await capture("assistant-prepared-group");
   });
 
@@ -57,15 +75,112 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
   await test.step("patient focus", async () => {
     const surface = intelligenceMessageCatalogs[locale].intelligence.surface;
     await page.getByRole("log").getByRole("button", { name: new RegExp(`^${surface.openRecord.split("{")[0].trim()}`) }).first().click();
-    await expect(page.getByRole("group", { name: workspace.focus.label })).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });
-    await expect(page.getByRole("separator").filter({ hasText: workspace.nowAbout.split("{")[0].trim() })).toBeInViewport();
+    await expect(activeContext).toBeInViewport({ timeout: pageCompileTimeoutMilliseconds });
+    await expect(patientDraft).toBeInViewport();
+    const composerBounds = await patientDraft.boundingBox();
+    expect(composerBounds).toBeTruthy();
+    expect(composerBounds!.y + composerBounds!.height).toBeGreaterThan((page.viewportSize()?.height ?? 0) * 0.85);
+    await expectRightAligned();
     await capture("assistant-patient-focus");
   });
 
+  await test.step("completed appointment action", async () => {
+    const confirm = transcript.getByRole("button", { name: clinic.clinicAssistant.actions.confirmAppointment });
+    await expect(confirm).toBeVisible();
+    const deadlines = transcript.getByText(clinic.clinicAssistant.fields.expiration, { exact: true });
+    const pendingDeadlines = await deadlines.count();
+    expect(pendingDeadlines).toBeGreaterThan(0);
+    await confirm.click();
+    const receipt = transcript.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed });
+    await receipt.scrollIntoViewIfNeeded();
+    await expect(receipt).toBeInViewport();
+    const contrast = await receipt.getByText(clinic.clinicAssistant.status.completed, { exact: true }).evaluate((label) => {
+      // Draw the CSS color layers to sRGB so translucent theme colors are included.
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d")!;
+      const backgrounds: string[] = [];
+      for (let element: Element | null = label; element; element = element.parentElement) {
+        backgrounds.unshift(getComputedStyle(element).backgroundColor);
+      }
+      const paint = (color: string) => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+      };
+      const luminance = () => {
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map((value) => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      backgrounds.forEach(paint);
+      const background = luminance();
+      paint(getComputedStyle(label).color);
+      const foreground = luminance();
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+    await expect(deadlines).toHaveCount(pendingDeadlines - 1);
+    await expect(transcript.getByText(mockFixtureIds.reservation, { exact: false })).toHaveCount(0);
+    await capture("assistant-completed-appointment");
+  });
+
   await test.step("back to the clinic", async () => {
-    await page.getByRole("button", { name: workspace.focus.clear }).click();
+    const clear = page.getByRole("button", { name: workspace.focus.clear });
+    await clear.focus();
+    await clear.press("Enter");
+    await expect(operationsDraft).toBeFocused();
+    const jump = page.getByRole("button", { name: workspace.latest });
+    if (await jump.isVisible()) await jump.click();
     await expect(page.getByRole("separator", { name: workspace.backToClinic })).toBeInViewport();
+    await expect(activeContext).toHaveCount(0);
+    await expect(operationsDraft).toBeInViewport();
     await capture("assistant-back-to-clinic");
+  });
+
+  await test.step("read earlier with a growing draft", async () => {
+    const jump = page.getByRole("button", { name: workspace.latest });
+    await transcript.focus();
+    await transcript.press("Home");
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(0);
+    await expect(jump).toBeEnabled();
+    const scrollTop = await transcript.evaluate((element) => element.scrollTop);
+    await operationsDraft.fill(Array.from({ length: 20 }, () => "نوبت Monday 09:30").join("\n"));
+    await expect(operationsDraft).toBeInViewport();
+    expect(await transcript.evaluate((element) => element.scrollTop)).toBeCloseTo(scrollTop, 0);
+    expect(await transcript.evaluate((element) => {
+      for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        if (ancestor.scrollHeight > ancestor.clientHeight + 1 && /^(auto|scroll)$/.test(getComputedStyle(ancestor).overflowY)) return false;
+      }
+      return document.documentElement.scrollHeight <= window.innerHeight + 1;
+    })).toBe(true);
+    await jump.click();
+    await expect.poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(4);
+    await capture("assistant-latest-growing-draft");
+    const viewport = page.viewportSize();
+    if (viewport && viewport.width < 600) {
+      // Exercise the same available-height constraint as a resized mobile keyboard.
+      await page.setViewportSize({ width: 320, height: Math.floor(viewport.height * 0.65) });
+      await expect(operationsDraft).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: clinic.operationsAssistant.composer.send })).toBeInViewport({ ratio: 1 });
+      expect(await transcript.evaluate((element) => element.clientHeight > 0 && element.scrollHeight > element.clientHeight)).toBe(true);
+      await capture("assistant-reduced-viewport");
+      await page.setViewportSize(viewport);
+    }
+    await operationsDraft.clear();
+  });
+
+  await test.step("mixed-script message", async () => {
+    const mixed = locale === "fa" ? "نوبت Monday 09:30 را بررسی کن" : "Check the Monday 09:30 نوبت";
+    await operationsDraft.fill(mixed);
+    await page.getByRole("button", { name: clinic.operationsAssistant.composer.send }).click();
+    const message = transcript.getByText(mixed, { exact: true });
+    await expect(message).toBeVisible();
+    await message.scrollIntoViewIfNeeded();
+    expect(await message.evaluate((element) => getComputedStyle(element).direction)).toBe(locale === "fa" ? "rtl" : "ltr");
+    await expectRightAligned();
+    await capture("assistant-mixed-script");
   });
 
   await test.step("new conversation", async () => {
