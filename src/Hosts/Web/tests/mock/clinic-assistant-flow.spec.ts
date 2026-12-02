@@ -18,7 +18,7 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
   const workspace = clinic.assistantWorkspace;
   const owner = locale === "fa" ? faMessages : enMessages;
   const group = intelligenceMessageCatalogs[locale].intelligence.guidedSurface.actionGroup;
-  const transcript = page.getByRole("log");
+  const transcript = page.getByRole("log", { name: clinic.operationsAssistant.messages.label });
   const operationsDraft = page.getByRole("textbox", { name: clinic.operationsAssistant.composer.label });
   const patientDraft = page.getByRole("textbox", { name: clinic.clinicAssistant.composer.label });
   const activeContext = page.getByRole("group", { name: workspace.context });
