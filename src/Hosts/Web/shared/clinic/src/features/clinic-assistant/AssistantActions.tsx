@@ -9,15 +9,17 @@ import { clinicGetAssistantAction } from "../../api/generated/clinic/clinic";
 import { ClinicAssistantActionStatus as ActionStatus } from "../../api/generated/clinic/model/clinicAssistantActionStatus";
 import { ClinicProfileActionCard, ManageActionCard, StaffInviteActionCard, StaffRemovalActionCard } from "./ManageActionCard";
 import { readAppointmentReview } from "./AppointmentCancellationReview";
-import { appointmentManagementOperationIds, operationsActionTypes, operationsReviewActionTypes } from "./operationsActionTypes";
+import { appointmentManagementOperationIds, datedShiftFailureCodes, operationsActionTypes, operationsReviewActionTypes } from "./operationsActionTypes";
 import { useLocalizedText } from "../../localization";
 import {
   AppointmentActionCard,
   ClinicalEventActionCard,
+  DatedShiftActionCard,
   OperationsActionCard,
   PrescriptionActionCard,
   ProcedureChangeActionCard,
   SurgeryActionCard,
+  readDatedShiftReview,
 } from "./ActionCards";
 import { isDescribableProcedureChange, isProcedureActionType } from "./procedureActionTypes";
 import { asRecord } from "./actionPayload";
@@ -231,9 +233,13 @@ export function OperationsAssistantActionReview({
   const isCancellation = action.actionType === operationsReviewActionTypes.cancelAppointment ||
     (action.actionType === operationsActionTypes.appointmentManage &&
       payload.operation === appointmentManagementOperationIds.cancelReservation);
-  const canConfirm = !isCancellation ||
+  const isDatedShift = action.actionType === operationsActionTypes.changeShiftOccurrence;
+  const failureCode = action.failure?.code;
+  const datedFailure = isDatedShift && failureCode && Object.hasOwn(datedShiftFailureCodes, failureCode)
+    ? t(datedShiftFailureCodes[failureCode as keyof typeof datedShiftFailureCodes]) : undefined;
+  const canConfirm = (!isDatedShift || readDatedShiftReview(payload) !== null) && (!isCancellation ||
     ((action.actionType !== operationsReviewActionTypes.cancelAppointment || payload.actionType === action.actionType) &&
-      readAppointmentReview(payload) !== null);
+      readAppointmentReview(payload) !== null));
   const completed = action.status === ActionStatus.Completed;
   const expiresAt = completed ? undefined : action.expiresAt;
   const update = async (kind: "confirm" | "reject") => {
@@ -250,8 +256,9 @@ export function OperationsAssistantActionReview({
         <Card.Title>{action.actionType === operationsActionTypes.inviteMember ? t("clinic.operationsAssistant.invite.title")
           : action.actionType === operationsActionTypes.removeMember ? t("clinic.operationsAssistant.removeMember.title")
           : action.actionType === operationsActionTypes.updateClinicProfile ? t("clinic.operationsAssistant.clinicProfile.title")
+          : isDatedShift ? t("clinic.operationsAssistant.shiftReview.title")
           : t("clinic.operationsAssistant.reviewTitle")}</Card.Title>
-        <AssistantActionStatus status={pending ? ActionStatus.Confirming : action.status} failure={action.failure?.message} />
+        <AssistantActionStatus status={pending ? ActionStatus.Confirming : action.status} failure={datedFailure ?? action.failure?.message} />
       </Card.Header>
       <Card.Content className="space-y-4">
         {isCancellation && action.status === ActionStatus.Completed ? null : isSurgeryActionType(action.actionType) ? (
@@ -278,10 +285,13 @@ export function OperationsAssistantActionReview({
           <StaffRemovalActionCard reviewPayload={action.reviewPayload} />
         ) : action.actionType === operationsActionTypes.updateClinicProfile ? (
           <ClinicProfileActionCard reviewPayload={action.reviewPayload} />
+        ) : isDatedShift ? (
+          <DatedShiftActionCard payload={payload} expiresAt={expiresAt} />
         ) : (
           <OperationsActionCard payload={payload} expiresAt={expiresAt} preparedActionType={action.actionType} />
         )}
-        {requestError ? <p role="alert" className="text-sm text-danger">{t("clinic.operationsAssistant.actionError")}</p> : null}
+        {requestError && !completed ? <p role="alert" className="text-sm text-danger">{t(isDatedShift
+          ? "clinic.operationsAssistant.shiftReview.uncertain" : "clinic.operationsAssistant.actionError")}</p> : null}
         {action.status === ActionStatus.Proposed && (!isProcedureActionType(action.actionType) || isDescribableProcedureChange(action.reviewPayload)) ? (
           <div className="flex flex-wrap gap-2">
             {canConfirm ? (

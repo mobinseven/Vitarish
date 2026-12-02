@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Intelligence.Agents;
 using Vitarish.Intelligence.Application.Agents;
 
@@ -110,9 +112,15 @@ internal sealed class ClinicOperationsAssistantProfile(
             today = dynamicTime ? localDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "<local-today>",
             tomorrow = dynamicTime ? localDate.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "<local-tomorrow>"
         });
-        return base.PolicyInstructions(composition, dynamicTime) +
+        string instructions = base.PolicyInstructions(composition, dynamicTime) +
             "\nPractice-local Gregorian dates: " + relativeDates +
             "\nFor yesterday, today, or tomorrow, pass the corresponding Gregorian date above directly to scheduling tools. Use the calendar tool only to convert an exact date between calendars.";
+        if (dynamicTime && composition.Context.SelectedShiftOccurrence is { } selected)
+        {
+            instructions += FormattableString.Invariant(
+                $"\nThe clinician selected shift {selected.ShiftId:D}, original practice-local date {selected.OriginalDate:yyyy-MM-dd}. For a dated change, use {DatedShiftActionContract.PrepareTool}. Use {ClinicPresentableToolNames.GetOperationsShiftOccurrences} if you need the current times. Ask which change or hours the clinician wants when they are unclear.");
+        }
+        return instructions;
     }
 }
 

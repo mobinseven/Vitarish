@@ -10,6 +10,12 @@ export const appointmentDateTimeDetailField = "dateTime";
 export const appointmentTimeDetailField = "shiftStartTime";
 export const appointmentStatusField = "status";
 export const appointmentDetailFields = [appointmentTimeDetailField, "timeZone"] as const;
+export const occurrenceStartField = "startTime";
+export const occurrenceEndField = "endTime";
+export const occurrenceAvailabilityField = "availableSeats";
+export const occurrenceStatusField = "state";
+export const occurrenceOpenStatus = "open";
+export const occurrenceDetailFields = [occurrenceStartField, occurrenceEndField, occurrenceAvailabilityField] as const;
 
 export const clinicPresentedKinds = {
   patientCandidate: "clinic.patient-candidate",

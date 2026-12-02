@@ -91,24 +91,29 @@ export function AssistantMessage({
   onRetry,
   scope = "patient",
   copyable = false,
-  appointmentSelection,
+  recordSelection,
 }: {
   message: AssistantChatMessage;
   onRetry?: () => void;
   scope?: "patient" | "operations";
   /** Offer a copy action under assistant replies. */
   copyable?: boolean;
-  appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
+  recordSelection?: AssistantPresentedSurfacesProps["recordSelection"];
 }) {
   const { t } = useLocalizedText();
   if (message.kind === "UserMessage")
-    return <SharedChatMessage kind="question">{message.content}</SharedChatMessage>;
+    return (
+      <SharedChatMessage kind="question">
+        {message.targetLabel ? <p className="mb-1 text-sm font-medium" dir="auto">{message.targetLabel}</p> : null}
+        {message.content}
+      </SharedChatMessage>
+    );
 
   if (message.kind === "Failure") {
     return <AssistantErrorState onRetry={onRetry} scope={scope} />;
   }
 
-  if (message.kind === "Presented") return <AssistantPresentedSurfaces surfaces={message.surfaces} appointmentSelection={appointmentSelection} />;
+  if (message.kind === "Presented") return <AssistantPresentedSurfaces surfaces={message.surfaces} recordSelection={recordSelection} />;
 
   const labels = {
     AssistantMessage: "assistant",
@@ -167,7 +172,7 @@ export function AssistantMessageList({
       tabIndex={0}
       aria-label={scope === "operations" ? t("clinic.operationsAssistant.messages.label") : t("clinic.clinicAssistant.messages.label")}
     >
-      <ChatConversation.Content className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5">
+      <ChatConversation.Content className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 [@media(max-height:23rem)]:gap-2 [@media(max-height:23rem)]:py-1">
         {messages.map((message, index) => (
           <AssistantMessage
             key={`${message.kind}-${index}`}

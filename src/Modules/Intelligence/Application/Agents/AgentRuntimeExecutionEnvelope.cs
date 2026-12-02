@@ -26,11 +26,15 @@ public sealed record AgentRuntimeExecutionEnvelope(
     string CurrentLocal,
     string[] Permissions,
     string? PatientNationalId = null,
-    string? CallbackSignature = null)
+    string? CallbackSignature = null,
+    Guid? SelectedRecordId = null,
+    DateOnly? SelectedRecordDate = null)
 {
     public const int CurrentVersion = 1;
     public const string AgentKeyMetadataKey = "agentKey";
     public const int CurrentCredentialVersion = 1;
+    public const string SelectedRecordIdMetadataKey = "selectedRecordId";
+    public const string SelectedRecordDateMetadataKey = "selectedRecordDate";
 
     public AgentRuntimeExecutionEnvelope WithoutCallbackSignature() => this with { CallbackSignature = null };
 
@@ -58,6 +62,11 @@ public sealed record AgentRuntimeExecutionEnvelope(
             [AgentKeyMetadataKey] = AgentKey
         };
         if (PatientNationalId is not null) metadata["patientNationalId"] = PatientNationalId;
+        if (SelectedRecordId is { } selectedId && SelectedRecordDate is { } selectedDate)
+        {
+            metadata[SelectedRecordIdMetadataKey] = selectedId.ToString("D");
+            metadata[SelectedRecordDateMetadataKey] = selectedDate.ToString("O");
+        }
         return new AgentExecutionContext(ExecutionId, metadata) { Envelope = this };
     }
 
@@ -96,7 +105,11 @@ public sealed record AgentRuntimeExecutionEnvelope(
             Required("currentUtc"),
             Required("currentLocal"),
             permissions,
-            metadata.TryGetValue("patientNationalId", out string? nationalId) ? nationalId : null);
+            metadata.TryGetValue("patientNationalId", out string? nationalId) ? nationalId : null,
+            SelectedRecordId: metadata.TryGetValue(SelectedRecordIdMetadataKey, out string? id)
+                ? Guid.Parse(id) : null,
+            SelectedRecordDate: metadata.TryGetValue(SelectedRecordDateMetadataKey, out string? date)
+                ? DateOnly.ParseExact(date, "O", System.Globalization.CultureInfo.InvariantCulture) : null);
 
         static string RequiredExecutionId(AgentExecutionContext context) =>
             !string.IsNullOrWhiteSpace(context.ExecutionId)

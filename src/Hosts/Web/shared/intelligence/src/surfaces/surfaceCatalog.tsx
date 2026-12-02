@@ -67,7 +67,7 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   const openable = Boolean(appearance.openRecord) && (appearance.canOpen?.(record) ?? true);
   const isPrimaryFieldRecord = Boolean(appearance.primaryField?.(record));
   const icon = appearance.kindIcon?.(record.kind) ?? "file-lines";
-  const detailClassName = identity.length > 0 ? "w-full! whitespace-normal! [overflow-wrap:anywhere]" : undefined;
+  const detailClassName = identity.length > 0 || selection?.actionLabel ? "w-full! whitespace-normal! [overflow-wrap:anywhere]" : undefined;
   const content = (
     <>
       {openable ? <PressableFeedback.Highlight /> : null}
@@ -80,11 +80,11 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
         {identity.length > 0 ? <ItemCard.Description className={detailClassName}>{identity.join(" · ")}</ItemCard.Description> : null}
         {facts.length > 0 ? <ItemCard.Description className={detailClassName}>{facts.join(" · ")}</ItemCard.Description> : null}
       </ItemCard.Content>
-      {selection?.selected ? (
+      {selection && (selection.selected || selection.actionLabel) ? (
         <ItemCard.Action className="shrink-0 max-sm:basis-full max-sm:ms-0! max-sm:ps-0!">
           <Chip color="accent" size="sm" variant="soft">
-            <FaIcon icon="check" aria-hidden="true" />
-            <Chip.Label>{selection.selectedLabel}</Chip.Label>
+            <FaIcon icon={selection.selected ? "check" : "hand-pointer"} aria-hidden="true" />
+            <Chip.Label>{selection.selected ? selection.selectedLabel : selection.actionLabel}</Chip.Label>
           </Chip>
         </ItemCard.Action>
       ) : null}
@@ -96,9 +96,10 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   return (
     <Tooltip delay={400}>
       <ItemCard<"button">
-        className={`relative min-h-20 w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft ${selection?.selected ? "max-sm:flex-wrap hover:bg-accent-soft" : ""}`}
+        className={`relative min-h-20 w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft ${selection?.selected ? "max-sm:flex-wrap hover:bg-accent-soft" : selection?.actionLabel ? "max-sm:flex-wrap" : ""}`}
         variant={isPrimaryFieldRecord ? "default" : selection ? "outline" : variant}
         aria-pressed={selection?.selected}
+        data-selected-record={selection?.selected ? record.reference : undefined}
         aria-label={selection ? undefined : t("intelligence.surface.openRecord", { title })}
         render={(props) => (
           <button

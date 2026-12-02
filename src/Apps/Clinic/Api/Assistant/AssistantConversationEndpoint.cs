@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MediatR;
+using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Contracts.ClinicAssistant;
@@ -67,9 +68,17 @@ public sealed class AssistantConversationEndpoint(
         // The help entry is for the same practice staff as the assistant.
         if (help && !AssistantOperationsScope.IsAuthorizedRole(context.Role))
             return new(AgentConversationOutcome.NotFound);
-        context = context with { AgentKey = request.AgentKey };
+        ShiftOccurrenceKey? selectedOccurrence = null;
+        if (request.SelectedRecordDate is { } originalDate)
+        {
+            if (!operations || help || context.IsNewConversation || request.SelectedRecordId is not { } shiftId)
+                return new(AgentConversationOutcome.NotFound);
+            selectedOccurrence = new(shiftId, originalDate);
+        }
+
+        context = context with { AgentKey = request.AgentKey, SelectedShiftOccurrence = selectedOccurrence };
         AssistantResult result = await sender.Send(
-            new RunAssistant(context, new AssistantInput(request.Message, operations && !help ? request.SelectedRecordId : null), request.Observer),
+            new RunAssistant(context, new AssistantInput(request.Message, operations && !help && selectedOccurrence is null ? request.SelectedRecordId : null), request.Observer),
             cancellationToken);
         if (result.Outcome is AssistantRunOutcome.NotFound)
             return new(AgentConversationOutcome.NotFound, result.AgentRunId, ParseConversationId(result.ConversationId));

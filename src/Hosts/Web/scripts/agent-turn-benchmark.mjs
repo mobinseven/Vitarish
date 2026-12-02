@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import authentication from "../shared/auth/src/api/specs/Main_authentication.json" with { type: "json" };
-import intelligence from "../shared/intelligence/src/api/specs/Main_intelligence.json" with { type: "json" };
+import intelligence from "../src/api/specs/Main_intelligence.json" with { type: "json" };
 import clinic from "../src/api/specs/Main_clinic.json" with { type: "json" };
 import { TENANT_HOST_HEADER } from "../shared/api-client/src/tenantHostHeader.ts";
 import { REQUEST_ID_HEADER } from "../shared/api-client/src/requestIdHeader.ts";

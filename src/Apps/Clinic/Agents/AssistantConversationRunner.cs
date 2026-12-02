@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
 using Vitarish.Intelligence.Application.PreparedActions;
@@ -77,6 +78,15 @@ public sealed class AssistantConversationRunner(
                         return AgentConversationOutcome.Succeeded;
                     }
                     parsedResult = resultParser.Parse(output, manifest, persistedContext, run.ToolExecutions);
+                    if (persistedContext.SelectedShiftOccurrence is not null && parsedResult.PreparedActions.Count == 0 &&
+                        run.ToolExecutions.Select(execution => DatedShiftActionContract.DescribeFailedPreparation(persistedContext, execution))
+                            .LastOrDefault(message => message is not null) is { } unavailableOccurrence)
+                    {
+                        parsedResult = parsedResult with
+                        {
+                            Messages = [new(AssistantMessageKind.MissingInformationRequest, unavailableOccurrence)]
+                        };
+                    }
                     parsedResult = parsedResult with
                     {
                         Surfaces = await surfaces.CollectAsync(manifest.ExecutionContext.ExecutionId, run.ToolExecutions, callbackCancellationToken)

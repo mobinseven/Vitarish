@@ -127,6 +127,8 @@ export const mockFixtureIds = {
   appointmentAssistantAction: "mock-agent-action",
   assistantConversation: "de8a6cee-8ce2-4c4b-9e81-67a39567f9e2",
   shiftOccurrenceDate: "2026-08-11",
+  assistantOccurrenceShift: "64c98b1c-ab1b-477f-9405-555bd190aba3",
+  assistantOccurrenceDates: ["2026-11-15", "2026-11-22"],
   serviceType: "mock-service-type",
   service: "mock-service",
   serviceProvider: "mock-provider",

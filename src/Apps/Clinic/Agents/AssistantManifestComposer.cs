@@ -75,7 +75,7 @@ public sealed class AssistantManifestComposer(
         Dictionary<string, IReadOnlySet<string>> actions = profileCapabilities.ToDictionary(
             capability => capability.Name,
             capability => (IReadOnlySet<string>)capability.ActionPolicies
-                .Where(policy => policy.Authorizes(trustedContext))
+                .Where(policy => AssistantToolDispatcher.CanInvoke(policy, trustedContext))
                 .Select(policy => policy.ActionType)
                 .ToHashSet(StringComparer.Ordinal),
             StringComparer.Ordinal);
