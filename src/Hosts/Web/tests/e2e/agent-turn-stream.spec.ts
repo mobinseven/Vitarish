@@ -572,6 +572,8 @@ test("dated shift reviews close, move, shorten and extend independently of a sib
   await expect(review).toBeVisible({ timeout: turnTimeoutMilliseconds });
   expect(contextualRequest).toMatchObject({ selectedRecordId: shiftId, selectedRecordDate: target.date, message: followUp });
   expect(await dates()).toEqual(before);
+  await review.scrollIntoViewIfNeeded();
+  await expect(review).toBeInViewport();
   const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
   if (proof) {
     await mkdir(dirname(proof), { recursive: true });
