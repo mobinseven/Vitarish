@@ -49,7 +49,7 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     const search = dialog.getByPlaceholder(owner.commandPalette.placeholder);
     const mobileMenu = await menu.isVisible();
 
-    if (mobileMenu) await menu.click();
+    if (mobileMenu) await menu.click({ timeout: 10_000 });
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(search).toBeFocused();
@@ -59,13 +59,13 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
 
-    await closeMenu.click();
+    await closeMenu.click({ timeout: 10_000 });
     if (!mobileMenu) {
-      await trigger.click();
+      await trigger.click({ timeout: 10_000 });
       await expect(search).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(trigger).toBeFocused();
-      await menu.click();
+      await menu.click({ timeout: 10_000 });
     }
 
     await operationsDraft.focus();

@@ -276,9 +276,12 @@ export function DashboardMenuToggle() {
   const { t } = useLocalizedText();
   const label = t("appShell.menu.open");
   return (
-    <AppLayout.MenuToggle aria-label={label} tooltip={label}>
-      <FaIcon icon="bars" aria-hidden="true" className="size-4" />
-    </AppLayout.MenuToggle>
+    <Tooltip>
+      <AppLayout.MenuToggle aria-label={label}>
+        <FaIcon icon="bars" aria-hidden="true" className="size-4" />
+      </AppLayout.MenuToggle>
+      <Tooltip.Content className="pointer-events-none">{label}</Tooltip.Content>
+    </Tooltip>
   );
 }
 

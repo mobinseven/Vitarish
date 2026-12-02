@@ -25,7 +25,7 @@ export function CommandPalette({ children }: { children: (trigger: ReactNode) =>
         <FaIcon icon="magnifying-glass" aria-hidden="true" />
         <span className="truncate [[data-collapsible=icon][data-state=collapsed]_&]:hidden">{label}</span>
       </Button>
-      <Tooltip.Content>{label}</Tooltip.Content>
+      <Tooltip.Content className="pointer-events-none">{label}</Tooltip.Content>
     </Tooltip>
   );
   return (
