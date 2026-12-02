@@ -212,7 +212,7 @@ public sealed class AppointmentSchedulingAgentCapability(
         !ValidContext(context) || shiftId == Guid.Empty ? new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context and shift ID are required.") : Map(await shifts.GetAsync(shiftId, cancellationToken));
 
     public async Task<AgentSchedulingResult<IReadOnlyList<ShiftReservationReadDto>>> GetShiftOccurrencesAsync(AgentSchedulingContext context, AgentOccurrenceRequest request, CancellationToken cancellationToken) =>
-        !ValidContext(context) || request.ShiftId == Guid.Empty || !ValidDateRange(request.DateFrom, request.DateTo) ? new(AgentSchedulingStatus.ValidationFailure, Message: "A valid shift and date range are required.") : new(AgentSchedulingStatus.Succeeded, await bookableSlots.GetBookableDatesAsync(request.ShiftId, new() { DateFrom = request.DateFrom, DateTo = request.DateTo }, cancellationToken));
+        !ValidContext(context) || request.ShiftId == Guid.Empty || !ValidDateRange(request.DateFrom, request.DateTo) ? new(AgentSchedulingStatus.ValidationFailure, Message: "A valid shift and date range are required.") : new(AgentSchedulingStatus.Succeeded, await bookableSlots.GetScheduledDatesAsync(request.ShiftId, new() { DateFrom = request.DateFrom, DateTo = request.DateTo }, cancellationToken));
 
     public async Task<AgentSchedulingResult<IReadOnlyList<ServiceReadDto>>> ResolveServicesAsync(AgentSchedulingContext context, Guid? serviceTypeId, CancellationToken cancellationToken) =>
         !ValidContext(context) ? new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context is required.") : Map(await services.GetListAsync(new() { ServiceTypeId = serviceTypeId, Skip = 0, Take = 500 }, cancellationToken));

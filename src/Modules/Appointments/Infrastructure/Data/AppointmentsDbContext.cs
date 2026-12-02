@@ -32,6 +32,8 @@ public class AppointmentsDbContext : DbContext, IMultiTenantDbContext
     public TenantNotSetMode TenantNotSetMode { get; set; } = TenantNotSetMode.Throw;
 
     public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<ShiftOccurrenceOverride> ShiftOccurrenceOverrides => Set<ShiftOccurrenceOverride>();
+    public DbSet<ShiftOccurrenceChangeReceipt> ShiftOccurrenceChangeReceipts => Set<ShiftOccurrenceChangeReceipt>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<ShiftReservationLock> ShiftReservationLocks => Set<ShiftReservationLock>();
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -79,6 +81,8 @@ public class AppointmentsDbContext : DbContext, IMultiTenantDbContext
         _ = modelBuilder.ConfigureMultiTenant();
 
         ConfigureTenantEntity<Shift>(modelBuilder);
+        ConfigureTenantEntity<ShiftOccurrenceOverride>(modelBuilder);
+        ConfigureTenantEntity<ShiftOccurrenceChangeReceipt>(modelBuilder);
         ConfigureTenantEntity<Reservation>(modelBuilder);
         ConfigureTenantEntity<ServiceType>(modelBuilder);
         ConfigureTenantEntity<Service>(modelBuilder);
@@ -111,6 +115,19 @@ public class AppointmentsDbContext : DbContext, IMultiTenantDbContext
 
             _ = entity.HasIndex(s => s.ServiceId)
                 .HasDatabaseName("IX_Shifts_ServiceId");
+        });
+
+        _ = modelBuilder.Entity<ShiftOccurrenceOverride>(entity =>
+        {
+            _ = entity.HasOne<Shift>()
+                .WithMany()
+                .HasForeignKey(occurrence => occurrence.ShiftId)
+                .OnDelete(DeleteBehavior.Cascade);
+            _ = entity.HasIndex(occurrence => new { occurrence.ShiftId, occurrence.OriginalDate })
+                .IsUnique();
+            _ = entity.HasIndex(occurrence => new { occurrence.ShiftId, occurrence.EffectiveDate })
+                .IsUnique();
+            _ = entity.Property(occurrence => occurrence.Revision).IsConcurrencyToken();
         });
 
         _ = modelBuilder.Entity<ShiftBookingPolicy>(entity =>

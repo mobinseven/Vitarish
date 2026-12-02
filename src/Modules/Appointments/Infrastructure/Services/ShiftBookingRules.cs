@@ -6,6 +6,13 @@ internal static class ShiftBookingRules
         Shift shift,
         DateOnly date,
         DateTime now,
+        ShiftBookingPolicy? datePolicy = null) =>
+        IsBookingOpen(shift, new ShiftOccurrenceWindow(date, shift.StartTime, shift.EndTime), now, datePolicy);
+
+    internal static bool IsBookingOpen(
+        Shift shift,
+        ShiftOccurrenceWindow occurrence,
+        DateTime now,
         ShiftBookingPolicy? datePolicy = null)
     {
         if (shift.Status != ShiftStatus.Active)
@@ -18,7 +25,7 @@ internal static class ShiftBookingRules
             return false;
         }
 
-        if (!TryGetSlotStart(shift, date, out DateTime slotStart))
+        if (!TryGetSlotStart(shift, occurrence, out DateTime slotStart))
         {
             return false;
         }
@@ -33,7 +40,7 @@ internal static class ShiftBookingRules
 
         if (effectiveOpensBefore.HasValue)
         {
-            DateTime opensAt = GetUtcShiftDateStart(shift, date).AddDays(-effectiveOpensBefore.Value);
+            DateTime opensAt = GetUtcShiftDateStart(shift, occurrence.Date).AddDays(-effectiveOpensBefore.Value);
             if (now < opensAt)
             {
                 return false;
@@ -42,7 +49,7 @@ internal static class ShiftBookingRules
 
         if (effectiveCloseBefore.HasValue)
         {
-            DateTime closesAt = GetUtcShiftDateStart(shift, date).AddDays(-effectiveCloseBefore.Value);
+            DateTime closesAt = GetUtcShiftDateStart(shift, occurrence.Date).AddDays(-effectiveCloseBefore.Value);
             if (now >= closesAt)
             {
                 return false;
@@ -83,7 +90,7 @@ internal static class ShiftBookingRules
     private static DateTime GetUtcDateStart(DateOnly date)
         => DateTime.SpecifyKind(date.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
 
-    private static bool TryGetSlotStart(Shift shift, DateOnly date, out DateTime slotStart)
+    internal static bool TryGetSlotStart(Shift shift, ShiftOccurrenceWindow occurrence, out DateTime slotStart)
     {
         slotStart = default;
 
@@ -92,7 +99,7 @@ internal static class ShiftBookingRules
             return false;
         }
 
-        DateTime dateTime = DateTime.SpecifyKind(date.ToDateTime(shift.StartTime), DateTimeKind.Unspecified);
+        DateTime dateTime = DateTime.SpecifyKind(occurrence.LocalStart, DateTimeKind.Unspecified);
 
         try
         {

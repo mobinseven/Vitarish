@@ -67,11 +67,8 @@ internal class ReservationManager(IMediator mediator)
     public Task<EntityResult> ExpireReservationAsync(Guid reservationId, CancellationToken cancellationToken)
         => UpdateStatusAsync(reservationId, ReservationStatus.Expired, cancellationToken);
 
-    public async Task<EntityResult> MoveReservationAsync(Guid reservationId, Guid targetShiftId, DateOnly targetDate, CancellationToken cancellationToken)
-    {
-        await Mediator.Send(new MoveReservationCommand(reservationId, targetShiftId, targetDate), cancellationToken);
-        return EntityResult.Success();
-    }
+    public Task<EntityResult> MoveReservationAsync(Guid reservationId, Guid targetShiftId, DateOnly targetDate, CancellationToken cancellationToken) =>
+        Mediator.Send(new MoveReservationCommand(reservationId, targetShiftId, targetDate), cancellationToken);
 
     private async Task<EntityResult> UpdateStatusAsync(Guid reservationId, ReservationStatus status, CancellationToken cancellationToken)
     {

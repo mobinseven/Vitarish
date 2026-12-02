@@ -389,7 +389,7 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
             .ReturnsAsync(EntityResult<ReservationReadDto>.Success(new() { Id = appointmentId }));
         shifts.Setup(x => x.GetAsync(shiftId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(EntityResult<ShiftReadDto>.Success(new() { Id = shiftId }));
-        bookableSlots.Setup(x => x.GetBookableDatesAsync(shiftId, It.IsAny<ShiftDateRangeQuery>(), It.IsAny<CancellationToken>()))
+        bookableSlots.Setup(x => x.GetScheduledDatesAsync(shiftId, It.IsAny<ShiftDateRangeQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         services.Setup(x => x.GetListAsync(It.IsAny<ServiceDescriptorDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(EntityResult<IReadOnlyList<ServiceReadDto>>.Success([]));

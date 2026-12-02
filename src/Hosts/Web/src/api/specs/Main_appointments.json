@@ -5228,6 +5228,13 @@
             "type": "string",
             "format": "date"
           },
+          "originalDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
           "startTime": {
             "type": "string",
             "format": "time"
