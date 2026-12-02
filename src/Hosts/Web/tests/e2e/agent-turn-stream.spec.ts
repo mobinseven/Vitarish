@@ -1,14 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
 import { ACCEPT_LANGUAGE_HEADER, REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { authenticationAntiforgeryGet } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { twoHostE2eLocaleEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
 import { getLocaleDirection } from "../../shared/localization/src/locales";
-import { appointmentIdentityFields } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
+import { appointmentIdentityFields, occurrenceAvailabilityField } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { formatDate } from "../../shared/clinic/src/localization";
 import { appointmentsListBookableDates } from "../../shared/clinic/src/api/generated/appointments/appointments";
@@ -39,6 +40,13 @@ const practiceSubjectId = "practice";
 const prepareShiftTool = "prepare_create_shift";
 const assistantMessageKind = "assistantMessage";
 const turnTimeoutMilliseconds = 30_000;
+
+const appointmentFixtureSource = readFileSync(resolve(process.cwd(), "../E2e/Infrastructure/Fixtures/E2eFixtureSeeder.cs"), "utf8");
+function readShiftFixtureId(variable: "shiftId" | "tenantBShiftId"): string {
+  const id = new RegExp(`Guid ${variable} = Guid\\.Parse\\("([0-9a-f-]+)"\\)`).exec(appointmentFixtureSource)?.[1];
+  if (!id) throw new Error(`The scheduling fixture ${variable} is missing.`);
+  return id;
+}
 
 type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string; selectedRecordId?: string; selectedRecordDate?: string };
 type TurnBody = { agentRunId: string; conversationId: string; result: { messages: { kind: string; content: string }[]; actions: unknown[] } };
@@ -509,7 +517,7 @@ test("a presented appointment can be selected by keyboard for a contextual follo
 test("dated shift reviews close, move, shorten and extend independently of a sibling", async ({ page }, testInfo) => {
   const clinic = clinicMessageCatalogs[locale].clinic;
   const workspace = clinic.assistantWorkspace;
-  const shiftId = "f6b9fc45-e3c3-4fa0-a39e-6f21a0a37cb0";
+  const shiftId = readShiftFixtureId("shiftId");
   const shiftDatesPath = generatedOperationPath(appointmentsListBookableDates);
   const dateDaysAhead = (days: number) => {
     const date = new Date();
@@ -539,7 +547,7 @@ test("dated shift reviews close, move, shorten and extend independently of a sib
     const message = request.message === prompt
       ? script({
           calls: [{ tool: "get_operations_shift_occurrences", arguments: { shiftId, dateFrom: from, dateTo: to } }],
-          presentListFields: ["availableSeats"],
+          presentListFields: [occurrenceAvailabilityField],
           result: messageResult(prompt),
         })
       : script({
@@ -610,7 +618,7 @@ test("dated shift reviews close, move, shorten and extend independently of a sib
     subjectKind: practiceSubjectKind,
     subjectId: practiceSubjectId,
     conversationId: contextualRequest?.conversationId,
-    selectedRecordId: "ab41d5d7-7c11-45a5-b9dc-24f9aa01f2c7", // Tenant B's fixture shift.
+    selectedRecordId: readShiftFixtureId("tenantBShiftId"),
     selectedRecordDate: target.date,
     message: script({
       calls: [{ tool: "prepare_shift_occurrence_change", arguments: proposed }],
