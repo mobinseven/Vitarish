@@ -75,6 +75,8 @@ export interface DashboardFrameProps {
   title: ReactNode;
   footerLabel?: string;
   toolbar?: ReactNode;
+  /** Set when the workspace header supplies its own mobile menu control. */
+  workspaceOwnsNavbar?: boolean;
 }
 
 export function DashboardFrame({
@@ -100,6 +102,7 @@ export function DashboardFrame({
   sidebarSupplement,
   title,
   toolbar,
+  workspaceOwnsNavbar = false,
 }: DashboardFrameProps) {
   const { direction } = useLocalizedText();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -195,7 +198,7 @@ export function DashboardFrame({
           id="vitarish-dashboard-main"
           tabIndex={-1}
         >
-          {contentMode === "workspace" ? (
+          {contentMode === "workspace" && !workspaceOwnsNavbar ? (
             <>
               <div data-vitarish-reveal-header-host="" />
               <DashboardFrameNavbar
@@ -269,6 +272,16 @@ interface DashboardFrameNavbarProps {
   toolbar?: ReactNode;
 }
 
+export function DashboardMenuToggle() {
+  const { t } = useLocalizedText();
+  const label = t("appShell.menu.open");
+  return (
+    <AppLayout.MenuToggle aria-label={label} tooltip={label}>
+      <FaIcon icon="bars" aria-hidden="true" className="size-4" />
+    </AppLayout.MenuToggle>
+  );
+}
+
 function DashboardFrameNavbar({
   asideToggleLabel,
   hasAside,
@@ -276,18 +289,12 @@ function DashboardFrameNavbar({
   title,
   toolbar,
 }: DashboardFrameNavbarProps) {
-  const { t } = useLocalizedText();
 
   return (
     <Navbar maxWidth="full" position="floating">
       <Navbar.Header>
         {mobileNavigation === "sidebar" ? (
-          <AppLayout.MenuToggle
-            aria-label={t("appShell.menu.open")}
-            tooltip={t("appShell.menu.open")}
-          >
-            <FaIcon icon="bars" aria-hidden="true" className="size-4" />
-          </AppLayout.MenuToggle>
+          <DashboardMenuToggle />
         ) : null}
         {title}
         <Navbar.Spacer />
@@ -467,6 +474,11 @@ function DashboardFrameSidebarContents({
         </div>
       </Sidebar.Header>
       <Sidebar.Content>
+        {sidebarSupplement ? (
+          <Sidebar.Group data-vitarish-layout="dashboard-sidebar-supplement">
+            {sidebarSupplement}
+          </Sidebar.Group>
+        ) : null}
         <Sidebar.Group>
           <Sidebar.Menu
             aria-label={navigationLabel}
@@ -490,11 +502,6 @@ function DashboardFrameSidebarContents({
             ))}
           </Sidebar.Menu>
         </Sidebar.Group>
-        {sidebarSupplement ? (
-          <Sidebar.Group data-vitarish-layout="dashboard-sidebar-supplement">
-            {sidebarSupplement}
-          </Sidebar.Group>
-        ) : null}
       </Sidebar.Content>
       <Sidebar.Footer>
         <Dropdown>

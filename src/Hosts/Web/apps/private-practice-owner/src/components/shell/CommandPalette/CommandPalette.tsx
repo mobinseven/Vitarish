@@ -1,37 +1,40 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Command, EmptyState } from "@heroui-pro/react";
-import { Kbd, Button, Tooltip } from "@heroui/react";
+import { Button, Kbd, Tooltip } from "@heroui/react";
 import { FaIcon } from "@vitarish/ui";
 import { useCommandPalette } from "./hooks/useCommandPalette";
 import { useLocalizedText } from "@/localization";
 
-export function CommandPalette() {
+export function CommandPalette({ children }: { children: (trigger: ReactNode) => ReactNode }) {
   const { isOpen, setOpen, commandGroups, executeCommand } =
     useCommandPalette();
   const { t } = useLocalizedText();
 
+  const label = t("commandPalette.open");
+  const trigger = (
+    <Tooltip>
+      <Button
+        aria-label={label}
+        aria-keyshortcuts="Control+K Meta+K"
+        className="w-full min-w-0 justify-start [[data-collapsible=icon][data-state=collapsed]_&]:justify-center [[data-collapsible=icon][data-state=collapsed]_&]:px-0"
+        onPress={() => setOpen(true)}
+        variant="ghost"
+      >
+        <FaIcon icon="magnifying-glass" aria-hidden="true" />
+        <span className="truncate [[data-collapsible=icon][data-state=collapsed]_&]:hidden">{label}</span>
+      </Button>
+      <Tooltip.Content>{label}</Tooltip.Content>
+    </Tooltip>
+  );
   return (
     <>
-      <Tooltip>
-        <Button variant="tertiary" onPress={() => setOpen(true)}>
-          <FaIcon icon="magnifying-glass" aria-hidden="true" />
-          {t("commandPalette.open")}
-          <Kbd dir="ltr">
-            <Kbd.Abbr keyValue="command">
-              <FaIcon icon="command" aria-hidden="true" />
-            </Kbd.Abbr>
-            <Kbd.Content>
-              <span className="text-[0.875rem]">K</span>
-            </Kbd.Content>
-          </Kbd>
-        </Button>
-        <Tooltip.Content>{t("commandPalette.open")}</Tooltip.Content>
-      </Tooltip>
+      {children(trigger)}
       <Command>
         <Command.Backdrop isOpen={isOpen} onOpenChange={setOpen}>
           <Command.Container size="md">
-            <Command.Dialog>
+            <Command.Dialog aria-label={label}>
               <Command.InputGroup>
                 <Command.InputGroup.Prefix>
                   <FaIcon

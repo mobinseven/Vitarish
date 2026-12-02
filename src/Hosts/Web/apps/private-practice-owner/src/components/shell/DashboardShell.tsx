@@ -132,34 +132,39 @@ export function DashboardShell({
   );
 
   return (
-    <DashboardFrame
-      aside={operationsAssistant}
-      asideMobile={showOperationsAssistant ? "sheet" : "hidden"}
-      asideOpen={operationsAssistantOpen}
-      asideToggleLabel={showOperationsAssistant ? t("appShell.operationsAssistant") : undefined}
-      contentMode={contentMode}
-      currentPath={currentPath}
-      footerItems={footerNavigationItems}
-      footerLabel={t("appShell.userMenu.signOut")}
-      identity={sidebarIdentity}
-      mobileNavigation={mobileNavigation}
-      mobileAside={operationsAssistant}
-      navigate={navigate}
-      navigationGroups={navigationGroups}
-      navigationLabel={t("appShell.navigation.dashboardMenu")}
-      onAsideOpenChange={setOperationsAssistantOpen}
-      sidebarBrand={
-        <div className="flex w-full justify-center">
-          <img src={darmanLogotypes.onLight} alt={t("practiceLanding.subBrand")} className="h-5 w-auto dark:hidden" />
-          <img src={darmanLogotypes.onDark} alt={t("practiceLanding.subBrand")} className="hidden h-5 w-auto dark:block" />
-        </div>
-      }
-      skipLinkLabel={t("appShell.navigation.skipToContent")}
-      title={null}
-      toolbar={<CommandPalette />}
-    >
-      {children}
-    </DashboardFrame>
+    <CommandPalette>
+      {(commands) => (
+        <DashboardFrame
+          aside={operationsAssistant}
+          asideMobile={showOperationsAssistant ? "sheet" : "hidden"}
+          asideOpen={operationsAssistantOpen}
+          asideToggleLabel={showOperationsAssistant ? t("appShell.operationsAssistant") : undefined}
+          contentMode={contentMode}
+          currentPath={currentPath}
+          footerItems={footerNavigationItems}
+          footerLabel={t("appShell.userMenu.signOut")}
+          identity={sidebarIdentity}
+          mobileNavigation={mobileNavigation}
+          mobileAside={operationsAssistant}
+          navigate={navigate}
+          navigationGroups={navigationGroups}
+          navigationLabel={t("appShell.navigation.dashboardMenu")}
+          onAsideOpenChange={setOperationsAssistantOpen}
+          sidebarBrand={
+            <div className="flex w-full justify-center">
+              <img src={darmanLogotypes.onLight} alt={t("practiceLanding.subBrand")} className="h-5 w-auto dark:hidden" />
+              <img src={darmanLogotypes.onDark} alt={t("practiceLanding.subBrand")} className="hidden h-5 w-auto dark:block" />
+            </div>
+          }
+          sidebarSupplement={commands}
+          skipLinkLabel={t("appShell.navigation.skipToContent")}
+          title={null}
+          workspaceOwnsNavbar={isAssistantPage}
+        >
+          {children}
+        </DashboardFrame>
+      )}
+    </CommandPalette>
   );
 }
 
