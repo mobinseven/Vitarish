@@ -1,5 +1,7 @@
 import { HttpResponse, http, type RequestHandler } from "msw";
 import { parseLocaleCookie } from "@vitarish/localization";
+import { clinicDeleteOperationsAssistantConversation } from "../../clinic/src/api/generated/clinic/clinic";
+import { generatedOperationPath } from "./generatedOperationPath";
 import { ClinicAssistantActionStatus } from "../../clinic/src/api/generated/clinic/model/clinicAssistantActionStatus";
 import { createMockStore, mockFixtureIds } from "./mockStore";
 import { isMockAnonymousSession } from "./mockSession";
@@ -45,6 +47,11 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
   );
   const store = createMockStore(activeScenario === "empty" ? "empty" : "ready");
   let operationsConversationId: string = mockFixtureIds.assistantConversation;
+  const generatedConversationPath = generatedOperationPath(clinicDeleteOperationsAssistantConversation);
+  // Next can lower the final path interpolation to concatenation in the mock browser bundle.
+  const operationsConversationPath = generatedConversationPath.endsWith("/")
+    ? generatedConversationPath + ":conversationId"
+    : generatedConversationPath.replace(/\$\{[^}]+\}/, ":conversationId");
   let appointmentActionStatus: ClinicAssistantActionStatus = ClinicAssistantActionStatus.Proposed;
   let taminCredentialId = "mock-tamin-credential";
   let taminAuthorized = false;
@@ -740,7 +747,7 @@ export function createDefaultMockHandlers(activeScenario: MockScenario): Request
       ];
       return new HttpResponse(`${frames.join("\n")}\n`, { headers: { "content-type": "application/x-ndjson" } });
     }),
-    http.delete("*/api/modules/clinic/assistant/operations/:conversationId", async ({ params }) => {
+    http.delete("*" + operationsConversationPath, async ({ params }) => {
       await withDelay();
       if (activeScenario === "error") return unavailable();
       if (params.conversationId !== operationsConversationId) return notFound("Unknown assistant conversation.");
