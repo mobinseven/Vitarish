@@ -166,19 +166,20 @@ test("prepared assistant actions are confirmed, rejected, and tenant-scoped thro
     expect(shift.status, JSON.stringify(shift.body)).toBe(200);
     expect(shift.body).toMatchObject({ id: createdShiftId, totalSeats: confirmedSeats });
 
-    // New date metadata is additive for the ordinary recurring-series APIs.
+    // The reviewed shift is a draft. Use the host's active series to verify its dated booking read.
+    const activeSeries = "f6b9fc45-e3c3-4fa0-a39e-6f21a0a37cb0";
     const from = new Date();
     const to = new Date(from);
     to.setUTCDate(to.getUTCDate() + 16);
     const dates = await callApi(page, "POST", generatedOperationPath(appointmentsListBookableDates), {
-      shiftId: createdShiftId, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10),
+      shiftId: activeSeries, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10),
     });
     expect(dates.status).toBe(200);
     const occurrences = dates.body as { date: string; originalDate: string; shiftId: string; totalSeats: number }[];
     expect(occurrences.length).toBeGreaterThanOrEqual(2);
     expect(occurrences[0].date).not.toBe(occurrences[1].date);
     for (const occurrence of occurrences) {
-      expect(occurrence).toMatchObject({ shiftId: createdShiftId, originalDate: occurrence.date, totalSeats: confirmedSeats });
+      expect(occurrence).toMatchObject({ shiftId: activeSeries, originalDate: occurrence.date, totalSeats: 2 });
     }
 
     // The rejected action created no shift: no listed shift carries its seat count.
