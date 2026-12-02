@@ -3,7 +3,8 @@
 import { ChatLoader, ChatMessage, PromptSuggestion } from "@heroui-pro/react";
 import { Alert, Button, Card, Separator, Tooltip } from "@heroui/react";
 import { useAuthSession } from "@vitarish/auth";
-import { AgentChatWorkspace, ConfirmDialog, FaIcon, PageHeader } from "@vitarish/ui";
+import type { ReactNode } from "react";
+import { AgentChatWorkspace, ConfirmDialog, FaIcon, HeaderIcon } from "@vitarish/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
 import { formatDate, formatDateTime, useLocalizedText } from "../../localization";
@@ -64,6 +65,8 @@ let segmentSequence = 0;
 const nextSegmentId = () => `segment-${Date.now().toString(36)}-${(segmentSequence += 1)}`;
 
 export interface ClinicAssistantWorkspaceProps {
+  /** The owner shell menu control for the mobile header. */
+  navigationControl?: ReactNode;
   /** Opens a clinic screen the assistant suggests, such as a setup step's screen. */
   onNavigate?: (intent: NavigationIntent) => void;
   /** Opens a patient's record. */
@@ -81,7 +84,7 @@ export function ClinicAssistantWorkspace(props: ClinicAssistantWorkspaceProps) {
   return <Workspace key={user.userId} userId={user.userId} {...props} />;
 }
 
-function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspaceProps & { userId: string }) {
+function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: ClinicAssistantWorkspaceProps & { userId: string }) {
   const { t, locale } = useLocalizedText();
   const operationsMemoryKey = operationsSurfaceMemoryKey(userId);
   const [timeline, setTimeline] = useState<Timeline>(() => timelineMemory.get(userId) ?? emptyTimeline);
@@ -250,27 +253,24 @@ function Workspace({ userId, onNavigate, onOpenPatient }: ClinicAssistantWorkspa
     <div dir={locale === "fa" ? "rtl" : "ltr"} className="flex min-h-0 flex-1 flex-col">
       <AgentChatWorkspace
         header={
-          <PageHeader
-            icon="sparkles"
-            title={title}
-            details={t("clinic.assistantWorkspace.description")}
-            actions={
-              <>
-                <Tooltip>
-                  <Button
-                    variant="secondary"
-                    aria-label={t("clinic.assistantWorkspace.newConversation")}
-                    isDisabled={!canStartNew || activeConversation.isPending}
-                    onPress={() => { setNewError(false); setConfirmNew(true); }}
-                  >
-                    <FaIcon icon="pen-to-square" aria-hidden="true" />
-                    <span className="hidden sm:inline">{t("clinic.assistantWorkspace.newConversation")}</span>
-                  </Button>
-                  <Tooltip.Content>{t("clinic.assistantWorkspace.newConversation")}</Tooltip.Content>
-                </Tooltip>
-              </>
-            }
-          />
+          <header className="flex min-w-0 items-center gap-2">
+            {navigationControl}
+            <HeaderIcon icon="sparkles" level="page" className="hidden size-9! rounded-xl! text-base! shadow-none! md:flex" />
+            <h1 className="min-w-0 flex-1 truncate text-lg font-semibold" dir="auto" title={title}>{title}</h1>
+            <Tooltip>
+              <Button
+                variant="ghost"
+                className="shrink-0"
+                aria-label={t("clinic.assistantWorkspace.newConversation")}
+                isDisabled={!canStartNew || activeConversation.isPending}
+                onPress={() => { setNewError(false); setConfirmNew(true); }}
+              >
+                <FaIcon icon="pen-to-square" aria-hidden="true" />
+                <span className="hidden sm:inline">{t("clinic.assistantWorkspace.newConversation")}</span>
+              </Button>
+              <Tooltip.Content>{t("clinic.assistantWorkspace.newConversation")}</Tooltip.Content>
+            </Tooltip>
+          </header>
         }
         notice={continuesEarlier ? (
           <Alert status="accent">

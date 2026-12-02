@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { Routes } from "../../apps/private-practice-owner/src/app/routes";
+import { enMessages } from "../../apps/private-practice-owner/src/localization/messages/en";
+import { faMessages } from "../../apps/private-practice-owner/src/localization/messages/fa";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { intelligenceMessageCatalogs } from "../../shared/intelligence/src/localization/catalogs";
 import { mockFixtureIds } from "../../shared/mock-runtime/src/mockStore";
@@ -12,6 +14,7 @@ const pageCompileTimeoutMilliseconds = 60_000;
 describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) => {
   const clinic = clinicMessageCatalogs[locale].clinic;
   const workspace = clinic.assistantWorkspace;
+  const owner = locale === "fa" ? faMessages : enMessages;
   const group = intelligenceMessageCatalogs[locale].intelligence.guidedSurface.actionGroup;
   const transcript = page.getByRole("log");
   const operationsDraft = page.getByRole("textbox", { name: clinic.operationsAssistant.composer.label });
@@ -37,6 +40,42 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     await expect(page.getByRole("button", { name: retiredCountLabel, exact: true })).toHaveCount(0);
     await capture("assistant-starters");
   });
+
+  await test.step("commands from navigation and shortcut", async () => {
+    const menu = page.getByRole("button", { name: owner.appShell.menu.open, exact: true });
+    const closeMenu = page.getByRole("button", { name: owner.appShell.menu.close, exact: true });
+    const trigger = page.getByRole("button", { name: owner.commandPalette.open, exact: true });
+    const dialog = page.getByRole("dialog", { name: owner.commandPalette.open });
+    const search = dialog.getByPlaceholder(owner.commandPalette.placeholder);
+    const mobileMenu = await menu.isVisible();
+
+    if (mobileMenu) await menu.click({ timeout: 10_000 });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await closeMenu.click({ timeout: 10_000 });
+    if (!mobileMenu) {
+      await trigger.click({ timeout: 10_000 });
+      await expect(search).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      await menu.click({ timeout: 10_000 });
+    }
+
+    await operationsDraft.focus();
+    await page.keyboard.press("Control+k");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(operationsDraft).toBeFocused();
+  });
+
 
   await test.step("prepared shifts", async () => {
     await page.getByRole("button", { name: new RegExp(workspace.suggestions.items.addShift.title) }).click();
@@ -194,8 +233,20 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
   });
 
   await test.step("new conversation", async () => {
-    await page.getByRole("button", { name: workspace.newConversation }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    const start = page.getByRole("button", { name: workspace.newConversation, exact: true });
+    const dialog = page.getByRole("dialog");
+    await start.click();
+    await expect(dialog.getByRole("heading", { name: workspace.newConversationTitle })).toBeVisible();
     await capture("assistant-new-conversation");
+    await dialog.getByRole("button", { name: owner.common.actions.cancel, exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(start).toBeFocused();
+    await expectRightAligned();
+
+    await start.click();
+    await dialog.getByRole("button", { name: workspace.newConversation, exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("heading", { name: workspace.suggestions.title })).toBeVisible();
+    await expect(start).toBeDisabled();
   });
 }]);

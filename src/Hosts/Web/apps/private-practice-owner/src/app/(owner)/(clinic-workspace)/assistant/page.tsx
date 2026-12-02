@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardMenuToggle } from "@vitarish/ui";
 import { useRouter } from "next/navigation";
 import { ClinicAssistantWorkspace } from "@vitarish/clinic";
 import { Routes } from "@/app/routes";
@@ -9,6 +10,7 @@ export default function AssistantRoute() {
   const router = useRouter();
   return (
     <ClinicAssistantWorkspace
+      navigationControl={<DashboardMenuToggle />}
       onNavigate={useClinicNavigation()}
       onOpenPatient={(patientId) => router.push(Routes.Clinic.Patients.Detail(patientId))}
     />
