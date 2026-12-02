@@ -1,4 +1,5 @@
 using Vitarish.Appointments.Domain.Mappers;
+using Vitarish.Appointments.Domain.Services;
 
 namespace Vitarish.Appointments.Infrastructure.Services;
 
@@ -11,7 +12,7 @@ internal class ShiftBookableDateQueryService(
     public async Task<IReadOnlyList<ShiftReservationReadDto>> GetBookableDatesAsync(
         Guid shiftId, ShiftDateRangeQuery range, CancellationToken cancellationToken)
     {
-        if (!TryNormalizeRange(range, out DateOnly dateFrom, out DateOnly dateTo))
+        if (!ValidRange(range))
         {
             return [];
         }
@@ -22,124 +23,87 @@ internal class ShiftBookableDateQueryService(
             return [];
         }
 
-        IReadOnlyList<ShiftBookingPolicy> policies = await LoadPoliciesAsync([shiftId], cancellationToken);
-        IReadOnlyList<ShiftReservation> existing = await reservationViewRepository.GetAsync([shiftId], dateFrom, dateTo, cancellationToken);
-
-        Dictionary<DateOnly, ShiftReservation> existingByDate = existing
-            .ToDictionary(sr => sr.Date);
-
-        DateTime now = DateTime.UtcNow;
-
-        return [.. GetScheduledDates(shift.DayOfWeek, dateFrom, dateTo)
-            .Select(date => (date, policy: ResolvePolicy(policies, date)))
-            .Where(t => ShiftBookingRules.IsBookingOpen(shift, t.date, now, t.policy))
-            .Select(t => existingByDate.TryGetValue(t.date, out ShiftReservation? existing)
-                ? existing.ToRead() with
-                {
-                    IsClosed = t.policy?.Closed == true,
-                    EstimatedSessionLength = ShiftBookingPolicyEvaluator.GetEffectiveEstimatedSessionLength(shift, t.date, policies)
-                }
-                : CreateProjectedReservation(shift, t.date, policies).ToRead() with
-                {
-                    IsClosed = t.policy?.Closed == true,
-                    EstimatedSessionLength = ShiftBookingPolicyEvaluator.GetEffectiveEstimatedSessionLength(shift, t.date, policies)
-                })];
+        IReadOnlyList<BookableShiftSlot> slots = await ReadSlotsAsync([shift], range, cancellationToken);
+        return [.. slots.Select(slot => slot.Occurrence!)];
     }
 
     public async Task<IReadOnlyList<BookableShiftSlot>> GetBookableSlotsAsync(
         ShiftDescriptorDto descriptor, ShiftDateRangeQuery range, CancellationToken cancellationToken)
     {
-        if (!TryNormalizeRange(range, out DateOnly dateFrom, out DateOnly dateTo))
+        if (!ValidRange(range))
         {
             return [];
         }
 
-        // Pagination from the caller is intentionally overridden: the calendar must evaluate
-        // all matching shifts to project a complete date range view.
+        // The calendar needs all matching shifts to project a complete date range.
         ShiftDescriptor domainDescriptor = (descriptor with { Skip = 0, Take = int.MaxValue }).ToDescriptor();
         IReadOnlyList<Shift> shifts = await shiftRepository.GetAsync(domainDescriptor, cancellationToken);
+        return await ReadSlotsAsync(shifts, range, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<BookableShiftSlot>> ReadSlotsAsync(
+        IReadOnlyList<Shift> shifts, ShiftDateRangeQuery range, CancellationToken cancellationToken)
+    {
         if (shifts.Count == 0)
         {
             return [];
         }
 
+        DateOnly first = range.DateFrom;
+        DateOnly last = range.DateTo;
+        Guid[] shiftIds = [.. shifts.Select(shift => shift.Id)];
+        List<ShiftOccurrenceOverride> overrides = await dbContext.ShiftOccurrenceOverrides.AsNoTracking()
+            .Where(row => shiftIds.Contains(row.ShiftId) &&
+                ((row.OriginalDate >= first && row.OriginalDate <= last) ||
+                 (row.EffectiveDate >= first && row.EffectiveDate <= last)))
+            .ToListAsync(cancellationToken);
+        List<ShiftBookingPolicy> policies = await dbContext.ShiftBookingPolicies.AsNoTracking()
+            .Where(policy => shiftIds.Contains(policy.ShiftId))
+            .ToListAsync(cancellationToken);
+        IReadOnlyList<ShiftReservation> reservations = await reservationViewRepository.GetAsync(shiftIds, first, last, cancellationToken);
+
+        ILookup<Guid, ShiftOccurrence> overridesByShift = overrides.ToLookup(row => row.ShiftId, row => row.ToOccurrence());
+        ILookup<Guid, ShiftBookingPolicy> policiesByShift = policies.ToLookup(policy => policy.ShiftId);
+        Dictionary<(Guid ShiftId, DateOnly Date), ShiftReservation> reservationsByDate = reservations
+            .ToDictionary(reservation => (reservation.ShiftId, reservation.Date));
+
         DateTime now = DateTime.UtcNow;
-        IReadOnlyList<Guid> shiftIds = [.. shifts.Select(s => s.Id)];
-
-        IReadOnlyList<ShiftBookingPolicy> allPolicies = await LoadPoliciesAsync(shiftIds, cancellationToken);
-        IReadOnlyList<ShiftReservation> reservations = await reservationViewRepository.GetAsync(shiftIds, dateFrom, dateTo, cancellationToken);
-
-        Dictionary<Guid, Dictionary<DateOnly, ShiftReservation>> reservationsByShift =
-            reservations
-            .GroupBy(sr => sr.ShiftId)
-            .ToDictionary(g => g.Key, g => g.ToDictionary(sr => sr.Date));
-
         List<BookableShiftSlot> slots = [];
-
         foreach (Shift shift in shifts)
         {
-            IReadOnlyList<ShiftBookingPolicy> shiftPolicies = [.. allPolicies.Where(p => p.ShiftId == shift.Id)];
-            Dictionary<DateOnly, ShiftReservation> existingByDate =
-                reservationsByShift.GetValueOrDefault(shift.Id) ?? [];
-
-            foreach ((DateOnly date, ShiftBookingPolicy? datePolicy) in GetScheduledDates(shift.DayOfWeek, dateFrom, dateTo)
-                .Select(date => (date, policy: ResolvePolicy(shiftPolicies, date)))
-                .Where(t => ShiftBookingRules.IsBookingOpen(shift, t.date, now, t.policy)))
+            ShiftReadDto shiftRead = shift.ToRead();
+            IReadOnlyList<ShiftBookingPolicy> shiftPolicies = [.. policiesByShift[shift.Id]];
+            IReadOnlyCollection<ShiftOccurrence> shiftOverrides = [.. overridesByShift[shift.Id]];
+            foreach (ShiftOccurrence occurrence in ShiftOccurrenceSchedule.Between(shift, first, last, shiftOverrides))
             {
-                ShiftReservationReadDto occurrence = existingByDate.TryGetValue(date, out ShiftReservation? existing)
-                    ? existing.ToRead() with
-                    {
-                        IsClosed = datePolicy?.Closed == true,
-                        EstimatedSessionLength = ShiftBookingPolicyEvaluator.GetEffectiveEstimatedSessionLength(shift, date, shiftPolicies)
-                    }
-                    : CreateProjectedReservation(shift, date, shiftPolicies).ToRead() with
-                    {
-                        EstimatedSessionLength = ShiftBookingPolicyEvaluator.GetEffectiveEstimatedSessionLength(shift, date, shiftPolicies)
-                    };
+                DateOnly originalDate = occurrence.Key.OriginalDate;
+                ShiftBookingPolicy? policy = shiftPolicies.FirstOrDefault(candidate => candidate.Date == originalDate);
+                if (occurrence.IsClosed || !ShiftBookingRules.IsBookingOpen(shift, occurrence.Window, now, policy))
+                {
+                    continue;
+                }
 
-                slots.Add(new BookableShiftSlot(shift.ToRead(), occurrence));
+                ShiftOccurrenceWindow window = occurrence.Window;
+                int capacity = ShiftBookingPolicyEvaluator.GetEffectiveCapacity(shift, originalDate, shiftPolicies);
+                ShiftReservationReadDto availability = reservationsByDate.TryGetValue((shift.Id, window.Date), out ShiftReservation? reservation)
+                    ? reservation.ToRead()
+                    : new() { ShiftId = shift.Id, Date = window.Date, TotalSeats = capacity, AvailableSeats = capacity };
+                slots.Add(new(shiftRead, availability with
+                {
+                    OriginalDate = originalDate,
+                    StartTime = window.StartTime,
+                    EndTime = window.EndTime,
+                    TotalSeats = capacity,
+                    AvailableSeats = Math.Max(0, capacity - availability.ReservationCount),
+                    EstimatedSessionLength = ShiftBookingPolicyEvaluator.GetEffectiveEstimatedSessionLength(
+                        shift, originalDate, shiftPolicies, occurrence: window)
+                }));
             }
         }
 
         return slots;
     }
 
-    private static bool TryNormalizeRange(ShiftDateRangeQuery range, out DateOnly dateFrom, out DateOnly dateTo)
-    {
-        dateFrom = range.DateFrom;
-        dateTo = range.DateTo;
-
-        return dateFrom != default && dateTo != default && dateTo >= dateFrom;
-    }
-
-    private static IEnumerable<DateOnly> GetScheduledDates(DayOfWeek dayOfWeek, DateOnly dateFrom, DateOnly dateTo)
-    {
-        int daysUntilScheduledDay = ((int)dayOfWeek - (int)dateFrom.DayOfWeek + 7) % 7;
-
-        for (DateOnly date = dateFrom.AddDays(daysUntilScheduledDay); date <= dateTo; date = date.AddDays(7))
-        {
-            yield return date;
-        }
-    }
-
-    private ShiftReservation CreateProjectedReservation(Shift shift, DateOnly date, IReadOnlyList<ShiftBookingPolicy> policies) => new()
-    {
-        ShiftId = shift.Id,
-        Date = date,
-        StartTime = shift.StartTime,
-        EndTime = shift.EndTime,
-        TotalSeats = ShiftBookingPolicyEvaluator.GetEffectiveCapacity(shift, date, policies),
-        ReservationCount = 0,
-        AvailableSeats = ShiftBookingPolicyEvaluator.GetEffectiveCapacity(shift, date, policies)
-    };
-
-    private static ShiftBookingPolicy? ResolvePolicy(IReadOnlyList<ShiftBookingPolicy> policies, DateOnly date)
-        => policies.FirstOrDefault(p => p.Date == date);
-
-    private async Task<IReadOnlyList<ShiftBookingPolicy>> LoadPoliciesAsync(
-        IReadOnlyList<Guid> shiftIds, CancellationToken cancellationToken)
-        => await dbContext.ShiftBookingPolicies
-            .AsNoTracking()
-            .Where(p => shiftIds.Contains(p.ShiftId))
-            .ToListAsync(cancellationToken);
+    private static bool ValidRange(ShiftDateRangeQuery range) =>
+        range.DateFrom != default && range.DateTo != default && range.DateTo >= range.DateFrom;
 }

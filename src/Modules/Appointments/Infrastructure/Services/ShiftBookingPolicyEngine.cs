@@ -6,28 +6,22 @@ internal class ShiftBookingPolicyEngine(
 {
     public async Task<bool> IsBookingOpenAsync(Guid shiftId, DateOnly date, CancellationToken cancellationToken)
     {
-        var data = await dbContext.Shifts
-            .AsNoTracking()
-            .Where(s => s.Id == shiftId && s.Status == ShiftStatus.Active)
-            .Select(s => new
-            {
-                Shift = s,
-                Policy = dbContext.ShiftBookingPolicies
-                    .Where(p => p.ShiftId == shiftId && p.Date == date)
-                    .FirstOrDefault()
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (data is null)
+        Shift? shift = await dbContext.Shifts.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == shiftId && item.Status == ShiftStatus.Active, cancellationToken);
+        if (shift is null)
         {
             return false;
         }
 
-        IReadOnlyList<ShiftBookingPolicy> policies = data.Policy is not null
-            ? [data.Policy]
-            : [];
+        ShiftOccurrence? occurrence = await ShiftOccurrenceRepository.ReadOnDateAsync(dbContext, shift, date, cancellationToken);
+        if (occurrence is not { IsClosed: false } slot)
+        {
+            return false;
+        }
 
-        return ShiftBookingPolicyEvaluator.IsBookingOpen(data.Shift, date, policies);
+        ShiftBookingPolicy? policy = await dbContext.ShiftBookingPolicies.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.ShiftId == shiftId && item.Date == slot.Key.OriginalDate, cancellationToken);
+        return ShiftBookingRules.IsBookingOpen(shift, slot.Window, DateTime.UtcNow, policy);
     }
 
     public async Task<bool> CanCancelAsync(Guid reservationId, CancellationToken cancellationToken)
@@ -51,7 +45,8 @@ internal class ShiftBookingPolicyEngine(
         }
 
         IReadOnlyList<ShiftBookingPolicy> policies = await LoadPoliciesAsync(reservation.ShiftId, cancellationToken);
-        return ShiftBookingPolicyEvaluator.CanCancel(shift, reservation, policies);
+        ShiftOccurrence? occurrence = await ShiftOccurrenceRepository.ReadOnDateAsync(dbContext, shift, reservation.Date, cancellationToken);
+        return ShiftBookingPolicyEvaluator.CanCancel(shift, reservation, policies, occurrence);
     }
 
     public async Task<bool> CanRescheduleAsync(Guid reservationId, CancellationToken cancellationToken)
@@ -75,7 +70,8 @@ internal class ShiftBookingPolicyEngine(
         }
 
         IReadOnlyList<ShiftBookingPolicy> policies = await LoadPoliciesAsync(reservation.ShiftId, cancellationToken);
-        return ShiftBookingPolicyEvaluator.CanReschedule(shift, reservation, policies);
+        ShiftOccurrence? occurrence = await ShiftOccurrenceRepository.ReadOnDateAsync(dbContext, shift, reservation.Date, cancellationToken);
+        return ShiftBookingPolicyEvaluator.CanReschedule(shift, reservation, policies, occurrence);
     }
 
     public async Task<bool> HasCapacityForPartyAsync(Guid shiftId, DateOnly date, string? reservingPartyId, CancellationToken cancellationToken)
@@ -95,7 +91,9 @@ internal class ShiftBookingPolicyEngine(
 
         IReadOnlyList<ShiftBookingPolicy> policies = await LoadPoliciesAsync(shiftId, cancellationToken);
 
-        if (!ShiftBookingPolicyEvaluator.NeedsPartyCapacityCheck(shift, date, reservingPartyId, policies))
+        ShiftOccurrence? occurrence = await ShiftOccurrenceRepository.ReadOnDateAsync(dbContext, shift, date, cancellationToken);
+        DateOnly policyDate = occurrence?.Key.OriginalDate ?? date;
+        if (!ShiftBookingPolicyEvaluator.NeedsPartyCapacityCheck(shift, policyDate, reservingPartyId, policies))
         {
             return true;
         }
@@ -109,7 +107,7 @@ internal class ShiftBookingPolicyEngine(
                           && r.Status != ReservationStatus.Rejected,
                 cancellationToken);
 
-        return ShiftBookingPolicyEvaluator.HasCapacityForParty(shift, date, reservingPartyId, partyCount, policies);
+        return ShiftBookingPolicyEvaluator.HasCapacityForParty(shift, policyDate, reservingPartyId, partyCount, policies);
     }
 
     public async Task<bool> RequiresApprovalAsync(Guid shiftId, DateOnly date, CancellationToken cancellationToken)
@@ -123,7 +121,8 @@ internal class ShiftBookingPolicyEngine(
         }
 
         IReadOnlyList<ShiftBookingPolicy> policies = await LoadPoliciesAsync(shiftId, cancellationToken);
-        return ShiftBookingPolicyEvaluator.RequiresApproval(shift, date, policies);
+        ShiftOccurrence? occurrence = await ShiftOccurrenceRepository.ReadOnDateAsync(dbContext, shift, date, cancellationToken);
+        return ShiftBookingPolicyEvaluator.RequiresApproval(shift, occurrence?.Key.OriginalDate ?? date, policies);
     }
 
     private async Task<IReadOnlyList<ShiftBookingPolicy>> LoadPoliciesAsync(Guid shiftId, CancellationToken cancellationToken)
