@@ -115,7 +115,7 @@ public sealed class ClinicAssistantPresentationsTests
 
         result.Kind.Should().Be(ClinicPresentedRecordKinds.ShiftOccurrence);
         PresentableRecord record = result.Records.Single();
-        record.Reference.Should().Be(Guid1);
+        record.Reference.Should().Be($"{Guid1}/2030-01-07");
         Title(record).Should().Be("2030-01-07");
         Number(record, "availableSeats").Should().Be(3);
         Field(record, "state").Should().Be("open");
