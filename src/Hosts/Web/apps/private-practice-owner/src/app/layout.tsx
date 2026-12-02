@@ -38,7 +38,6 @@ export default async function RootLayout({
         acceptLanguageHeader={headerStore.get("accept-language")}
         getMessages={getMessages}
         htmlClassName={`${applicationFontVariables} bg-background text-foreground`}
-        vibrantPalette
         bodyClassName="bg-background text-foreground font-sans antialiased"
       >
         <NavigationTransitionDocument nonce={nonce} signInHref={Routes.Login.Index} homeHref={Routes.Root} />
