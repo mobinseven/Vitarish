@@ -31,12 +31,12 @@ public sealed class DatedShiftActionCommitter(ShiftOccurrenceChanges changes) : 
             AgentSchedulingStatus.Succeeded or AgentSchedulingStatus.AlreadyApplied =>
                 AssistantActionCommitResult.Completed(JsonSerializer.Serialize(result, DatedShiftActionJson.Default.AgentSchedulingResult)),
             AgentSchedulingStatus.Expired =>
-                AssistantActionCommitResult.Failed("expired_action", "The selected shift review expired."),
+                AssistantActionCommitResult.Failed(OperationsActionReview.ExpiredAction, "The selected shift review expired."),
             AgentSchedulingStatus.Forbidden or AgentSchedulingStatus.NotFound =>
                 AssistantActionCommitResult.Failed(DatedShiftActionContract.TargetDenied, "The selected shift is no longer available to you."),
             AgentSchedulingStatus.Conflict =>
                 AssistantActionCommitResult.Failed(DatedShiftActionContract.ShiftChanged, "The shift or its bookings changed. Review the current date again."),
-            _ => AssistantActionCommitResult.Failed("scheduling_commit_failed", "The scheduling change could not be completed.")
+            _ => AssistantActionCommitResult.Failed(OperationsActionReview.SchedulingCommitFailed, "The scheduling change could not be completed.")
         };
     }
 }

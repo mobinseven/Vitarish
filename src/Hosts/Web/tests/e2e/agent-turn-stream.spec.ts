@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
-import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
+import { ACCEPT_LANGUAGE_HEADER, REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { authenticationAntiforgeryGet } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { twoHostE2eLocaleEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
@@ -74,19 +74,19 @@ async function runBuffered(page: Page, request: TurnRequest): Promise<{ status: 
 }
 
 async function postFromBrowser<TResult>(page: Page, endpoint: string, request: unknown): Promise<{ status: number; body: TResult }> {
-  return page.evaluate(async ({ path, antiforgery, tenantHeader, requestIdHeader, payload }) => {
+  return page.evaluate(async ({ path, antiforgery, tenantHeader, requestIdHeader, languageHeader, requestLocale, payload }) => {
     const tenantHeaders = { [tenantHeader]: window.location.host };
     const token = await (await fetch(antiforgery, { credentials: "include", headers: tenantHeaders })).json() as { headerName: string; requestToken: string };
     const response = await fetch(path, {
       method: "POST",
       credentials: "include",
-      headers: { ...tenantHeaders, [token.headerName]: token.requestToken, [requestIdHeader]: `e2e-${crypto.randomUUID()}`, "Content-Type": "application/json" },
+      headers: { ...tenantHeaders, [token.headerName]: token.requestToken, [requestIdHeader]: `e2e-${crypto.randomUUID()}`, [languageHeader]: requestLocale, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     let body: unknown = null;
     try { body = await response.json(); } catch { /* the status is the diagnostic */ }
     return { status: response.status, body: body as TResult };
-  }, { path: endpoint, antiforgery: antiforgeryPath, tenantHeader: TENANT_HOST_HEADER, requestIdHeader: REQUEST_ID_HEADER, payload: request });
+  }, { path: endpoint, antiforgery: antiforgeryPath, tenantHeader: TENANT_HOST_HEADER, requestIdHeader: REQUEST_ID_HEADER, languageHeader: ACCEPT_LANGUAGE_HEADER, requestLocale: locale, payload: request });
 }
 
 /**
