@@ -17,7 +17,7 @@ public sealed class AssistantToolDispatcher(
         IReadOnlyCollection<IAssistantCapability> capabilities)
     {
         IReadOnlyCollection<IAgentTool> tools = capabilities.SelectMany(capability => capability.Tools)
-            .Where(tool => capabilityRegistry.ResolveTool(tool.Definition.Name) is not { } policy || policy.Authorizes(context))
+            .Where(tool => CanInvoke(capabilityRegistry.ResolveTool(tool.Definition.Name), context))
             .ToArray();
         IReadOnlyDictionary<string, string> toolCapabilities = capabilities
             .SelectMany(capability => capability.Tools.Select(tool => (ToolName: tool.Definition.Name, CapabilityName: capability.Name)))
@@ -44,8 +44,16 @@ public sealed class AssistantToolDispatcher(
         AssistantContext context,
         AgentExecutionContext executionContext,
         IReadOnlyCollection<(string Capability, IAgentTool Tool)> tools) =>
-        tools.Select(item => (IAgentTool)new GuardedTool(item.Tool, item.Capability, context, executionContext.ExecutionId, capabilityRegistry, logger))
+        tools.Where(item => CanInvoke(capabilityRegistry.ResolveTool(item.Tool.Definition.Name), context))
+            .Select(item => (IAgentTool)new GuardedTool(item.Tool, item.Capability, context, executionContext.ExecutionId, capabilityRegistry, logger))
             .ToArray();
+
+    public static bool CanInvoke(AssistantActionPolicy? policy, AssistantContext context)
+    {
+        if (policy is null) return true;
+        bool datedShift = policy.ActionType == DatedShiftActionContract.ActionType;
+        return datedShift == context.SelectedShiftOccurrence.HasValue && policy.Authorizes(context);
+    }
 
     private sealed class GuardedTool(
         IAgentTool handler,
@@ -87,7 +95,7 @@ public sealed class AssistantToolDispatcher(
             }
 
             AssistantActionPolicy? actionPolicy = capabilityRegistry.ResolveTool(call.Name);
-            if (actionPolicy is not null && !actionPolicy.Authorizes(trustedContext))
+            if (!CanInvoke(actionPolicy, trustedContext))
             {
                 if (logger is not null) AssistantTelemetry.ToolRejected(logger, call.Name, capability, "action_unauthorized", context.ExecutionId, call.Id);
                 throw new UnauthorizedAccessException("The clinic assistant action is not authorized for the current scope.");

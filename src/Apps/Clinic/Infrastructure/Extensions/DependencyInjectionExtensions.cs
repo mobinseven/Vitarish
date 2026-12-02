@@ -156,6 +156,8 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddTransient<IAssistantActionCommitter, PrescriptionAssistantActionCommitter>();
             _ = services.AddTransient<IAssistantActionCommitter, ClinicalEventAssistantActionCommitter>();
             _ = services.AddTransient<IAssistantActionCommitter, SurgeryAssistantActionCommitter>();
+            _ = services.AddTransient<IClinicOperationsAgentTool, DatedShiftActionTool>();
+            _ = services.AddTransient<IAssistantActionCommitter, DatedShiftActionCommitter>();
             _ = services.AddTransient<IAssistantActionCommitter, OperationsAssistantActionCommitter>();
             _ = services.AddTransient<IAssistantActionCommitter, SeaManagementAssistantActionCommitter>();
             _ = services.AddTransient<IAssistantActionCommitter, ProcedureChangeActionCommitter>();

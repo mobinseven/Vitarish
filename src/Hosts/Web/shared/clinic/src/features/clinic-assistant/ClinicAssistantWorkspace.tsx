@@ -20,10 +20,12 @@ import {
   appointmentDateTimeDetailField,
   appointmentTimeDetailField,
   appointmentIdentityFields,
+  occurrenceStartField,
+  occurrenceEndField,
 } from "./presentedKinds";
 import { formatAppointmentTimeOfDay } from "./appointmentPresentation";
 import type { PresentedRecord } from "@vitarish/intelligence";
-import { AssistantPresentedSurfaces, presentsPatientCandidates, type AssistantPresentedSurfacesProps } from "./AssistantPresentedSurfaces";
+import { AssistantPresentedSurfaces, presentsPatientCandidates, readOccurrenceSelection, type AssistantPresentedSurfacesProps } from "./AssistantPresentedSurfaces";
 import {
   forgetClinicAssistantSurface,
   hasStoredOperationsConversation,
@@ -114,11 +116,24 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
       && !timelineMemory.get(userId)?.segments.length,
   );
   const [selectedAppointment, setSelectedAppointment] = useState<PresentedRecord | null>(null);
+  const selectedOccurrence = selectedAppointment ? readOccurrenceSelection(selectedAppointment) : undefined;
+  const occurrenceStart = formatAppointmentTimeOfDay(selectedAppointment?.fields[occurrenceStartField]?.value, locale);
+  const occurrenceEnd = formatAppointmentTimeOfDay(selectedAppointment?.fields[occurrenceEndField]?.value, locale);
+  const occurrenceDate = selectedOccurrence && typeof selectedAppointment?.title.value === "string"
+    ? selectedAppointment.title.value : selectedOccurrence?.originalDate;
+  const occurrenceLabel = occurrenceDate ? [
+    formatDate(occurrenceDate, locale),
+    occurrenceStart && occurrenceEnd ? `${occurrenceStart}–${occurrenceEnd}` : undefined,
+    occurrenceDate !== selectedOccurrence?.originalDate && selectedOccurrence
+      ? t("clinic.assistantWorkspace.occurrenceContext.originalDate", { date: formatDate(selectedOccurrence.originalDate, locale) })
+      : undefined,
+  ].filter(Boolean).join(" · ") : "";
   const [selectionError, setSelectionError] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [newError, setNewError] = useState(false);
   const [isStartingNew, setStartingNew] = useState(false);
   const composerRegion = useRef<HTMLDivElement>(null);
+  const workspaceRegion = useRef<HTMLDivElement>(null);
 
   // The request that found a patient continues in that patient's conversation once it is open.
   const [handoff, setHandoff] = useState<string | null>(null);
@@ -139,11 +154,18 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
       setTimeline((current) => ({ ...current, segments: [...current.segments, { id: nextSegmentId(), scope, snapshot: shown }] }));
       active.clearView();
     }
-    const context = !focus && selectedAppointment
+    const context = !focus && selectedAppointment && !selectedOccurrence
       ? t("clinic.assistantWorkspace.appointmentContext.request", { reference: selectedAppointment.reference, message })
       : message;
-    await active.submit(message, context, !focus ? selectedAppointment?.reference : undefined);
-  }, [active, focus, selectedAppointment, t]);
+    const target = focus || !selectedAppointment ? undefined : selectedOccurrence
+      ? {
+          id: selectedOccurrence.shiftId,
+          date: selectedOccurrence.originalDate,
+          label: t("clinic.assistantWorkspace.occurrenceContext.target", { occurrence: occurrenceLabel }),
+        }
+      : { id: selectedAppointment.reference };
+    await active.submit(message, context, target);
+  }, [active, focus, occurrenceLabel, selectedAppointment, selectedOccurrence, t]);
 
   const selectCandidate = async (candidateToken: string) => {
     if (!operations.candidateRunId || !operations.candidateMessage) return;
@@ -236,7 +258,8 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
       `${t(`clinic.assistantSurface.fields.${appointmentTimeDetailField}`)}: ${selectedAppointmentTime}`,
     ] : []),
   ].join(" · ") : "";
-  const clearContextLabel = t(focus ? "clinic.assistantWorkspace.focus.clear" : "clinic.assistantWorkspace.appointmentContext.clear");
+  const clearContextLabel = t(focus ? "clinic.assistantWorkspace.focus.clear" : selectedOccurrence
+    ? "clinic.assistantWorkspace.occurrenceContext.clear" : "clinic.assistantWorkspace.appointmentContext.clear");
   const openGoal = onNavigate ? (goal: string) => { if (isSetupGoal(goal)) onNavigate(setupGoalIntents[goal]); } : undefined;
   const isEmpty = !timeline.segments.length && !hasContent(active.snapshot) && !activeConversation.isPending;
   const canStartNew = !isEmpty || continuesEarlier || focus !== null;
@@ -250,7 +273,7 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
   };
 
   return (
-    <div dir={locale === "fa" ? "rtl" : "ltr"} className="flex min-h-0 flex-1 flex-col">
+    <div ref={workspaceRegion} dir={locale === "fa" ? "rtl" : "ltr"} className="flex min-h-0 flex-1 flex-col">
       <AgentChatWorkspace
         header={
           <header className="flex min-w-0 items-center gap-2">
@@ -299,9 +322,10 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
                     <div className="min-w-0 [overflow-wrap:anywhere]" role="status">
                       <div className="flex items-center gap-2 text-sm font-medium">
                         {focus ? <FaIcon icon="user" aria-hidden="true" /> : <FaIcon icon="calendar-check" aria-hidden="true" />}
-                        {t(focus ? "clinic.assistantWorkspace.focus.label" : "clinic.assistantWorkspace.appointmentContext.selected")}
+                        {t(focus ? "clinic.assistantWorkspace.focus.label" : selectedOccurrence
+                          ? "clinic.assistantWorkspace.occurrenceContext.selected" : "clinic.assistantWorkspace.appointmentContext.selected")}
                       </div>
-                      <p className="text-sm" dir="auto">{focus?.name ?? selectedAppointmentLabel}</p>
+                      <p className="text-sm" dir="auto">{focus?.name ?? (selectedOccurrence ? occurrenceLabel : selectedAppointmentLabel)}</p>
                     </div>
                     <div className="flex items-center gap-1">
                       {focus ? (
@@ -310,6 +334,20 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
                             <FaIcon icon="folder-open" aria-hidden="true" />
                           </Button>
                           <Tooltip.Content>{t("clinic.assistantWorkspace.focus.openRecord")}</Tooltip.Content>
+                        </Tooltip>
+                      ) : null}
+                      {selectedOccurrence ? (
+                        <Tooltip>
+                          <Button
+                            isIconOnly size="sm" variant="tertiary"
+                            aria-label={t("clinic.assistantWorkspace.occurrenceContext.change")}
+                            isDisabled={activeConversation.isPending}
+                            onPress={() => Array.from(workspaceRegion.current?.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]') ?? [])
+                              .findLast((button) => !composerRegion.current?.contains(button))?.focus()}
+                          >
+                            <FaIcon icon="calendar-day" aria-hidden="true" />
+                          </Button>
+                          <Tooltip.Content>{t("clinic.assistantWorkspace.occurrenceContext.change")}</Tooltip.Content>
                         </Tooltip>
                       ) : null}
                       <Tooltip>

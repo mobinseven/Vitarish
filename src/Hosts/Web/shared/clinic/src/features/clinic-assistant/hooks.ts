@@ -47,7 +47,7 @@ export type ClinicAssistantReply = RunClinicAssistantResponse & { guidedSurface?
 export type AssistantMessageResult = ClinicAssistantMessageResponse;
 export type ClinicAssistantChatMessage =
   | AssistantMessageResult
-  | { kind: "UserMessage"; content: string }
+  | { kind: "UserMessage"; content: string; targetLabel?: string }
   /** What an earlier reply presented, kept under that reply once the next message is sent. */
   | { kind: "Presented"; surfaces: readonly GuidedSurfaceSurfaceResponse[] };
 
@@ -146,6 +146,7 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
       onProvisionalAnswer: (answer: ProvisionalAnswer) => void,
       onActivityStep: (step: AgentTurnActivityStep) => void,
       selectedRecordId?: string,
+      selectedRecordDate?: string,
     ) => {
       // The agent profile's streaming capability picks the route; both return the same authoritative reply.
       const response = await runAgentConversationTurn(
@@ -156,6 +157,7 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
           message,
           conversationId,
           ...(selectedRecordId ? { selectedRecordId } : {}),
+          ...(selectedRecordDate ? { selectedRecordDate } : {}),
         },
         { signal, onProvisionalAnswer, onActivityStep },
       );
@@ -280,7 +282,7 @@ export function useClinicAssistantConversationSurface(
   );
 
   const submit = useCallback(
-    async (message: string, contextualMessage = message, selectedRecordId?: string) => {
+    async (message: string, contextualMessage = message, target?: { id: string; date?: string; label?: string }) => {
       const submittedScope = activeScope.current;
       const requestId = requestSequence.current + 1;
       requestSequence.current = requestId;
@@ -293,9 +295,10 @@ export function useClinicAssistantConversationSurface(
       setMessages((current) => [
         ...current,
         ...(presented.length > 0 ? [{ kind: "Presented", surfaces: presented } as const] : []),
-        { kind: "UserMessage", content: message },
+        { kind: "UserMessage", content: message, targetLabel: target?.label },
       ]);
-      appendResult(await conversation.submit(contextualMessage, ...(selectedRecordId ? [selectedRecordId] as const : [])), submittedScope, message, requestId);
+      const selection: [string, string?] | [] = target ? target.date ? [target.id, target.date] : [target.id] : [];
+      appendResult(await conversation.submit(contextualMessage, ...selection), submittedScope, message, requestId);
     },
     [appendResult, conversation, surface.surfaces],
   );

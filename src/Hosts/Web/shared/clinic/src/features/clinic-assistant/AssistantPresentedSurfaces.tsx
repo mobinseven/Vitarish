@@ -21,11 +21,25 @@ import {
   appointmentTimeDetailField,
   clinicPresentedKindIcons,
   clinicPresentedKinds,
+  occurrenceDetailFields,
+  occurrenceEndField,
+  occurrenceOpenStatus,
+  occurrenceStartField,
+  occurrenceStatusField,
 } from "./presentedKinds";
 
 const reservationReferencePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const selectableAppointment = (record: PresentedRecord) =>
   record.kind === clinicPresentedKinds.appointment && reservationReferencePattern.test(record.reference);
+
+export function readOccurrenceSelection(record: PresentedRecord) {
+  if (record.kind !== clinicPresentedKinds.shiftOccurrence ||
+      record.fields[occurrenceStatusField]?.value !== occurrenceOpenStatus) return undefined;
+  const [shiftId, date, extra] = record.reference.split("/");
+  if (!shiftId || !reservationReferencePattern.test(shiftId) ||
+      !date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || extra !== undefined) return undefined;
+  return { shiftId, originalDate: date };
+}
 
 const hasAppointmentIdentity = (record: PresentedRecord) =>
   record.kind === clinicPresentedKinds.appointment &&
@@ -63,6 +77,16 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         : translated(`clinic.assistantSurface.statuses.${value}`, value),
       kindIcon: (kind) => clinicPresentedKindIcons[kind] ?? "file-lines",
       recordStatus: (record) => {
+        if (record.kind === clinicPresentedKinds.shiftOccurrence) {
+          const status = record.fields[occurrenceStatusField]?.value;
+          if (typeof status !== "string") return undefined;
+          return {
+            field: occurrenceStatusField,
+            label: translated(`clinic.assistantSurface.statuses.${status}`, t("clinic.assistantSurface.unknownStatus")),
+            icon: status === occurrenceOpenStatus ? "calendar-day" : "lock",
+            color: status === occurrenceOpenStatus ? "success" : "default",
+          };
+        }
         if (record.kind !== clinicPresentedKinds.appointment) return undefined;
         const status = record.fields[appointmentStatusField]?.value;
         const statusKey = typeof status === "string" ? status.toLowerCase() : "";
@@ -81,21 +105,23 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         ? translated(`clinic.assistantSurface.fields.${record.title.type === "DateTime" ? appointmentDateTimeDetailField : appointmentDateDetailField}`, appointmentDateDetailField)
         : undefined,
       identityFields: (record) => hasAppointmentIdentity(record) ? appointmentIdentityFields : [],
-      detailFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentDetailFields : [],
-      formatField: (record, field) => record.kind === clinicPresentedKinds.appointment && field === appointmentTimeDetailField
+      detailFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentDetailFields
+        : record.kind === clinicPresentedKinds.shiftOccurrence ? occurrenceDetailFields : [],
+      formatField: (record, field) => ((record.kind === clinicPresentedKinds.appointment && field === appointmentTimeDetailField) ||
+          (record.kind === clinicPresentedKinds.shiftOccurrence && (field === occurrenceStartField || field === occurrenceEndField)))
         ? formatAppointmentTimeOfDay(record.fields[field]?.value, locale)
         : undefined,
       missingIdentityLabel: t("clinic.assistantWorkspace.appointmentContext.unavailable"),
-      selection: (record) => selectableAppointment(record) && appointmentSelection ? {
-        label: t("clinic.assistantWorkspace.appointmentContext.select"),
-        selectedLabel: t("clinic.assistantWorkspace.appointmentContext.selected"),
+      selection: (record) => appointmentSelection && (selectableAppointment(record) || readOccurrenceSelection(record)) ? {
+        label: t(record.kind === clinicPresentedKinds.shiftOccurrence ? "clinic.assistantWorkspace.occurrenceContext.select" : "clinic.assistantWorkspace.appointmentContext.select"),
+        selectedLabel: t(record.kind === clinicPresentedKinds.shiftOccurrence ? "clinic.assistantWorkspace.occurrenceContext.selected" : "clinic.assistantWorkspace.appointmentContext.selected"),
         selected: record.reference === appointmentSelection.reference,
       } : undefined,
       canOpen: (record) => (record.kind === clinicPresentedKinds.patientCandidate && Boolean(onSelectCandidate)) ||
-        (selectableAppointment(record) && Boolean(appointmentSelection)),
+        Boolean(appointmentSelection && (selectableAppointment(record) || readOccurrenceSelection(record))),
       openRecord: (record: PresentedRecord) => {
         if (record.kind === clinicPresentedKinds.patientCandidate) onSelectCandidate?.(record.reference);
-        if (selectableAppointment(record)) appointmentSelection?.select(record);
+        if (selectableAppointment(record) || readOccurrenceSelection(record)) appointmentSelection?.select(record);
       },
     };
   }, [appointmentSelection, locale, onSelectCandidate, t]);

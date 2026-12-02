@@ -102,7 +102,12 @@ export function AssistantMessage({
 }) {
   const { t } = useLocalizedText();
   if (message.kind === "UserMessage")
-    return <SharedChatMessage kind="question">{message.content}</SharedChatMessage>;
+    return (
+      <SharedChatMessage kind="question">
+        {message.targetLabel ? <p className="mb-1 text-sm font-medium" dir="auto">{message.targetLabel}</p> : null}
+        {message.content}
+      </SharedChatMessage>
+    );
 
   if (message.kind === "Failure") {
     return <AssistantErrorState onRetry={onRetry} scope={scope} />;

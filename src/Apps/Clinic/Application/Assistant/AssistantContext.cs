@@ -1,3 +1,5 @@
+using Vitarish.Appointments.Domain.Models;
+
 namespace Vitarish.Clinic.Application.Assistant;
 
 public sealed record AssistantContext(
@@ -13,4 +15,5 @@ public sealed record AssistantContext(
     string Calendar = "gregory",
     bool IsNewConversation = false,
     string SubjectKind = "patient",
-    string? AgentKey = null);
+    string? AgentKey = null,
+    ShiftOccurrenceKey? SelectedShiftOccurrence = null);

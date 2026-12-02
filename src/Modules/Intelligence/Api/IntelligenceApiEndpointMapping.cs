@@ -133,8 +133,10 @@ public static class IntelligenceApiEndpointMapping
     internal static IResult? RejectInvalidConversationRequest(RunAgentConversationRequest request) =>
         request is null || string.IsNullOrWhiteSpace(request.AgentKey) ||
         string.IsNullOrWhiteSpace(request.SubjectKind) || string.IsNullOrWhiteSpace(request.SubjectId) ||
-        string.IsNullOrWhiteSpace(request.Message) || request.SelectedRecordId == Guid.Empty
-            ? Results.BadRequest(new IntelligenceError(IntelligenceErrorCode.ValidationFailure, "Agent, subject, and message are required. A selected record ID, when supplied, must be nonempty."))
+        string.IsNullOrWhiteSpace(request.Message) || request.SelectedRecordId == Guid.Empty ||
+        request.SelectedRecordDate == default(DateOnly) ||
+        (request.SelectedRecordDate.HasValue && !request.SelectedRecordId.HasValue)
+            ? Results.BadRequest(new IntelligenceError(IntelligenceErrorCode.ValidationFailure, "Agent, subject, and message are required. A selected record ID must be nonempty. A selected record date requires an ID."))
             : null;
 
     private static Task<IResult> StreamAgentConversationAsync(
@@ -177,7 +179,7 @@ public static class IntelligenceApiEndpointMapping
         try
         {
             AgentConversationEndpointResult result = await endpoint.RunAsync(
-                new(request.AgentKey, request.SubjectKind, request.SubjectId, request.Message, request.ConversationId, SelectedRecordId: request.SelectedRecordId), ct);
+                new(request.AgentKey, request.SubjectKind, request.SubjectId, request.Message, request.ConversationId, SelectedRecordId: request.SelectedRecordId, SelectedRecordDate: request.SelectedRecordDate), ct);
             outcome = result.Outcome.ToString();
             return IntelligenceAgentConversationResultMapper.ToHttpResult(result, IntelligenceAgentConversationResultMapper.IsResume(request));
         }
@@ -275,5 +277,5 @@ public static class IntelligenceApiEndpointMapping
         contract.ToolCallId, contract.ToolName, contract.CredentialVersion, contract.ExpiresAt,
         contract.CorrelationId, contract.Role, contract.Locale, contract.TimeZone, contract.Calendar,
         contract.CurrentUtc, contract.CurrentLocal, contract.Permissions, contract.PatientNationalId,
-        contract.CallbackSignature);
+        contract.CallbackSignature, contract.SelectedRecordId, contract.SelectedRecordDate);
 }

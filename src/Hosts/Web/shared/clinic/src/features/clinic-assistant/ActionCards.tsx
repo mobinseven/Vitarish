@@ -24,6 +24,7 @@ import {
 } from "./actionPayload";
 import { surgeryActionLabelKeys, type SurgeryActionType } from "./surgeryActionTypes";
 import { procedureChangeTitleKey } from "./procedureActionTypes";
+import { formatAppointmentTimeOfDay } from "./appointmentPresentation";
 
 interface ActionCardProps {
   payload: AssistantReviewPayload;
@@ -109,6 +110,57 @@ export function AppointmentActionCard({ payload, expiresAt }: ActionCardProps) {
         label={t("clinic.clinicAssistant.fields.expiration")}
         value={formatDateTime(expiresAt, locale)}
       />) : null}
+    </dl>
+  );
+}
+
+const occurrenceReviewKindKeys = {
+  Close: "clinic.operationsAssistant.shiftReview.close",
+  Move: "clinic.operationsAssistant.shiftReview.move",
+  Shorten: "clinic.operationsAssistant.shiftReview.shorten",
+  Extend: "clinic.operationsAssistant.shiftReview.extend",
+} as const;
+
+export function readDatedShiftReview(payload: AssistantReviewPayload) {
+  const change = asRecord(payload.change);
+  const before = asRecord(payload.before);
+  const kind = asText(change.kind);
+  const target = asRecord(change.target);
+  const originalDate = asText(target.originalDate);
+  const original = asRecord(asRecord(before.current).window);
+  const proposed = asRecord(change.proposedWindow);
+  const bookingCount = asNumber(before.bookingCount);
+  const timeZone = asText(before.timeZone);
+  const hasWindow = (window: AssistantReviewPayload) => Boolean(
+    asText(window.date) && asText(window.startTime) && asText(window.endTime),
+  );
+  if (!kind || !Object.hasOwn(occurrenceReviewKindKeys, kind) || !originalDate ||
+      !hasWindow(original) || !hasWindow(proposed) || bookingCount == null) return null;
+  return { kind: kind as keyof typeof occurrenceReviewKindKeys, originalDate, original, proposed, bookingCount, timeZone };
+}
+
+export function DatedShiftActionCard({ payload, expiresAt }: ActionCardProps) {
+  const { t, locale } = useLocalizedText();
+  const review = readDatedShiftReview(payload);
+  if (!review) return <p role="alert">{t("clinic.operationsAssistant.shiftReview.unavailable")}</p>;
+  const formatWindow = (window: AssistantReviewPayload) => [
+    formatDate(asText(window.date)!, locale),
+    [formatAppointmentTimeOfDay(window.startTime, locale), formatAppointmentTimeOfDay(window.endTime, locale)].join("–"),
+  ].join(" · ");
+  return (
+    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <ReviewField label={t("clinic.operationsAssistant.shiftReview.scope")} value={t("clinic.operationsAssistant.shiftReview.singleDate")} />
+      <ReviewField label={t("clinic.operationsAssistant.shiftReview.change")} value={t(occurrenceReviewKindKeys[review.kind])} />
+      <ReviewField label={t("clinic.operationsAssistant.shiftReview.before")} value={formatWindow(review.original)} />
+      <ReviewField label={t("clinic.operationsAssistant.shiftReview.after")} value={review.kind === "Close"
+        ? t("clinic.operationsAssistant.shiftReview.closed", { date: formatDate(asText(review.proposed.date)!, locale) })
+        : formatWindow(review.proposed)} />
+      {review.originalDate !== asText(review.original.date) ? (
+        <ReviewField label={t("clinic.operationsAssistant.shiftReview.originalDate")} value={formatDate(review.originalDate, locale)} />
+      ) : null}
+      <ReviewField label={t("clinic.operationsAssistant.shiftReview.bookings")} value={formatNumber(review.bookingCount, locale)} />
+      <ReviewField label={t("clinic.assistantSurface.fields.timeZone")} value={review.timeZone} />
+      {expiresAt ? <ReviewField label={t("clinic.clinicAssistant.fields.expiration")} value={formatDateTime(expiresAt, locale)} /> : null}
     </dl>
   );
 }
