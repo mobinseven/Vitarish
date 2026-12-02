@@ -355,6 +355,10 @@
     --vitarish-agent-draft-maximum: 14dvh;
   }
 
+  [data-vitarish-layout="agent-chat-workspace"] [data-slot="chat-conversation"] {
+    --chat-conversation-shadow-size: 0.25rem;
+  }
+
   [data-vitarish-layout="agent-chat-workspace"]
     [data-slot="prompt-input"][data-expanded] [data-slot="prompt-input-textarea"] {
     min-block-size: 2rem;
