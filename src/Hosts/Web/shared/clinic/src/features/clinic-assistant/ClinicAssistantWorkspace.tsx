@@ -318,8 +318,8 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
                 isPending: activeConversation.isStopping,
               }}
               context={focus || selectedRecord ? (
-                <Card className="mb-2 [@media(max-height:23rem)]:mb-1" role="group" aria-label={t("clinic.assistantWorkspace.context")}>
-                  <Card.Content className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 [@media(max-height:23rem)]:p-2">
+                <Card className="mb-2 [@media(max-height:23rem)]:mb-1 [@media(max-height:23rem)]:p-0" role="group" aria-label={t("clinic.assistantWorkspace.context")}>
+                  <Card.Content className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 [@media(max-height:23rem)]:p-1">
                     <div className="min-w-0 [overflow-wrap:anywhere]" role="status">
                       <div className="flex items-center gap-2 text-sm font-medium [@media(max-height:23rem)]:sr-only">
                         {focus ? <FaIcon icon="user" aria-hidden="true" /> : <FaIcon icon="calendar-check" aria-hidden="true" />}

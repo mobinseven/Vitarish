@@ -15,11 +15,11 @@ public sealed class DatedShiftActionTool(ShiftOccurrenceChanges changes) : IClin
     public AgentToolDefinition Definition { get; } = new(
         DatedShiftActionContract.PrepareTool,
         "Prepare a change to the selected shift occurrence only. Supply the proposed practice-local date and complete time range. For Close, use the current date and hours. A proposal does not change the schedule.",
-        """
+        $$"""
         {
           "type": "object",
           "properties": {
-            "kind": { "type": "string", "enum": ["Close", "Move", "Shorten", "Extend"] },
+            "kind": { "type": "string", "enum": ["{{nameof(ShiftOccurrenceChangeKind.Close)}}", "{{nameof(ShiftOccurrenceChangeKind.Move)}}", "{{nameof(ShiftOccurrenceChangeKind.Shorten)}}", "{{nameof(ShiftOccurrenceChangeKind.Extend)}}"] },
             "date": { "type": "string", "format": "date" },
             "startTime": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
             "endTime": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" }

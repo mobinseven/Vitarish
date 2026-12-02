@@ -67,7 +67,7 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   const openable = Boolean(appearance.openRecord) && (appearance.canOpen?.(record) ?? true);
   const isPrimaryFieldRecord = Boolean(appearance.primaryField?.(record));
   const icon = appearance.kindIcon?.(record.kind) ?? "file-lines";
-  const detailClassName = identity.length > 0 ? "w-full! whitespace-normal! [overflow-wrap:anywhere]" : undefined;
+  const detailClassName = identity.length > 0 || selection?.actionLabel ? "w-full! whitespace-normal! [overflow-wrap:anywhere]" : undefined;
   const content = (
     <>
       {openable ? <PressableFeedback.Highlight /> : null}

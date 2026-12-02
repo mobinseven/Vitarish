@@ -287,6 +287,22 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     await expect(review).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });
     await expect(transcript.getByText(clinic.operationsAssistant.shiftReview.singleDate, { exact: true })).toBeVisible();
     await capture("assistant-dated-shift-review");
+    const viewport = page.viewportSize();
+    if (viewport && viewport.width < 600) {
+      await page.setViewportSize({ width: 354, height: 225 });
+      await operationsDraft.fill(Array.from({ length: 15 }, () => "نوبت Monday 09:30").join("\n"));
+      await expect(operationsDraft).toBeInViewport();
+      await expect(send).toBeInViewport();
+      await expect.poll(() => transcript.evaluate((element) => {
+        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+          if (parent.scrollHeight > parent.clientHeight + 1 && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return 0;
+        }
+        return element.clientHeight;
+      })).toBeGreaterThan(16);
+      await capture("assistant-short-height-with-dated-review");
+      await operationsDraft.clear();
+      await page.setViewportSize(viewport);
+    }
     await transcript.getByRole("button", { name: clinic.operationsAssistant.confirm, exact: true }).last().click();
     await expect(transcript.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed })).toBeVisible();
     await capture("assistant-dated-shift-receipt");
