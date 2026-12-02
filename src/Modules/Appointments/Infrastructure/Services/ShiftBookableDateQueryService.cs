@@ -7,10 +7,19 @@ namespace Vitarish.Appointments.Infrastructure.Services;
 internal class ShiftBookableDateQueryService(
     IEntityRepository<Shift, ShiftDescriptor> shiftRepository,
     IShiftReservationViewRepository reservationViewRepository,
-    AppointmentsDbContext dbContext) : IShiftBookableDateQueryService
+    AppointmentsDbContext dbContext,
+    TimeProvider timeProvider) : IShiftBookableDateQueryService
 {
-    public async Task<IReadOnlyList<ShiftReservationReadDto>> GetBookableDatesAsync(
-        Guid shiftId, ShiftDateRangeQuery range, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ShiftReservationReadDto>> GetBookableDatesAsync(
+        Guid shiftId, ShiftDateRangeQuery range, CancellationToken cancellationToken) =>
+        GetDatesAsync(shiftId, range, includeClosed: false, cancellationToken);
+
+    public Task<IReadOnlyList<ShiftReservationReadDto>> GetScheduledDatesAsync(
+        Guid shiftId, ShiftDateRangeQuery range, CancellationToken cancellationToken) =>
+        GetDatesAsync(shiftId, range, includeClosed: true, cancellationToken);
+
+    private async Task<IReadOnlyList<ShiftReservationReadDto>> GetDatesAsync(
+        Guid shiftId, ShiftDateRangeQuery range, bool includeClosed, CancellationToken cancellationToken)
     {
         if (!ValidRange(range))
         {
@@ -23,7 +32,7 @@ internal class ShiftBookableDateQueryService(
             return [];
         }
 
-        IReadOnlyList<BookableShiftSlot> slots = await ReadSlotsAsync([shift], range, cancellationToken);
+        IReadOnlyList<BookableShiftSlot> slots = await ReadSlotsAsync([shift], range, includeClosed, cancellationToken);
         return [.. slots.Select(slot => slot.Occurrence!)];
     }
 
@@ -38,11 +47,11 @@ internal class ShiftBookableDateQueryService(
         // The calendar needs all matching shifts to project a complete date range.
         ShiftDescriptor domainDescriptor = (descriptor with { Skip = 0, Take = int.MaxValue }).ToDescriptor();
         IReadOnlyList<Shift> shifts = await shiftRepository.GetAsync(domainDescriptor, cancellationToken);
-        return await ReadSlotsAsync(shifts, range, cancellationToken);
+        return await ReadSlotsAsync(shifts, range, includeClosed: false, cancellationToken);
     }
 
     private async Task<IReadOnlyList<BookableShiftSlot>> ReadSlotsAsync(
-        IReadOnlyList<Shift> shifts, ShiftDateRangeQuery range, CancellationToken cancellationToken)
+        IReadOnlyList<Shift> shifts, ShiftDateRangeQuery range, bool includeClosed, CancellationToken cancellationToken)
     {
         if (shifts.Count == 0)
         {
@@ -67,7 +76,7 @@ internal class ShiftBookableDateQueryService(
         Dictionary<(Guid ShiftId, DateOnly Date), ShiftReservation> reservationsByDate = reservations
             .ToDictionary(reservation => (reservation.ShiftId, reservation.Date));
 
-        DateTime now = DateTime.UtcNow;
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         List<BookableShiftSlot> slots = [];
         foreach (Shift shift in shifts)
         {
@@ -78,7 +87,8 @@ internal class ShiftBookableDateQueryService(
             {
                 DateOnly originalDate = occurrence.Key.OriginalDate;
                 ShiftBookingPolicy? policy = shiftPolicies.FirstOrDefault(candidate => candidate.Date == originalDate);
-                if (occurrence.IsClosed || !ShiftBookingRules.IsBookingOpen(shift, occurrence.Window, now, policy))
+                bool closed = occurrence.IsClosed || policy?.Closed == true;
+                if (closed ? !includeClosed : !ShiftBookingRules.IsBookingOpen(shift, occurrence.Window, now, policy))
                 {
                     continue;
                 }
@@ -94,7 +104,8 @@ internal class ShiftBookableDateQueryService(
                     StartTime = window.StartTime,
                     EndTime = window.EndTime,
                     TotalSeats = capacity,
-                    AvailableSeats = Math.Max(0, capacity - availability.ReservationCount),
+                    AvailableSeats = closed ? 0 : Math.Max(0, capacity - availability.ReservationCount),
+                    IsClosed = closed,
                     EstimatedSessionLength = ShiftBookingPolicyEvaluator.GetEffectiveEstimatedSessionLength(
                         shift, originalDate, shiftPolicies, occurrence: window)
                 }));

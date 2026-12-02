@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Testcontainers.PostgreSql;
 using Vitarish.Appointments.Application.AgentCapabilities;
@@ -12,6 +13,7 @@ using Vitarish.Appointments.Domain.Services;
 using Vitarish.Appointments.Infrastructure.Data;
 using Vitarish.Appointments.Infrastructure.DependencyInjection;
 using Vitarish.Appointments.Infrastructure.Repositories;
+using Vitarish.Appointments.Infrastructure.Services;
 using Vitarish.Entities.Server.Core;
 using Vitarish.Entities.Server.Repositories;
 using Vitarish.Requests.Application.Abstractions;
@@ -79,6 +81,14 @@ public sealed class ShiftOccurrencePersistenceTests
         DateOnly sibling = FirstDate.AddDays(28);
         Assert.Equal(new ShiftOccurrence(new(shift.Id, sibling), new(sibling, Start, End), false),
             ShiftOccurrenceSchedule.OnDate(loadedShift, sibling, overrides));
+        var reader = new ShiftBookableDateQueryService(new ShiftRepository(reloaded), new ShiftReservationViewRepository(reloaded), reloaded, new TestClock());
+        ShiftDateRangeQuery range = new() { DateFrom = FirstDate, DateTo = sibling };
+        var scheduled = await reader.GetScheduledDatesAsync(shift.Id, range, default);
+        Assert.Contains(scheduled, row => row.Date == FirstDate && row.OriginalDate == FirstDate && row.IsClosed);
+        Assert.Contains(scheduled, row => row.Date == FirstDate.AddDays(8) && row.OriginalDate == FirstDate.AddDays(7));
+        var bookable = await reader.GetBookableDatesAsync(shift.Id, range, default);
+        Assert.DoesNotContain(bookable, row => row.Date == FirstDate || row.Date == FirstDate.AddDays(7));
+        Assert.Contains(bookable, row => row.Date == sibling && row.StartTime == Start && row.EndTime == End);
     }
 
     [DockerFact]
@@ -143,6 +153,7 @@ public sealed class ShiftOccurrencePersistenceTests
     {
         await using AppointmentsDbContext context = factory.CreateDbContext();
         await context.Database.MigrateAsync();
+        await ViewsInitializerExtensions.InitializeViewsAsync(context, NullLogger<AppointmentsDbContext>.Instance);
         Shift shift = new()
         {
             Id = Guid.NewGuid(),

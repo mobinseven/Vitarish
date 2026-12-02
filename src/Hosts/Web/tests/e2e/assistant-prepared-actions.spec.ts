@@ -3,6 +3,8 @@ import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/ap
 import { twoHostE2eLocaleEnvironmentKey, twoHostE2eTenantBClinicOrigin, twoHostE2eTenantBOwnerUsername, twoHostE2eTenantBOwnerUsernameEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
+import { appointmentsListBookableDates } from "../../shared/clinic/src/api/generated/appointments/appointments";
+import { generatedOperationPath } from "./generatedOperationPath";
 import { defaultClinicOrigin, forwardedForHeaderName, signInToClinic } from "./signInHost";
 
 const ownerUsername = process.env.VITARISH_E2E_USERNAME ?? "e2e-owner";
@@ -163,6 +165,21 @@ test("prepared assistant actions are confirmed, rejected, and tenant-scoped thro
     const shift = await callApi(page, "GET", `/api/modules/appointments/shifts/${createdShiftId}`);
     expect(shift.status, JSON.stringify(shift.body)).toBe(200);
     expect(shift.body).toMatchObject({ id: createdShiftId, totalSeats: confirmedSeats });
+
+    // New date metadata is additive for the ordinary recurring-series APIs.
+    const from = new Date();
+    const to = new Date(from);
+    to.setUTCDate(to.getUTCDate() + 16);
+    const dates = await callApi(page, "POST", generatedOperationPath(appointmentsListBookableDates), {
+      shiftId: createdShiftId, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10),
+    });
+    expect(dates.status).toBe(200);
+    const occurrences = dates.body as { date: string; originalDate: string; shiftId: string; totalSeats: number }[];
+    expect(occurrences.length).toBeGreaterThanOrEqual(2);
+    expect(occurrences[0].date).not.toBe(occurrences[1].date);
+    for (const occurrence of occurrences) {
+      expect(occurrence).toMatchObject({ shiftId: createdShiftId, originalDate: occurrence.date, totalSeats: confirmedSeats });
+    }
 
     // The rejected action created no shift: no listed shift carries its seat count.
     const shifts = await callApi(page, "POST", "/api/modules/appointments/shifts", { descriptor: {} });
