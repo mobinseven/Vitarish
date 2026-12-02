@@ -94,7 +94,7 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     const receipt = transcript.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed });
     await receipt.scrollIntoViewIfNeeded();
     await expect(receipt).toBeInViewport();
-    const contrast = await receipt.getByText(clinic.clinicAssistant.status.completed, { exact: true }).evaluate((label) => {
+    const { contrast, usesSuccessForeground } = await receipt.getByText(clinic.clinicAssistant.status.completed, { exact: true }).evaluate((label) => {
       // Draw the CSS color layers to sRGB so translucent theme colors are included.
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
@@ -116,11 +116,21 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
       };
       backgrounds.forEach(paint);
       const background = luminance();
-      paint(getComputedStyle(label).color);
+      const labelColor = getComputedStyle(label).color;
+      paint(labelColor);
       const foreground = luminance();
-      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      const probe = document.createElement("span");
+      probe.style.color = "var(--success-soft-foreground)";
+      label.append(probe);
+      const usesSuccessForeground = labelColor === getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
+        usesSuccessForeground,
+      };
     });
     expect(contrast).toBeGreaterThanOrEqual(4.5);
+    expect(usesSuccessForeground).toBe(true);
     await expect(deadlines).toHaveCount(pendingDeadlines - 1);
     await expect(transcript.getByText(mockFixtureIds.reservation, { exact: false })).toHaveCount(0);
     await capture("assistant-completed-appointment");

@@ -52,7 +52,7 @@ export function AssistantActionStatus({
       <div role="status">
         <Chip color="success" size="lg" variant="soft">
           <FaIcon icon="check" aria-hidden="true" />
-          <Chip.Label className="text-foreground!">{label}</Chip.Label>
+          <Chip.Label>{label}</Chip.Label>
         </Chip>
       </div>
     );
