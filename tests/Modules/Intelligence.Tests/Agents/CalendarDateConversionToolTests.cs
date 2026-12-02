@@ -43,8 +43,28 @@ public sealed class CalendarDateConversionToolTests
         Assert.Equal("invalid_calendar_date", output.RootElement.GetProperty("error").GetProperty("code").GetString());
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"sourceCalendar":"gregorian"}""")]
+    [InlineData("""{"date":"2026-07-30"}""")]
+    [InlineData("""{"date":null,"sourceCalendar":"gregorian"}""")]
+    [InlineData("""{"date":20260730,"sourceCalendar":"gregorian"}""")]
+    [InlineData("""{"date":"2026-07-30","sourceCalendar":null}""")]
+    [InlineData("""{"date":"2026-07-30","sourceCalendar":{}}""")]
+    [InlineData("""{"date":"2026-02-30","sourceCalendar":"gregorian"}""")]
+    public async Task RejectsInvalidArgumentsWithRecoverableError(string arguments)
+    {
+        AgentToolResult result = await _tool.ExecuteAsync(
+            new AgentToolCall("call", CalendarDateConversionTool.Name, arguments), _context);
+
+        using JsonDocument output = JsonDocument.Parse(result.Output);
+        Assert.True(result.IsError);
+        Assert.Equal("invalid_calendar_date", output.RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
     private Task<AgentToolResult> ExecuteAsync(string date, string sourceCalendar) =>
         _tool.ExecuteAsync(
-            new AgentToolCall("call", "convert_calendar_date", JsonSerializer.Serialize(new { date, sourceCalendar })),
+            new AgentToolCall("call", CalendarDateConversionTool.Name, JsonSerializer.Serialize(new { date, sourceCalendar })),
             _context);
 }
