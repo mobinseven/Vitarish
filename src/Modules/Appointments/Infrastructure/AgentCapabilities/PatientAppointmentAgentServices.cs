@@ -65,7 +65,10 @@ public sealed class PatientAppointmentAvailability(
             join serviceType in dbContext.ServiceTypes.AsNoTracking() on service.ServiceTypeId equals serviceType.Id
             join provider in dbContext.ServiceProviders.AsNoTracking() on shift.ServiceProviderId equals provider.Id into providers
             from provider in providers.DefaultIfEmpty()
-            where shift.TimeZone == request.TimeZone && shift.StartTime == time
+            where shift.TimeZone == request.TimeZone
+                && (shift.DayOfWeek == date.DayOfWeek && shift.StartTime == time
+                    || dbContext.ShiftOccurrenceOverrides.Any(row => row.ShiftId == shift.Id &&
+                        row.EffectiveDate == date && row.StartTime == time && !row.IsClosed))
                 && (request.ServicePreference == null || service.Name == request.ServicePreference)
                 && (request.AppointmentType == null || serviceType.Name == request.AppointmentType)
                 && (request.PractitionerPreference == null || provider != null && provider.Name == request.PractitionerPreference)
@@ -77,7 +80,7 @@ public sealed class PatientAppointmentAvailability(
             IReadOnlyList<BookableShiftSlot> slots = await bookableSlots.GetBookableSlotsAsync(
                 new ShiftDescriptorDto { Id = resource.ShiftId },
                 new ShiftDateRangeQuery { DateFrom = date, DateTo = date }, cancellationToken);
-            if (slots.Any(candidate => candidate.Shift.Id == resource.ShiftId && candidate.Occurrence is { IsClosed: false, AvailableSeats: > 0 }))
+            if (slots.Any(candidate => candidate.Shift.Id == resource.ShiftId && candidate.Occurrence is { IsClosed: false, AvailableSeats: > 0 } occurrence && occurrence.StartTime == time))
                 return new(resource.ShiftId, date, time, duration, resource.ServiceId, resource.Service,
                     resource.PractitionerId, resource.Practitioner, request.TimeZone);
         }
@@ -88,6 +91,6 @@ public sealed class PatientAppointmentAvailability(
         IReadOnlyList<BookableShiftSlot> slots = await bookableSlots.GetBookableSlotsAsync(
             new ShiftDescriptorDto { Id = slot.ShiftId },
             new ShiftDateRangeQuery { DateFrom = slot.Date, DateTo = slot.Date }, cancellationToken);
-        return slots.Any(candidate => candidate.Shift.Id == slot.ShiftId && candidate.Occurrence is { IsClosed: false, AvailableSeats: > 0 });
+        return slots.Any(candidate => candidate.Shift.Id == slot.ShiftId && candidate.Occurrence is { IsClosed: false, AvailableSeats: > 0 } occurrence && occurrence.StartTime == slot.StartTime);
     }
 }

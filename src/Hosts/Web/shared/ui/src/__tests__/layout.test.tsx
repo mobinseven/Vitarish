@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@vitarish/localization";
@@ -233,5 +233,42 @@ describe("shared layout policy components", () => {
       "data-side",
       "right",
     );
+  });
+
+  it("opens mobile dashboard navigation when the workspace header is unavailable", async () => {
+    const matchMedia = window.matchMedia;
+    const mockMedia = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === "(width < 48rem)",
+    }));
+    vi.stubGlobal("IntersectionObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    render(
+      <I18nProvider locale="en" messages={{ appShell: { menu: { open: "Open menu", close: "Close menu" } } }}>
+        <DashboardFrame
+          contentMode="workspace"
+          currentPath="/workspace"
+          identity={{ accountHref: "/account", accountLabel: "Account", initials: "TU", label: "Test user", subtitle: "Account" }}
+          mobileNavigation="sidebar"
+          navigate={vi.fn()}
+          navigationGroups={[]}
+          navigationLabel="Dashboard navigation"
+          skipLinkLabel="Skip to workspace"
+          title={null}
+          workspaceOwnsNavbar
+        >
+          <p role="alert">The workspace is unavailable.</p>
+        </DashboardFrame>
+      </I18nProvider>,
+    );
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      expect(await screen.findByRole("dialog")).toHaveTextContent("Test user");
+    } finally {
+      mockMedia.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

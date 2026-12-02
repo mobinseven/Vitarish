@@ -10,22 +10,22 @@ public static class ShiftBookingPolicyEvaluator
         return ShiftBookingRules.IsBookingOpen(shift, date, DateTime.UtcNow, datePolicy);
     }
 
-    public static bool CanCancel(Shift shift, Reservation reservation, IReadOnlyList<ShiftBookingPolicy> policies)
+    public static bool CanCancel(Shift shift, Reservation reservation, IReadOnlyList<ShiftBookingPolicy> policies, ShiftOccurrence? occurrence = null)
     {
-        ShiftBookingPolicy? datePolicy = ResolvePolicy(policies, reservation.Date);
+        ShiftBookingPolicy? datePolicy = ResolvePolicy(policies, occurrence?.Key.OriginalDate ?? reservation.Date);
         TimeSpan? deadline = datePolicy?.CancellationDeadline;
         if (deadline is null)
         {
             return true;
         }
 
-        DateTime cutoff = ToDateTime(shift, reservation.Date, shift.StartTime) - deadline.Value;
+        DateTime cutoff = ToDateTime(shift, reservation.Date, occurrence?.Window.StartTime ?? shift.StartTime) - deadline.Value;
         return DateTime.UtcNow < cutoff;
     }
 
-    public static bool CanReschedule(Shift shift, Reservation reservation, IReadOnlyList<ShiftBookingPolicy> policies)
+    public static bool CanReschedule(Shift shift, Reservation reservation, IReadOnlyList<ShiftBookingPolicy> policies, ShiftOccurrence? occurrence = null)
     {
-        ShiftBookingPolicy? datePolicy = ResolvePolicy(policies, reservation.Date);
+        ShiftBookingPolicy? datePolicy = ResolvePolicy(policies, occurrence?.Key.OriginalDate ?? reservation.Date);
         return datePolicy?.AllowRescheduling ?? false;
     }
 
@@ -63,7 +63,7 @@ public static class ShiftBookingPolicyEvaluator
         return datePolicy?.Capacity ?? shift.TotalSeats;
     }
 
-    public static TimeSpan GetEffectiveEstimatedSessionLength(Shift shift, DateOnly date, IReadOnlyList<ShiftBookingPolicy> policies, TimeSpan? overrideEstimatedSessionLength = null)
+    public static TimeSpan GetEffectiveEstimatedSessionLength(Shift shift, DateOnly date, IReadOnlyList<ShiftBookingPolicy> policies, TimeSpan? overrideEstimatedSessionLength = null, ShiftOccurrenceWindow? occurrence = null)
     {
         if (overrideEstimatedSessionLength.HasValue)
         {
@@ -77,7 +77,8 @@ public static class ShiftBookingPolicyEvaluator
         }
 
         int capacity = datePolicy?.Capacity ?? shift.TotalSeats;
-        return ShiftEstimatedSessionLengthCalculator.Calculate(shift.StartTime, shift.EndTime, capacity);
+        return ShiftEstimatedSessionLengthCalculator.Calculate(
+            occurrence?.StartTime ?? shift.StartTime, occurrence?.EndTime ?? shift.EndTime, capacity);
     }
 
     private static ShiftBookingPolicy? ResolvePolicy(IReadOnlyList<ShiftBookingPolicy> policies, DateOnly date)

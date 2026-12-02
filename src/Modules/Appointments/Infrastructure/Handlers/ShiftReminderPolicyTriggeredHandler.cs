@@ -15,6 +15,7 @@ internal class ShiftReminderPolicyTriggeredHandler(
     IMediator mediator,
     INotificationTemplateResolver templateResolver,
     IUsersService usersService,
+    AppointmentsDbContext dbContext,
     TimeProvider? timeProvider = null)
     : INotificationHandler<ShiftReminderPolicyTriggeredEvent>
 {
@@ -42,7 +43,10 @@ internal class ShiftReminderPolicyTriggeredHandler(
             return;
         }
 
-        DateTime occurrenceStart = GetOccurrenceStart(shift, notification.Date);
+        ShiftOccurrence? occurrence = await ShiftOccurrenceRepository.ReadOnDateAsync(
+            dbContext, shift, notification.Date, cancellationToken);
+        DateTime occurrenceStart = GetOccurrenceStart(
+            shift, notification.Date, occurrence?.Window.StartTime ?? shift.StartTime);
         DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
 
         // Resolve recipient locale once for all policies
@@ -121,9 +125,9 @@ internal class ShiftReminderPolicyTriggeredHandler(
         }
     }
 
-    private static DateTime GetOccurrenceStart(Shift shift, DateOnly date)
+    private static DateTime GetOccurrenceStart(Shift shift, DateOnly date, TimeOnly startTime)
     {
-        DateTime localOccurrenceStart = DateTime.SpecifyKind(date.ToDateTime(shift.StartTime), DateTimeKind.Unspecified);
+        DateTime localOccurrenceStart = DateTime.SpecifyKind(date.ToDateTime(startTime), DateTimeKind.Unspecified);
 
         if (string.IsNullOrWhiteSpace(shift.TimeZone))
         {

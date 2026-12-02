@@ -2,7 +2,7 @@ import { defineConfig } from "orval";
 
 export default defineConfig({
   intelligence: {
-    input: { target: "../specs/Main_intelligence.json" },
+    input: { target: "../../../../../src/api/specs/Main_intelligence.json" },
     output: {
       target: "../generated/intelligence/intelligence.ts",
       schemas: "../generated/intelligence/model",

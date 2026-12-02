@@ -1,49 +1,62 @@
+using Microsoft.EntityFrameworkCore.Storage;
 using Vitarish.Entities.Contracts.Models;
+using Vitarish.Requests.Application.Abstractions;
 
 namespace Vitarish.Appointments.Infrastructure.Services;
 
 [RegisterTransient]
 internal class TemporaryHoldManager(
     IEntityRepository<Reservation, ReservationDescriptor> reservationRepository,
-    AppointmentsDbContext dbContext) : ITemporaryHoldManager
+    AppointmentsDbContext dbContext,
+    IMediator mediator,
+    IRequestContext requestContext) : ITemporaryHoldManager
 {
-    public async Task<EntityResult<Guid>> CreateHoldAsync(
-        Guid shiftId, DateOnly date, string? reservingPartyId, TimeSpan duration, CancellationToken cancellationToken)
-    {
-        Reservation hold = new()
-        {
-            ShiftId = shiftId,
-            Date = date,
-            ReservingPartyId = reservingPartyId,
-            Status = ReservationStatus.Pending,
-            IsHold = true,
-            ExpiresAt = DateTime.UtcNow.Add(duration)
-        };
-
-        Reservation created = await reservationRepository.AddAsync(hold, cancellationToken);
-        return EntityResult<Guid>.Success(created.Id);
-    }
+    public Task<EntityResult<Guid>> CreateHoldAsync(
+        Guid shiftId, DateOnly date, string? reservingPartyId, TimeSpan duration, CancellationToken cancellationToken) =>
+        mediator.Send(new CreateReservationCommand(shiftId, date, reservingPartyId, IsHold: true, HoldDuration: duration), cancellationToken);
 
     public async Task<EntityResult> ConfirmHoldAsync(Guid holdId, CancellationToken cancellationToken)
     {
-        Reservation? hold = await reservationRepository.GetAsync(holdId, cancellationToken);
-
-        if (hold is null || !hold.IsHold)
+        Reservation? initial = await reservationRepository.GetAsync(holdId, cancellationToken);
+        if (initial is null || !initial.IsHold)
         {
             return EntityResult.Failure(EntityError.NotFound("Hold not found.", nameof(holdId)));
         }
 
-        if (hold.ExpiresAt.HasValue && hold.ExpiresAt.Value < DateTime.UtcNow)
+        IExecutionStrategy strategy = dbContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            return EntityResult.Failure(EntityError.Conflict("Hold has expired."));
-        }
+            await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            string? tenantId = requestContext.TenantId;
+            ShiftReservationLock[]? locks = tenantId is null ? [] : await ShiftDateWriteLocks.AcquireAsync(
+                dbContext, tenantId, initial.ShiftId, [initial.Date], cancellationToken);
+            if (locks is null)
+            {
+                return EntityResult.Failure(ShiftDateWriteLocks.Conflict);
+            }
 
-        hold.IsHold = false;
-        hold.ExpiresAt = null;
-        hold.Status = ReservationStatus.Pending;
+            Reservation? hold = await dbContext.Reservations.FirstOrDefaultAsync(row => row.Id == holdId, cancellationToken);
+            EntityResult result;
+            if (hold is null || !hold.IsHold || hold.ShiftId != initial.ShiftId || hold.Date != initial.Date)
+            {
+                result = EntityResult.Failure(EntityError.Conflict("The hold has changed."));
+            }
+            else if (hold.Status != ReservationStatus.Pending || hold.ExpiresAt <= DateTime.UtcNow)
+            {
+                result = EntityResult.Failure(EntityError.Conflict("Hold has expired."));
+            }
+            else
+            {
+                hold.IsHold = false;
+                hold.ExpiresAt = null;
+                result = EntityResult.Success();
+            }
 
-        _ = await reservationRepository.UpdateAsync(hold, cancellationToken);
-        return EntityResult.Success();
+            dbContext.ShiftReservationLocks.RemoveRange(locks);
+            _ = await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        });
     }
 
     public async Task<EntityResult> ReleaseHoldAsync(Guid holdId, CancellationToken cancellationToken)

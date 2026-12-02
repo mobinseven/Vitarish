@@ -18,6 +18,9 @@ public sealed class OperationsAgentCapability(IEnumerable<IClinicOperationsAgent
         AssistantActionPolicies.Prepare(CancelAppointmentActionType, "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], [PrepareCancelAppointmentToolName]),
         AssistantActionPolicies.Prepare("reject_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_reject_appointment"]),
         AssistantActionPolicies.Prepare("create_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_create_shift"]),
+        AssistantActionPolicies.Prepare(DatedShiftActionContract.ActionType, DatedShiftActionContract.Workflow, [],
+            [AssistantOperationsScope.TenantOwnerRole], [DatedShiftActionContract.PrepareTool],
+            retryClassification: AssistantActionRetryClassification.Idempotent),
         AssistantActionPolicies.Prepare("edit_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_edit_shift"]),
         AssistantActionPolicies.Prepare("close_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_close_shift"]),
         AssistantActionPolicies.Prepare("cancel_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_cancel_shift"]),
@@ -39,7 +42,8 @@ public sealed class OperationsAgentCapability(IEnumerable<IClinicOperationsAgent
         AssistantOperationsScope.IsAuthorizedRole(context.Role);
     public override string GetInstructions() =>
         "Use patient search before patient appointment operations. Direct transitions are limited to confirm, present, complete, activate, and pause. " +
-        "All other schedule mutations create immutable proposals for explicit review; never claim a proposal was executed during the run.";
+        "All other schedule mutations create immutable proposals for explicit review; never claim a proposal was executed during the run. " +
+        "When an occurrence is selected, use the dated shift proposal tool. Review applies to that occurrence alone.";
 }
 
 public interface IClinicOperationsAgentTool : IAgentTool;

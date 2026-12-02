@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Intelligence.Application.Agents;
 
@@ -32,6 +33,11 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             ["agentKey"] = AgentKey(context)
         };
         if (!string.IsNullOrWhiteSpace(context.PatientNationalId)) metadata["patientNationalId"] = context.PatientNationalId;
+        if (context.SelectedShiftOccurrence is { } occurrence)
+        {
+            metadata[AgentRuntimeExecutionEnvelope.SelectedRecordIdMetadataKey] = occurrence.ShiftId.ToString("D");
+            metadata[AgentRuntimeExecutionEnvelope.SelectedRecordDateMetadataKey] = occurrence.OriginalDate.ToString("O");
+        }
         return new(Guid.NewGuid().ToString("N"), metadata);
     }
 
@@ -73,7 +79,10 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
         return expected with
         {
             SubjectKind = subjectKind,
-            AgentKey = Required("agentKey")
+            AgentKey = Required("agentKey"),
+            SelectedShiftOccurrence = envelope.SelectedRecordId is { } shiftId && envelope.SelectedRecordDate is { } originalDate
+                ? new ShiftOccurrenceKey(shiftId, originalDate)
+                : null
         };
     }
 

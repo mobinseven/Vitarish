@@ -1740,6 +1740,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "selectedRecordDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },

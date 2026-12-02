@@ -75,7 +75,10 @@ public sealed class HmacAgentRuntimeCredentialService(
         envelope.CurrentUtc,
         envelope.CurrentLocal,
         JsonSerializer.Serialize(envelope.Permissions.OrderBy(value => value, StringComparer.Ordinal).ToArray()),
-        envelope.PatientNationalId ?? string.Empty);
+        envelope.PatientNationalId ?? string.Empty) +
+        (envelope.SelectedRecordId is { } selectedId && envelope.SelectedRecordDate is { } selectedDate
+            ? $"\n{selectedId:D}\n{selectedDate:O}"
+            : string.Empty);
 
     private byte[] Sign(string payload) => SignWithKey(options.Value.SharedSecret, payload);
 
@@ -115,6 +118,11 @@ public sealed class HmacAgentRuntimeCredentialService(
             envelope.ExpiresAt <= DateTimeOffset.UnixEpoch ||
             requireToolCall && (string.IsNullOrWhiteSpace(envelope.ToolCallId) || string.IsNullOrWhiteSpace(envelope.ToolName)))
             throw new InvalidOperationException("The agent runtime execution envelope is incomplete.");
+        if (envelope.SelectedRecordId.HasValue != envelope.SelectedRecordDate.HasValue ||
+            envelope.SelectedRecordId == Guid.Empty ||
+            envelope.SelectedRecordDate == default(DateOnly) ||
+            (envelope.SelectedRecordDate.HasValue && envelope.SubjectKind != "practice"))
+            throw new InvalidOperationException("The selected dated record is invalid for this scope.");
         if (envelope.SubjectKind is not ("patient" or "practice" or "event" or "landing-page" or AgentRuntimeSubjectKinds.PlatformHome))
             throw new InvalidOperationException("The agent runtime subject kind is invalid.");
         if (envelope.SubjectKind == "patient")
