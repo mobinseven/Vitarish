@@ -346,6 +346,23 @@
   display: none;
 }
 
+@media (max-height: 23rem) {
+  .vitarish-dashboard-content [data-vitarish-layout="page-container"]:has([data-vitarish-layout="agent-chat-workspace"]) {
+    padding: 0.25rem;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"] {
+    --vitarish-agent-draft-maximum: 14dvh;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"]
+    [data-slot="prompt-input"][data-expanded] [data-slot="prompt-input-textarea"] {
+    min-block-size: 2rem;
+    margin-block-end: 2.375rem;
+    padding-block: 0.25rem;
+  }
+}
+
 .vitarish-skip-link {
   background: var(--background);
   color: var(--foreground);

@@ -426,6 +426,16 @@ test("the assistant Stop interrupts a held reply with an empty draft and permits
     await sendFromComposer(page, nextPrompt);
     await expect(page.getByText(nextReply, { exact: true })).toBeVisible();
     await expect(page.getByText(heldReply, { exact: true })).toHaveCount(0);
+
+    // Without a script, the disposable host's provider reports its actual unavailable outcome.
+    await page.unrouteAll({ behavior: "wait" });
+    await sendFromComposer(page, locale === "fa" ? "فهرست را دوباره بگیر" : "Try loading the list again");
+    await expect(page.getByRole("alert").filter({ hasText: operationsMessages.error })).toBeVisible();
+    await expect(stop).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await draft.fill(nextPrompt);
+    await expect(send).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath("assistant-provider-unavailable.png") });
   } finally {
     await control(page, [gate]);
   }
@@ -496,7 +506,7 @@ test("a presented appointment can be selected by keyboard for a contextual follo
   await expect(row).toHaveAttribute("aria-pressed", "true");
 });
 
-test("a selected shift occurrence is shortened once and the sibling date stays intact", async ({ page }, testInfo) => {
+test("dated shift reviews close, move, shorten and extend independently of a sibling", async ({ page }, testInfo) => {
   const clinic = clinicMessageCatalogs[locale].clinic;
   const workspace = clinic.assistantWorkspace;
   const shiftId = "f6b9fc45-e3c3-4fa0-a39e-6f21a0a37cb0";
@@ -507,7 +517,7 @@ test("a selected shift occurrence is shortened once and the sibling date stays i
     return date.toISOString().slice(0, 10);
   };
   const from = dateDaysAhead(2);
-  const to = dateDaysAhead(16);
+  const to = dateDaysAhead(37);
   const dates = async () => {
     const response = await postFromBrowser<ShiftReservationReadDto[]>(page, shiftDatesPath, { shiftId, from, to });
     expect(response.status).toBe(200);
@@ -516,12 +526,14 @@ test("a selected shift occurrence is shortened once and the sibling date stays i
 
   await signIn(page);
   const before = await dates();
-  expect(before.length).toBeGreaterThanOrEqual(2);
-  const [target, sibling] = before;
-  if (!target?.date || !sibling?.date) throw new Error("Two dated shift occurrences are required.");
+  expect(before.length).toBeGreaterThanOrEqual(5);
+  const [target, sibling, close, move, extend] = before;
+  if (!target?.date || !sibling?.date || !close?.date || !move?.date || !extend?.date)
+    throw new Error("Five dated shift occurrences are required.");
   const prompt = locale === "fa" ? "شیفت‌های این هفته را نشان بده" : "Show my shift occurrences";
   const followUp = locale === "fa" ? "همین نوبت را تا ۹:۴۵ کوتاه کن" : "Shorten this occurrence to 9:45";
   let contextualRequest: TurnRequest | undefined;
+  let proposed = { kind: "Shorten", date: target.date, startTime: "09:00", endTime: "09:45" };
   await page.route((url) => url.pathname === streamPath || url.pathname === runPath, async (route) => {
     const request = route.request().postDataJSON() as TurnRequest;
     const message = request.message === prompt
@@ -531,12 +543,10 @@ test("a selected shift occurrence is shortened once and the sibling date stays i
           result: messageResult(prompt),
         })
       : script({
-          calls: [{ tool: "prepare_shift_occurrence_change", arguments: {
-            kind: "Shorten", date: target.date, startTime: "09:00", endTime: "09:45",
-          } }],
-          result: messageResult(followUp),
+          calls: [{ tool: "prepare_shift_occurrence_change", arguments: proposed }],
+          result: messageResult(request.message),
         });
-    if (request.message === followUp) contextualRequest = request;
+    if (request.message !== prompt) contextualRequest = request;
     await route.continue({ postData: JSON.stringify({ ...request, message }) });
   });
   await page.goto(ClinicRoutes.Clinic.Assistant, { waitUntil: "domcontentloaded" });
@@ -566,4 +576,51 @@ test("a selected shift occurrence is shortened once and the sibling date stays i
   expect(after.find(({ date }) => date === target.date)).toMatchObject({ originalDate: target.date, endTime: "09:45:00" });
   expect(after.find(({ date }) => date === sibling.date)).toEqual(sibling);
   await expect(page.getByRole("button", { name: operationsMessages.confirm, exact: true })).toHaveCount(0);
+
+  const nextDay = new Date(`${move.date}T12:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const destination = nextDay.toISOString().slice(0, 10);
+  const changes = [
+    { date: close.date, proposal: { kind: "Close", date: close.date, startTime: "09:00", endTime: "10:00" } },
+    { date: move.date, proposal: { kind: "Move", date: destination, startTime: "09:00", endTime: "10:00" } },
+    { date: extend.date, proposal: { kind: "Extend", date: extend.date, startTime: "09:00", endTime: "10:30" } },
+  ];
+  const operationConfirmation = page.getByRole("button", { name: operationsMessages.confirm, exact: true });
+  for (const change of changes) {
+    proposed = change.proposal;
+    const occurrenceRow = page.getByRole("button").filter({ hasText: formatDate(change.date, locale) });
+    await occurrenceRow.click();
+    await sendFromComposer(page, `${proposed.kind} ${formatDate(change.date, locale)}`);
+    await expect(operationConfirmation).toBeVisible({ timeout: turnTimeoutMilliseconds });
+    expect(contextualRequest).toMatchObject({ selectedRecordId: shiftId, selectedRecordDate: change.date });
+    await operationConfirmation.click();
+    await expect(operationConfirmation).toHaveCount(0);
+  }
+
+  const final = await dates();
+  expect(final.find(({ date }) => date === target.date)).toEqual(after.find(({ date }) => date === target.date));
+  expect(final.find(({ date }) => date === sibling.date)).toEqual(sibling);
+  expect(final.some(({ date }) => date === close.date || date === move.date)).toBe(false);
+  expect(final.find(({ date }) => date === destination)).toMatchObject({ originalDate: move.date, endTime: "10:00:00" });
+  expect(final.find(({ date }) => date === extend.date)).toMatchObject({ originalDate: extend.date, endTime: "10:30:00" });
+
+  await page.unrouteAll({ behavior: "wait" });
+  const denied = await runBuffered(page, {
+    agentKey: operationsAgentKey,
+    subjectKind: practiceSubjectKind,
+    subjectId: practiceSubjectId,
+    conversationId: contextualRequest?.conversationId,
+    selectedRecordId: "ab41d5d7-7c11-45a5-b9dc-24f9aa01f2c7", // Tenant B's fixture shift.
+    selectedRecordDate: target.date,
+    message: script({
+      calls: [{ tool: "prepare_shift_occurrence_change", arguments: proposed }],
+      result: messageResult("Reviewed target"),
+    }),
+  });
+  expect(denied.status).toBe(200);
+  expect(denied.body.result.actions).toEqual([]);
+  expect(denied.body.result.messages.map(({ content }) => content).join(" ")).toContain(
+    locale === "fa" ? "به این نوبت شیفت دسترسی ندارید" : "This shift occurrence is unavailable to you",
+  );
+  expect(await dates()).toEqual(final);
 });

@@ -107,39 +107,6 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     // The earlier reply keeps its own chart under it.
     await expect(page.getByRole("img", { name: new RegExp(intelligenceMessageCatalogs[locale].intelligence.surface.chartLabel.split("{")[0].trim()) })).toHaveCount(1);
     await capture("assistant-presented-slots");
-
-    await firstSlot.click();
-    await expect(activeContext).toContainText(first);
-    await page.getByRole("button", { name: workspace.occurrenceContext.change }).click();
-    await expect(firstSlot).toBeFocused();
-    await secondSlot.focus();
-    await secondSlot.press("Enter");
-    await expect(secondSlot).toHaveAttribute("aria-pressed", "true");
-    await expect(firstSlot).toHaveAttribute("aria-pressed", "false");
-    await expect(activeContext).toContainText(second);
-    await capture("assistant-selected-shift-occurrence");
-
-    const followUp = locale === "fa" ? "این نوبت شیفت را تا ۱۷ کوتاه کن" : "Shorten this shift occurrence to 17:00";
-    await operationsDraft.fill(followUp);
-    await send.click();
-    const title = clinic.operationsAssistant.shiftReview.title;
-    const review = transcript.getByRole("heading", { name: title, exact: true });
-    await expect(review).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });
-    await expect(transcript.getByText(clinic.operationsAssistant.shiftReview.singleDate, { exact: true })).toBeVisible();
-    await capture("assistant-dated-shift-review");
-    await transcript.getByRole("button", { name: clinic.operationsAssistant.confirm, exact: true }).last().click();
-    await expect(transcript.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed })).toBeVisible();
-    await capture("assistant-dated-shift-receipt");
-
-    await page.getByRole("button", { name: workspace.occurrenceContext.clear }).press("Enter");
-    await expect(operationsDraft).toBeFocused();
-    const earlierMessage = transcript.getByText(followUp, { exact: true }).locator("..");
-    await expect(earlierMessage).toContainText(second);
-    await operationsDraft.fill(question);
-    await send.click();
-    const endTime = (time: string) => formatAppointmentTimeOfDay(time, locale)!;
-    await expect(firstSlot.last()).toContainText(endTime("18:00"));
-    await expect(secondSlot.last()).toContainText(endTime("17:00"));
   });
 
   await test.step("patient search results", async () => {
@@ -289,5 +256,49 @@ describeSurgeryFlow("clinic-assistant-flow", [async ({ page, locale, capture }) 
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("heading", { name: workspace.suggestions.title })).toBeVisible();
     await expect(start).toBeDisabled();
+  });
+  await test.step("choose, review, and confirm a dated shift occurrence", async () => {
+    const question = locale === "fa" ? "کدام زمان‌های نوبت این هفته هنوز آزاد است؟" : "Which free slots are left this week?";
+    const send = page.getByRole("button", { name: clinic.operationsAssistant.composer.send });
+    await operationsDraft.fill(question);
+    await send.click();
+    // A list that is the whole surface renders its records, one card per slot.
+    const [first, second] = mockFixtureIds.assistantOccurrenceDates.map((date) => formatDate(date, locale));
+    const firstSlot = transcript.getByRole("button").filter({ hasText: first });
+    const secondSlot = transcript.getByRole("button").filter({ hasText: second });
+    await expect(firstSlot).toHaveAttribute("aria-pressed", "false", { timeout: pageCompileTimeoutMilliseconds });
+    await expect(secondSlot).toHaveAttribute("aria-pressed", "false");
+    await firstSlot.click();
+    await expect(activeContext).toContainText(first);
+    await page.getByRole("button", { name: workspace.occurrenceContext.change }).click();
+    await expect(firstSlot).toBeFocused();
+    await secondSlot.focus();
+    await secondSlot.press("Enter");
+    await expect(secondSlot).toHaveAttribute("aria-pressed", "true");
+    await expect(firstSlot).toHaveAttribute("aria-pressed", "false");
+    await expect(activeContext).toContainText(second);
+    await capture("assistant-selected-shift-occurrence");
+
+    const followUp = locale === "fa" ? "این نوبت شیفت را تا ۱۷ کوتاه کن" : "Shorten this shift occurrence to 17:00";
+    await operationsDraft.fill(followUp);
+    await send.click();
+    const title = clinic.operationsAssistant.shiftReview.title;
+    const review = transcript.getByRole("heading", { name: title, exact: true });
+    await expect(review).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });
+    await expect(transcript.getByText(clinic.operationsAssistant.shiftReview.singleDate, { exact: true })).toBeVisible();
+    await capture("assistant-dated-shift-review");
+    await transcript.getByRole("button", { name: clinic.operationsAssistant.confirm, exact: true }).last().click();
+    await expect(transcript.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed })).toBeVisible();
+    await capture("assistant-dated-shift-receipt");
+
+    await page.getByRole("button", { name: workspace.occurrenceContext.clear }).press("Enter");
+    await expect(operationsDraft).toBeFocused();
+    const earlierMessage = transcript.locator('[data-slot="chat-message-user"]').filter({ hasText: followUp });
+    await expect(earlierMessage).toContainText(second);
+    await operationsDraft.fill(question);
+    await send.click();
+    const endTime = (time: string) => formatAppointmentTimeOfDay(time, locale)!;
+    await expect(firstSlot.last()).toContainText(endTime("18:00"));
+    await expect(secondSlot.last()).toContainText(endTime("17:00"));
   });
 }]);

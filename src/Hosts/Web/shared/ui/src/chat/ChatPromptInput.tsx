@@ -78,7 +78,7 @@ export function ChatPromptInput({
       ref={prompt}
       layout="compact"
       status={activeStop ? "streaming" : "ready"}
-      maxHeight="min(10rem, 24dvh)"
+      maxHeight="min(10rem, var(--vitarish-agent-draft-maximum, 24dvh))"
       value={value}
       variant="primary"
       onSubmit={handleSubmit}

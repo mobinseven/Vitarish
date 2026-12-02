@@ -145,7 +145,10 @@ export function DatedShiftActionCard({ payload, expiresAt }: ActionCardProps) {
   if (!review) return <p role="alert">{t("clinic.operationsAssistant.shiftReview.unavailable")}</p>;
   const formatWindow = (window: AssistantReviewPayload) => [
     formatDate(asText(window.date)!, locale),
-    [formatAppointmentTimeOfDay(window.startTime, locale), formatAppointmentTimeOfDay(window.endTime, locale)].join("–"),
+    t("clinic.assistantWorkspace.occurrenceContext.hours", {
+      start: formatAppointmentTimeOfDay(window.startTime, locale) ?? "",
+      end: formatAppointmentTimeOfDay(window.endTime, locale) ?? "",
+    }),
   ].join(" · ");
   return (
     <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">

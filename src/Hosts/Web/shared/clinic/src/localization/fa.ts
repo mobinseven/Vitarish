@@ -300,6 +300,7 @@ export const clinicFaMessages = {
       occurrenceContext: {
         choose: "انتخاب",
         shift: "شیفت {reference}",
+        hours: "از {start} تا {end}",
         select: "انتخاب این نوبت شیفت برای پیگیری",
         selected: "نوبت شیفت انتخاب‌شده",
         clear: "پاک کردن نوبت شیفت انتخاب‌شده",

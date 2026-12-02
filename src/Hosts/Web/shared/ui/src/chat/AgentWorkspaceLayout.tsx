@@ -86,7 +86,7 @@ export function AgentChatWorkspace({ children, composer, header, history, notice
   return (
     <div
       ref={root}
-      className={`flex min-h-0 flex-col gap-4 ${blockSize ? "flex-none" : "flex-1"}`}
+      className={`flex min-h-0 flex-col gap-4 [@media(max-height:23rem)]:gap-1 ${blockSize ? "flex-none" : "flex-1"}`}
       data-vitarish-layout="agent-chat-workspace"
       style={blockSize ? { blockSize } : undefined}
     >
@@ -96,7 +96,7 @@ export function AgentChatWorkspace({ children, composer, header, history, notice
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {notice ? <div className="mx-auto w-full max-w-3xl px-4">{notice}</div> : null}
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-          <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-3">{composer}</div>
+          <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-3 [@media(max-height:23rem)]:px-2 [@media(max-height:23rem)]:pt-1">{composer}</div>
         </div>
       </div>
     </div>

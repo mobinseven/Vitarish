@@ -124,7 +124,7 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
   const occurrenceLabel = occurrenceDate ? [
     selectedOccurrence ? t("clinic.assistantWorkspace.occurrenceContext.shift", { reference: selectedOccurrence.shiftId.slice(-8) }) : undefined,
     formatDate(occurrenceDate, locale),
-    occurrenceStart && occurrenceEnd ? `${occurrenceStart}–${occurrenceEnd}` : undefined,
+    occurrenceStart && occurrenceEnd ? t("clinic.assistantWorkspace.occurrenceContext.hours", { start: occurrenceStart, end: occurrenceEnd }) : undefined,
     occurrenceDate !== selectedOccurrence?.originalDate && selectedOccurrence
       ? t("clinic.assistantWorkspace.occurrenceContext.originalDate", { date: formatDate(selectedOccurrence.originalDate, locale) })
       : undefined,
@@ -318,15 +318,15 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
                 isPending: activeConversation.isStopping,
               }}
               context={focus || selectedRecord ? (
-                <Card className="mb-2" role="group" aria-label={t("clinic.assistantWorkspace.context")}>
-                  <Card.Content className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                <Card className="mb-2 [@media(max-height:23rem)]:mb-1" role="group" aria-label={t("clinic.assistantWorkspace.context")}>
+                  <Card.Content className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 [@media(max-height:23rem)]:p-2">
                     <div className="min-w-0 [overflow-wrap:anywhere]" role="status">
-                      <div className="flex items-center gap-2 text-sm font-medium">
+                      <div className="flex items-center gap-2 text-sm font-medium [@media(max-height:23rem)]:sr-only">
                         {focus ? <FaIcon icon="user" aria-hidden="true" /> : <FaIcon icon="calendar-check" aria-hidden="true" />}
                         {t(focus ? "clinic.assistantWorkspace.focus.label" : selectedOccurrence
                           ? "clinic.assistantWorkspace.occurrenceContext.selected" : "clinic.assistantWorkspace.appointmentContext.selected")}
                       </div>
-                      <p className="text-sm" dir="auto">{focus?.name ?? (selectedOccurrence ? occurrenceLabel : selectedAppointmentLabel)}</p>
+                      <p className="text-sm [@media(max-height:23rem)]:leading-tight" dir="auto">{focus?.name ?? (selectedOccurrence ? occurrenceLabel : selectedAppointmentLabel)}</p>
                     </div>
                     <div className="flex items-center gap-1">
                       {focus ? (

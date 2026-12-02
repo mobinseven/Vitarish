@@ -300,6 +300,7 @@ export const clinicEnMessages = {
       occurrenceContext: {
         choose: "Select",
         shift: "Shift {reference}",
+        hours: "{start} to {end}",
         select: "Select shift occurrence for follow-up",
         selected: "Selected shift occurrence",
         clear: "Clear selected shift occurrence",
