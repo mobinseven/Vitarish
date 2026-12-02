@@ -198,6 +198,11 @@ export function DashboardFrame({
           id="vitarish-dashboard-main"
           tabIndex={-1}
         >
+          {contentMode === "workspace" && workspaceOwnsNavbar && mobileNavigation === "sidebar" ? (
+            <div className="vitarish-dashboard-navbar-fallback">
+              <DashboardFrameNavbar hasAside={false} mobileNavigation={mobileNavigation} title={null} />
+            </div>
+          ) : null}
           {contentMode === "workspace" && !workspaceOwnsNavbar ? (
             <>
               <div data-vitarish-reveal-header-host="" />

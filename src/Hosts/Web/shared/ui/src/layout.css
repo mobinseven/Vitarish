@@ -331,6 +331,21 @@
   min-block-size: 0;
 }
 
+.vitarish-dashboard-navbar-fallback {
+  display: contents;
+}
+
+@media (min-width: 48rem) {
+  .vitarish-dashboard-navbar-fallback {
+    display: none;
+  }
+}
+
+.vitarish-dashboard-content:has([data-vitarish-layout="agent-chat-workspace"])
+  > .vitarish-dashboard-navbar-fallback {
+  display: none;
+}
+
 .vitarish-skip-link {
   background: var(--background);
   color: var(--foreground);
