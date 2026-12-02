@@ -65,7 +65,7 @@ async function postStatus(page: Page, path: string, body?: unknown): Promise<num
   );
 }
 
-test("sign-in host forwards clinic-local visitors to platform home", async ({ browser }) => {
+test("direct Auth sign-in opens platform home after a separate clinic-local entry", async ({ browser }) => {
   test.setTimeout(600_000);
   expect(password, `${twoHostE2ePasswordEnvironmentKey} must be supplied by the two-host runner`).toBeTruthy();
 

@@ -16,17 +16,18 @@ interface TenantHandoffPageProps {
   signInPath: string;
   /** Where to go once signed in; when omitted, the server's journey decides. */
   destination?: string;
+  onRedeemed?: (href: string, attempt: ReturnType<typeof takeNavigationTransition>) => Promise<void>;
 }
 
 /** Takes the one-time token from the URL fragment, removes it from the address bar, and redeems it. */
 function takeTokenFromFragment(): string | null {
   const token = window.location.hash.replace(/^#/, "");
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
   return token === "" ? null : token;
 }
 
 /** Signs a new clinic's creator in on its own address with the one-time link from setup. */
-export function TenantHandoffPage({ signInPath, destination }: TenantHandoffPageProps) {
+export function TenantHandoffPage({ signInPath, destination, onRedeemed }: TenantHandoffPageProps) {
   const { t } = useLocalizedText();
   const [failed, setFailed] = useState(false);
   const started = useRef(false);
@@ -43,10 +44,14 @@ export function TenantHandoffPage({ signInPath, destination }: TenantHandoffPage
       return;
     }
     authenticationTenantHandoffRedeem({ token }, undefined, navigationTransitionSignal())
-      // A full load picks up the new session everywhere in the app.
-      .then((result) => { if (isCurrentNavigationTransition(attempt)) window.location.assign(carryNavigationTransition(destination ?? result.returnUrl)); })
+      .then(result => {
+        if (!isCurrentNavigationTransition(attempt)) return;
+        const href = destination ?? result.returnUrl;
+        if (onRedeemed) return onRedeemed(href, attempt);
+        window.location.assign(carryNavigationTransition(href));
+      })
       .catch(() => { if (isCurrentNavigationTransition(attempt)) setFailed(true); });
-  }, [destination]);
+  }, [destination, onRedeemed]);
 
   if (!failed && covered) return null;
   return (

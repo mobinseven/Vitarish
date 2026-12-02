@@ -104,14 +104,14 @@ public static class JourneyPolicy
 
     /// <summary>
     /// On the clinic app's shared front page, which is not a clinic, a signed-in person chooses one of their clinics
-    /// from the front page itself instead of using a dashboard for that host.
+    /// from the clinic app's workspace picker.
     /// </summary>
     public static JourneyGate? EvaluateClinicFrontPage(bool isClinicFrontPage) =>
         isClinicFrontPage
             ? new JourneyGate(
                 JourneyGateKind.WorkspaceSelection,
                 IsBlocking: true,
-                DestinationUrl: AppRootUrl,
+                DestinationUrl: WorkspaceSelectionUrl,
                 Message: "Choose a clinic to open.")
             : null;
 

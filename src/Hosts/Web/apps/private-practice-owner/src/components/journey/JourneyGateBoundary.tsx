@@ -62,7 +62,7 @@ function JourneyGateContent({ children, central = false }: JourneyGateBoundaryPr
   const gateHere = Boolean(blockingGate && matchesJourneyDestination(pathname, currentSearch, blockingGate.destinationUrl));
   const gateRedirect = Boolean(blockingGate && !gateHere);
   useNavigationTransitionParticipant(signedOut || isLoading || gateRedirect,
-    (session.isError || error) && !signedOut ? navigationTransitionStates.Failed : gateHere ? navigationTransitionStates.InteractionRequired : undefined);
+    (session.isError || error) && !signedOut ? navigationTransitionStates.Failed : gateHere && pathname !== Routes.WorkspaceSelection ? navigationTransitionStates.InteractionRequired : undefined);
 
   useEffect(() => {
     if (signedOut) router.replace(signInHrefReturningTo(currentReturnPath(), Routes.Login.Index));

@@ -5,6 +5,8 @@ import type { PatientQuickAction, PatientRecordTab } from "@vitarish/clinic";
 /** Centralized route definitions for the React web host.
  *  Equivalent to Blazor's AppRoutes class.
  *  Single source of truth for all navigation paths. */
+const darmanHomePath = "/home";
+
 export const Routes = {
   /** Root path — session-aware redirect to /home or /login */
   Root: "/",
@@ -13,7 +15,8 @@ export const Routes = {
   PracticeOverview: "/about-darman",
 
   /** Authenticated home dashboard */
-  Home: "/home",
+  Home: darmanHomePath,
+  WorkspaceSelection: "/workspaces/select",
 
   /** Public authentication routes */
   Login: {
@@ -49,11 +52,11 @@ export const Routes = {
   },
 
   /** Shared sign-in host: continues a signed-in person to their platform home */
-  SignInContinue: "/continue",
+  SignInContinue: AuthenticationWebRoutes.Continue,
 
   /** Private-practice clinic owner routes */
   Clinic: {
-    Index: "/home",
+    Index: darmanHomePath,
     /** The full-page clinic assistant */
     Assistant: "/assistant",
     CheckIn: "/check-in",

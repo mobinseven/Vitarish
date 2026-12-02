@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { navigationTransitionDocument, navigationTransitionStates, type NavigationTransitionRuntime, type NavigationTransitionOutcome } from "./transitionContract";
-export { navigationTransitionStates } from "./transitionContract";
+export { navigationTransitionDocument, navigationTransitionStates } from "./transitionContract";
 
 export function navigationTransitionRuntime(): NavigationTransitionRuntime | undefined {
   return typeof window === "undefined" ? undefined

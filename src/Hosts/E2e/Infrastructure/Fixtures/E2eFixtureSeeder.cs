@@ -70,6 +70,8 @@ internal static class E2eFixtureSeeder
     /// <summary>Staff in tenant A only; registers a passkey and signs in with it.</summary>
     public const string PasskeyUserName = "e2e-passkey-user";
     /// <summary>Staff in tenant A and an owner of tenant B, so the landing home lists two workspaces.</summary>
+    public const string DarmanNoClinicUserName = "e2e-darman-no-clinic";
+    public const string DarmanFrontPageHost = "darman.localhost";
     public const string SignInUserName = "e2e-sign-in-user";
     public const string PatientName = "E2E Patient";
     public const string PatientFirstName = "E2E";
@@ -277,6 +279,10 @@ internal static class E2eFixtureSeeder
 
         Console.WriteLine("E2E fixture seeding: ensuring identity 16 of 16.");
         _ = await EnsurePasswordlessEmailAccountAsync(users);
+
+        _ = await EnsureUserAsync(users, DarmanNoClinicUserName,
+            Guid.Parse("47ca73a6-c519-4b6c-99aa-274d32c4a8f3"),
+            "e2e-darman-no-clinic@example.test", "E2E", "Darman No Clinic", password);
 
         Console.WriteLine("E2E fixture seeding: identity accounts are ready.");
         Guid ownerId = Guid.Parse(user.Id);
@@ -654,6 +660,7 @@ internal static class E2eFixtureSeeder
         var adminHost = scope.ServiceProvider.GetRequiredService<IOptions<Vitarish.Parties.Application.PlatformAdminHostOptions>>().Value;
         foreach (var (url, appId, name) in new[]
         {
+            (Uri.UriSchemeHttp + Uri.SchemeDelimiter + DarmanFrontPageHost, Vitarish.Parties.Application.BrowserApplicationTenants.ClinicLandingAppId, Vitarish.Parties.Application.BrowserApplicationTenants.ClinicLandingName),
             (adminHost.PlatformAdminUrl, Vitarish.Parties.Application.PlatformAdminTenant.AppId, Vitarish.Parties.Application.PlatformAdminTenant.Name),
             (browserHosts.PatientsUrl, Vitarish.Parties.Application.BrowserApplicationTenants.PatientsAppId, Vitarish.Parties.Application.BrowserApplicationTenants.PatientsName),
             (browserHosts.ProjectManagementUrl, Vitarish.Parties.Application.BrowserApplicationTenants.ProjectManagementAppId, Vitarish.Parties.Application.BrowserApplicationTenants.ProjectManagementName),

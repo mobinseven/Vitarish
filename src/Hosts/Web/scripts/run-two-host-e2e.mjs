@@ -7,6 +7,12 @@ import https from "node:https";
 import net from "node:net";
 import { createTwoHostWebRouter } from "./two-host-web-router.mjs";
 import crypto from "node:crypto";
+import {
+  captureColorSchemeEnvironmentKey,
+  captureScreenshotsEnvironmentKey,
+  captureVideoEnvironmentKey,
+  captureViewportEnvironmentKey,
+} from "./spec-capture-options.mjs";
 import { signInUrlEnvironmentKey } from "../shared/journey/src/signInHost.ts";
 import { apiProxyTargetEnvironmentKey, browserApiBaseEnvironmentKey } from "./api-proxy-rewrites.mjs";
 import {
@@ -15,6 +21,7 @@ import {
   twoHostE2eArtifactDirectoryEnvironmentKey,
   twoHostE2eClinicOrigin,
   twoHostE2eGrepEnvironmentKey,
+  twoHostE2eLocaleEnvironmentKey,
   twoHostE2eFileTransferAuditKeyEnvironmentKey,
   twoHostE2eNextDistDirectoryEnvironmentKey,
   twoHostE2ePlatformAdminOrigin,
@@ -427,6 +434,12 @@ async function run() {
     twoHostE2eArtifactDirectoryEnvironmentKey,
     twoHostE2eProofStorageStateEnvironmentKey,
     twoHostE2eProofScreenshotEnvironmentKey,
+    // These options control Playwright only and must not invalidate the Next build.
+    twoHostE2eLocaleEnvironmentKey,
+    captureColorSchemeEnvironmentKey,
+    captureScreenshotsEnvironmentKey,
+    captureVideoEnvironmentKey,
+    captureViewportEnvironmentKey,
   ]) {
     delete buildEnvironment[key];
   }

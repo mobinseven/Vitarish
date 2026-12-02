@@ -64,14 +64,18 @@ public sealed class OnboardingHostTests
     }
 
     [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(false, false, false)]
-    public async Task Admits_a_role_free_session_only_on_the_onboarding_or_sign_in_host(bool onboardingHost, bool signInHost, bool expected)
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, false, false, false)]
+    public async Task Admits_a_role_free_session_on_the_clinic_front_page_and_other_registered_platform_hosts(
+        bool onboardingHost, bool signInHost, bool clinicFrontPage, bool expected)
     {
         Mock<ISender> sender = new();
         sender.Setup(item => item.Send(It.IsAny<IsOnboardingHostQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(onboardingHost);
         sender.Setup(item => item.Send(It.IsAny<IsSignInHostQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(signInHost);
+
+        sender.Setup(item => item.Send(It.IsAny<IsClinicFrontPageHostQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(clinicFrontPage);
 
         bool allowed = await new PlatformHostRoleFreeSessionPolicy(sender.Object).AllowsRoleFreeSessionAsync();
 
@@ -99,6 +103,26 @@ public sealed class OnboardingHostTests
         await using PartiesDbContext db = CreateContext(database);
         return await new IsSignInHostQueryHandler(new AppTenantDirectory(db), requestContext.Object)
             .Handle(new IsSignInHostQuery(), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Recognizes_only_the_live_clinic_landing_tenant_as_the_clinic_front_page()
+    {
+        string database = Guid.NewGuid().ToString("N");
+        Guid frontPage = await SeedAsync(database, BrowserApplicationTenants.ClinicLandingAppId);
+        Guid clinic = await SeedAsync(database, "clinic-app");
+        Guid deletedFrontPage = await SeedAsync(database, BrowserApplicationTenants.ClinicLandingAppId, deleted: true);
+        await using PartiesDbContext db = CreateContext(database);
+        Mock<IRequestContext> requestContext = new();
+        var handler = new IsClinicFrontPageHostQueryHandler(new AppTenantDirectory(db), requestContext.Object);
+        var query = new IsClinicFrontPageHostQuery();
+
+        requestContext.SetupGet(context => context.TenantId).Returns(frontPage.ToString());
+        (await handler.Handle(query, CancellationToken.None)).Should().BeTrue();
+        requestContext.SetupGet(context => context.TenantId).Returns(clinic.ToString());
+        (await handler.Handle(query, CancellationToken.None)).Should().BeFalse();
+        requestContext.SetupGet(context => context.TenantId).Returns(deletedFrontPage.ToString());
+        (await handler.Handle(query, CancellationToken.None)).Should().BeFalse();
     }
 
     private static async Task<Guid> SeedAsync(string database, string appId, bool deleted = false)

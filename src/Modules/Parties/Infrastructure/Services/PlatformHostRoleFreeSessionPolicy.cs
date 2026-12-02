@@ -10,10 +10,8 @@ using Vitarish.Requests.Application.Abstractions;
 namespace Vitarish.Parties.Infrastructure.Services;
 
 /// <summary>
-/// Admits a session without a role only on the two platform hosts that need one: the onboarding
-/// host, where new accounts complete their profile and create their clinic, and the shared
-/// sign-in host, where people choose which of their clinics to continue to. Neither tenant holds
-/// practice data, and a role-free session has no access to it or any other tenant.
+/// Admits role-free sessions on registered onboarding, sign-in, patient portal, and clinic
+/// front-page hosts. Clinic workspaces keep their own admission and resource policies.
 /// </summary>
 public sealed class PlatformHostRoleFreeSessionPolicy(ISender sender, IAppTenantDirectory? tenants = null, IRequestContext? request = null,
     IOptions<BrowserApplicationHostOptions>? applications = null, IClientInterfaceHostAccessor? hosts = null) : IRoleFreeSessionPolicy
@@ -21,6 +19,7 @@ public sealed class PlatformHostRoleFreeSessionPolicy(ISender sender, IAppTenant
     public async Task<bool> AllowsRoleFreeSessionAsync(CancellationToken cancellationToken = default) =>
         await sender.Send(new IsOnboardingHostQuery(), cancellationToken)
         || await sender.Send(new IsSignInHostQuery(), cancellationToken)
+        || await sender.Send(new IsClinicFrontPageHostQuery(), cancellationToken)
         || (!string.IsNullOrWhiteSpace(request?.TenantId) && applications?.Value.PatientsUrl is { } patients &&
             Uri.TryCreate("https://" + hosts?.ClientInterfaceHost, UriKind.Absolute, out Uri? current) &&
             new Uri(patients).Host == current.Host)

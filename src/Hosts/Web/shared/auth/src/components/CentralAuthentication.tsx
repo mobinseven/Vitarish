@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Spinner } from "@heroui/react";
 import { useLocalizedText } from "@vitarish/localization";
 import { carryNavigationTransition, takeNavigationTransition, isCurrentNavigationTransition, navigationTransitionSignal } from "@vitarish/ui/navigation";
 import { withoutNavigationTransition } from "@vitarish/ui/navigation-context";
 import { navigationTransitionStates, useNavigationTransitionParticipant } from "@vitarish/ui/navigation-runtime";
 import { StandaloneCenteredPage } from "@vitarish/ui/layout";
-import { ApiError } from "@vitarish/api-client";
+import { isCentralContinuationReturnTo } from "../centralHost";
+import type { AuthNavigate } from "../hooks/navigation";
+import { ApiError, resetAntiforgeryToken } from "@vitarish/api-client";
 import { authenticationContinuationBegin, authenticationContinuationComplete, authenticationTenantHandoffRedeem } from "../api/generated/authentication/authentication";
 import { AuthenticationSearchParams, AuthenticationWebRoutes } from "../routes";
 import { getRequestedReturnUrl } from "../hooks/requestedReturnUrl";
@@ -69,6 +71,44 @@ export function CentralAuthenticationHandoff() {
   return <AuthenticationProgress failed={failed} error={error} />;
 }
 
+async function completeContinuation(token: string, attempt: ReturnType<typeof takeNavigationTransition>) {
+  const result = await authenticationContinuationComplete({ token }, undefined, navigationTransitionSignal());
+  if (!isCurrentNavigationTransition(attempt)) return;
+  const target = new URL(result.returnUrl, window.location.origin);
+  const local = target.origin === window.location.origin;
+  if (target.username || target.password ||
+      (!local && (target.protocol !== window.location.protocol || target.pathname !== AuthenticationWebRoutes.Handoff))) {
+    throw new Error("Invalid authentication continuation destination");
+  }
+  window.location.replace(carryNavigationTransition(target.toString()));
+}
+
+/** Runs a correlated continuation from the sign-in frame that already owns it. */
+export function useCentralSignInNavigation(enabled: boolean, navigate: AuthNavigate) {
+  const started = useRef(false);
+  const [progress, setProgress] = useState<{ failed: boolean; error?: unknown }>();
+  const onNavigate = useCallback((href: string) => {
+    if (!enabled || !isCentralContinuationReturnTo(href)) {
+      navigate(href);
+      return;
+    }
+    if (started.current) return;
+    started.current = true;
+    const attempt = takeNavigationTransition();
+    setProgress({ failed: false });
+    const token = new URL(href, window.location.origin).searchParams.get(AuthenticationSearchParams.Request);
+    if (!token) {
+      setProgress({ failed: true });
+      return;
+    }
+    resetAntiforgeryToken();
+    void completeContinuation(token, attempt).catch(error => {
+      if (isCurrentNavigationTransition(attempt)) setProgress({ failed: true, error });
+    });
+  }, [enabled, navigate]);
+  return { onNavigate, progress: progress && <AuthenticationProgress {...progress} /> };
+}
+
 /** Auth's signed-in continuation endpoint; anonymous visitors return here after authentication. */
 export function CentralAuthenticationContinue() {
   const started = useRef(false);
@@ -80,7 +120,7 @@ export function CentralAuthenticationContinue() {
     const attempt = takeNavigationTransition();
     const token = new URLSearchParams(window.location.search).get(AuthenticationSearchParams.Request);
     if (!token) { setFailed(true); return; }
-    authenticationContinuationComplete({ token }, undefined, navigationTransitionSignal()).then(result => { if (isCurrentNavigationTransition(attempt)) window.location.replace(carryNavigationTransition(result.returnUrl)); })
+    completeContinuation(token, attempt)
       .catch(error => {
         if (!isCurrentNavigationTransition(attempt)) return;
         if (error instanceof ApiError && error.status === 401) {
