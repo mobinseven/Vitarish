@@ -1,11 +1,12 @@
 "use client";
 
-import { Button, Card, Tooltip } from "@heroui/react";
+import { Button, Card, Chip, Tooltip } from "@heroui/react";
 import { useQueries } from "@tanstack/react-query";
 import { ActionReviewGroup, type ActionReviewItem, type ActionReviewItemState } from "@vitarish/intelligence";
 import { FaIcon } from "@vitarish/ui";
 import { useState } from "react";
 import { clinicGetAssistantAction } from "../../api/generated/clinic/clinic";
+import { ClinicAssistantActionStatus as ActionStatus } from "../../api/generated/clinic/model/clinicAssistantActionStatus";
 import { ClinicProfileActionCard, ManageActionCard, StaffInviteActionCard, StaffRemovalActionCard } from "./ManageActionCard";
 import { readAppointmentReview } from "./AppointmentCancellationReview";
 import { appointmentManagementOperationIds, operationsActionTypes, operationsReviewActionTypes } from "./operationsActionTypes";
@@ -19,7 +20,7 @@ import {
   SurgeryActionCard,
 } from "./ActionCards";
 import { isDescribableProcedureChange, isProcedureActionType } from "./procedureActionTypes";
-import { asRecord, asText } from "./actionPayload";
+import { asRecord } from "./actionPayload";
 import { isSurgeryActionType } from "./surgeryActionTypes";
 import type { AssistantAction } from "./hooks";
 import {
@@ -39,29 +40,28 @@ import {
 
 export function AssistantActionStatus({
   status,
-  completionId,
   failure,
 }: {
   status: AssistantAction["status"];
-  completionId?: string | null;
   failure?: string | null;
 }) {
   const { t } = useLocalizedText();
-  const icon =
-    status === "Completed"
-      ? "circle-check"
-      : status === "Failed"
-        ? "triangle-exclamation"
-        : "circle-info";
+  const label = t(`clinic.clinicAssistant.status.${status.toLowerCase()}`);
+  if (status === ActionStatus.Completed) {
+    return (
+      <div role="status">
+        <Chip color="success" size="lg" variant="soft">
+          <FaIcon icon="check" aria-hidden="true" />
+          <Chip.Label className="text-foreground!">{label}</Chip.Label>
+        </Chip>
+      </div>
+    );
+  }
+
   return (
     <div role="status" aria-live="polite" className="text-sm font-medium">
-      <FaIcon icon={icon} className="me-2" aria-hidden="true" />
-      {t(`clinic.clinicAssistant.status.${status.toLowerCase()}`)}
-      {completionId ? (
-        <span className="ms-2 font-normal">
-          {t("clinic.clinicAssistant.completionId", { id: completionId })}
-        </span>
-      ) : null}
+      {status === ActionStatus.Failed ? <FaIcon icon="triangle-exclamation" className="me-2" aria-hidden="true" /> : <FaIcon icon="circle-info" className="me-2" aria-hidden="true" />}
+      {label}
       {failure ? (
         <p className="mt-1 font-normal text-danger">{failure}</p>
       ) : null}
@@ -82,13 +82,8 @@ export function AssistantActionReview({
   const [requestError, setRequestError] = useState(false);
   const pending = confirm.isPending || reject.isPending;
   const payload = asRecord(action.reviewPayload);
-  const completion = asRecord(action.completionPayload);
-  const completionId =
-    asText(completion.appointmentId) ??
-    asText(completion.prescriptionId) ??
-    asText(completion.eventId) ??
-    asText(completion.trackingCode) ??
-    asText(completion.entityId);
+  const completed = action.status === ActionStatus.Completed;
+  const expiresAt = completed ? undefined : action.expiresAt;
   const isAppointment = action.actionType === "create_appointment";
   const isPrescription = action.actionType === "create_prescription";
   const isClinicalEvent = action.actionType === "add_clinical_event";
@@ -106,15 +101,15 @@ export function AssistantActionReview({
           ? t("clinic.clinicAssistant.procedureChange.confirm")
           : null;
   const review = surgeryActionType ? (
-    <SurgeryActionCard actionType={surgeryActionType} payload={payload} expiresAt={action.expiresAt} />
+    <SurgeryActionCard actionType={surgeryActionType} payload={payload} expiresAt={expiresAt} />
   ) : isAppointment ? (
-    <AppointmentActionCard payload={payload} expiresAt={action.expiresAt} />
+    <AppointmentActionCard payload={payload} expiresAt={expiresAt} />
   ) : isPrescription ? (
-    <PrescriptionActionCard payload={payload} expiresAt={action.expiresAt} />
+    <PrescriptionActionCard payload={payload} expiresAt={expiresAt} />
   ) : isClinicalEvent ? (
-    <ClinicalEventActionCard payload={payload} expiresAt={action.expiresAt} />
+    <ClinicalEventActionCard payload={payload} expiresAt={expiresAt} />
   ) : isProcedureChange ? (
-    <ProcedureChangeActionCard payload={payload} expiresAt={action.expiresAt} />
+    <ProcedureChangeActionCard payload={payload} expiresAt={expiresAt} />
   ) : null;
 
   const update = async (kind: "confirm" | "reject") => {
@@ -131,11 +126,10 @@ export function AssistantActionReview({
 
   return (
     <Card>
-      <Card.Header className="flex justify-between gap-3">
+      <Card.Header className={completed ? "flex flex-col-reverse items-start gap-2" : "flex justify-between gap-3"}>
         <Card.Title>{action.capability}</Card.Title>
         <AssistantActionStatus
-          status={pending ? "Confirming" : action.status}
-          completionId={completionId}
+          status={pending ? ActionStatus.Confirming : action.status}
           failure={action.failure?.message}
         />
       </Card.Header>
@@ -150,7 +144,7 @@ export function AssistantActionReview({
             {t("clinic.clinicAssistant.actionError")}
           </p>
         ) : null}
-        {action.status === "Proposed" && confirmLabel ? (
+        {action.status === ActionStatus.Proposed && confirmLabel ? (
           <div className="flex flex-wrap gap-2">
             <Tooltip>
               <Button
@@ -240,8 +234,8 @@ export function OperationsAssistantActionReview({
   const canConfirm = !isCancellation ||
     ((action.actionType !== operationsReviewActionTypes.cancelAppointment || payload.actionType === action.actionType) &&
       readAppointmentReview(payload) !== null);
-  const completion = asRecord(action.completionPayload);
-  const completionId = asText(completion.entityId) ?? asText(completion.operationId);
+  const completed = action.status === ActionStatus.Completed;
+  const expiresAt = completed ? undefined : action.expiresAt;
   const update = async (kind: "confirm" | "reject") => {
     setRequestError(false);
     try {
@@ -252,22 +246,22 @@ export function OperationsAssistantActionReview({
   };
   return (
     <Card>
-      <Card.Header className="flex justify-between gap-3">
+      <Card.Header className={completed ? "flex flex-col-reverse items-start gap-2" : "flex justify-between gap-3"}>
         <Card.Title>{action.actionType === operationsActionTypes.inviteMember ? t("clinic.operationsAssistant.invite.title")
           : action.actionType === operationsActionTypes.removeMember ? t("clinic.operationsAssistant.removeMember.title")
           : action.actionType === operationsActionTypes.updateClinicProfile ? t("clinic.operationsAssistant.clinicProfile.title")
           : t("clinic.operationsAssistant.reviewTitle")}</Card.Title>
-        <AssistantActionStatus status={pending ? "Confirming" : action.status} completionId={completionId} failure={action.failure?.message} />
+        <AssistantActionStatus status={pending ? ActionStatus.Confirming : action.status} failure={action.failure?.message} />
       </Card.Header>
       <Card.Content className="space-y-4">
-        {isCancellation && action.status === "Completed" ? null : isSurgeryActionType(action.actionType) ? (
-          <SurgeryActionCard actionType={action.actionType} payload={payload} expiresAt={action.expiresAt} />
+        {isCancellation && action.status === ActionStatus.Completed ? null : isSurgeryActionType(action.actionType) ? (
+          <SurgeryActionCard actionType={action.actionType} payload={payload} expiresAt={expiresAt} />
         ) : isProcedureActionType(action.actionType) ? (
-          <ProcedureChangeActionCard payload={payload} expiresAt={action.expiresAt} />
+          <ProcedureChangeActionCard payload={payload} expiresAt={expiresAt} />
         ) : action.actionType === operationsActionTypes.appointmentManage ? (
           <ManageActionCard
             reviewPayload={action.reviewPayload}
-            onRevise={action.status === "Proposed" && !pending && !isCancellation ? async (argumentsJson) => {
+            onRevise={action.status === ActionStatus.Proposed && !pending && !isCancellation ? async (argumentsJson) => {
               const replacement = await revise.mutateAsync({ actionId: action.actionId, argumentsJson });
               onReplaced?.(action.actionId, replacement.actionId);
             } : undefined}
@@ -275,7 +269,7 @@ export function OperationsAssistantActionReview({
         ) : action.actionType === operationsActionTypes.inviteMember ? (
           <StaffInviteActionCard
             reviewPayload={action.reviewPayload}
-            onRevise={action.status === "Proposed" && !pending ? async (argumentsJson) => {
+            onRevise={action.status === ActionStatus.Proposed && !pending ? async (argumentsJson) => {
               const replacement = await revise.mutateAsync({ actionId: action.actionId, argumentsJson });
               onReplaced?.(action.actionId, replacement.actionId);
             } : undefined}
@@ -285,10 +279,10 @@ export function OperationsAssistantActionReview({
         ) : action.actionType === operationsActionTypes.updateClinicProfile ? (
           <ClinicProfileActionCard reviewPayload={action.reviewPayload} />
         ) : (
-          <OperationsActionCard payload={payload} expiresAt={action.expiresAt} preparedActionType={action.actionType} />
+          <OperationsActionCard payload={payload} expiresAt={expiresAt} preparedActionType={action.actionType} />
         )}
         {requestError ? <p role="alert" className="text-sm text-danger">{t("clinic.operationsAssistant.actionError")}</p> : null}
-        {action.status === "Proposed" && (!isProcedureActionType(action.actionType) || isDescribableProcedureChange(action.reviewPayload)) ? (
+        {action.status === ActionStatus.Proposed && (!isProcedureActionType(action.actionType) || isDescribableProcedureChange(action.reviewPayload)) ? (
           <div className="flex flex-wrap gap-2">
             {canConfirm ? (
               <Tooltip><Button variant="primary" isDisabled={pending} onPress={() => void update("confirm")}><FaIcon icon="check" aria-hidden="true" />{t("clinic.operationsAssistant.confirm")}</Button><Tooltip.Content>{t("clinic.operationsAssistant.confirm")}</Tooltip.Content></Tooltip>
@@ -314,9 +308,9 @@ export function OperationsAssistantActionList({ actionIds }: { actionIds: string
 
 function reviewState(action: AssistantAction): ActionReviewItemState {
   switch (action.status) {
-    case "Proposed": return "pending";
-    case "Completed": return "done";
-    case "Failed": return "failed";
+    case ActionStatus.Proposed: return "pending";
+    case ActionStatus.Completed: return "done";
+    case ActionStatus.Failed: return "failed";
     default: return "closed";
   }
 }

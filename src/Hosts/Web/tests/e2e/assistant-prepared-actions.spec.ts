@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
-import { twoHostE2eTenantBClinicOrigin, twoHostE2eTenantBOwnerUsername, twoHostE2eTenantBOwnerUsernameEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { twoHostE2eLocaleEnvironmentKey, twoHostE2eTenantBClinicOrigin, twoHostE2eTenantBOwnerUsername, twoHostE2eTenantBOwnerUsernameEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { localeCookieName } from "../../shared/localization/src/localeCookie";
+import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { defaultClinicOrigin, forwardedForHeaderName, signInToClinic } from "./signInHost";
 
 const ownerUsername = process.env.VITARISH_E2E_USERNAME ?? "e2e-owner";
@@ -16,6 +18,7 @@ const scriptPrefix = "e2e-script:";
 const prepareShiftTool = "prepare_create_shift";
 const operationsCapability = "Operations";
 const createShiftActionType = "create_shift";
+const locale = process.env[twoHostE2eLocaleEnvironmentKey] === "fa" ? "fa" : "en";
 
 type JsonResult = { status: number; body: unknown };
 type PreparedAction = { id: string; capability: string; actionType: string; status: string; summary: string };
@@ -54,8 +57,7 @@ async function callApi(page: Page, method: string, path: string, body?: unknown)
   }, { method, path, body });
 }
 
-/** Runs one scripted operations conversation that prepares a shift and returns the single proposed action. */
-async function prepareShift(page: Page, totalSeats: number): Promise<{ action: PreparedAction; conversation: ConversationBody }> {
+function prepareShiftMessage(totalSeats: number) {
   const script = {
     calls: [{
       tool: prepareShiftTool,
@@ -66,11 +68,16 @@ async function prepareShift(page: Page, totalSeats: number): Promise<{ action: P
       actions: [{ capability: operationsCapability, actionType: createShiftActionType, summary: `E2E shift for ${totalSeats} seats` }],
     },
   };
+  return `${scriptPrefix}${JSON.stringify(script)}`;
+}
+
+/** Runs one scripted operations conversation that prepares a shift and returns the single proposed action. */
+async function prepareShift(page: Page, totalSeats: number): Promise<{ action: PreparedAction; conversation: ConversationBody }> {
   const run = await callApi(page, "POST", "/api/modules/intelligence/agent-conversations", {
     agentKey: operationsAgentKey,
     subjectKind: practiceSubjectKind,
     subjectId: tenantAId,
-    message: `${scriptPrefix}${JSON.stringify(script)}`,
+    message: prepareShiftMessage(totalSeats),
   });
   expect(run.status, JSON.stringify(run.body)).toBe(200);
   const conversation = run.body as ConversationBody;
@@ -81,8 +88,9 @@ async function prepareShift(page: Page, totalSeats: number): Promise<{ action: P
 }
 
 const actionPath = (actionId: string, suffix = "") => `${clinicApi}/assistant/actions/${actionId}${suffix}`;
+const confirmActionSuffix = "/confirm";
 
-test("prepared assistant actions are confirmed, rejected, and tenant-scoped through the real hosts", async ({ page, browser }) => {
+test("prepared assistant actions are confirmed, rejected, and tenant-scoped through the real hosts", async ({ page, browser }, testInfo) => {
   const runId = crypto.randomUUID();
   // A seat count unique to this run identifies the shift this scenario created.
   const rejectedSeats = 2000 + (parseInt(runId.slice(0, 4), 16) % 3000);
@@ -104,7 +112,7 @@ test("prepared assistant actions are confirmed, rejected, and tenant-scoped thro
     // 3. Another tenant's authenticated owner can neither read nor confirm the action, and it stays Proposed.
     await login(tenantBPage, tenantBOwnerUsername, twoHostE2eTenantBClinicOrigin, "198.51.100.52");
     const foreignRead = await callApi(tenantBPage, "GET", actionPath(rejectedAction.id));
-    const foreignConfirm = await callApi(tenantBPage, "POST", actionPath(rejectedAction.id, "/confirm"));
+    const foreignConfirm = await callApi(tenantBPage, "POST", actionPath(rejectedAction.id, confirmActionSuffix));
     expect(foreignRead.status).toBe(404);
     expect(foreignConfirm.status).toBe(404);
     expect(JSON.stringify([foreignRead.body, foreignConfirm.body])).not.toContain(createShiftActionType);
@@ -115,24 +123,42 @@ test("prepared assistant actions are confirmed, rejected, and tenant-scoped thro
     const rejected = await callApi(page, "POST", actionPath(rejectedAction.id, "/reject"), { actionId: rejectedAction.id, reason: `E2E rejection ${runId}` });
     expect(rejected.status, JSON.stringify(rejected.body)).toBe(200);
     expect(rejected.body).toMatchObject({ actionId: rejectedAction.id, status: "Rejected" });
-    const confirmAfterReject = await callApi(page, "POST", actionPath(rejectedAction.id, "/confirm"));
+    const confirmAfterReject = await callApi(page, "POST", actionPath(rejectedAction.id, confirmActionSuffix));
     expect(confirmAfterReject.status).toBe(409);
     expect((await callApi(page, "GET", actionPath(rejectedAction.id))).body).toMatchObject({ status: "Rejected" });
 
     // 5. A second run's action is confirmed once, replays idempotently, and its effect is visible through the public API.
-    const { action: confirmedAction } = await prepareShift(page, confirmedSeats);
-    const confirmed = await callApi(page, "POST", actionPath(confirmedAction.id, "/confirm"));
-    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
-    expect(confirmed.body).toMatchObject({ actionId: confirmedAction.id, status: "Completed" });
-    const replayed = await callApi(page, "POST", actionPath(confirmedAction.id, "/confirm"));
-    expect(replayed.status, JSON.stringify(replayed.body)).toBe(200);
-    expect(replayed.body).toMatchObject({ actionId: confirmedAction.id, status: "Completed" });
-
-    const completed = (await callApi(page, "GET", actionPath(confirmedAction.id))).body as ActionDetails;
-    expect(completed.status).toBe("Completed");
-    const completion = completed.completionPayload ?? {};
+    await page.context().addCookies([{ name: localeCookieName, value: locale, url: defaultClinicOrigin }]);
+    await page.goto(ClinicRoutes.Clinic.Assistant);
+    const clinic = clinicMessageCatalogs[locale].clinic;
+    const draft = page.getByRole("textbox", { name: clinic.operationsAssistant.composer.label });
+    await draft.fill(prepareShiftMessage(confirmedSeats));
+    await page.getByRole("button", { name: clinic.operationsAssistant.composer.send, exact: true }).click();
+    const transcript = page.getByRole("log");
+    const deadlines = transcript.getByText(clinic.operationsAssistant.fields.expiration, { exact: true });
+    await expect(deadlines).toBeVisible();
+    const confirmResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname.startsWith(actionPath("")) && new URL(response.url()).pathname.endsWith(confirmActionSuffix));
+    await transcript.getByRole("button", { name: clinic.operationsAssistant.confirm, exact: true }).click();
+    const confirmed = await confirmResponse;
+    expect(confirmed.status()).toBe(200);
+    const confirmation = await confirmed.json() as ActionDetails;
+    expect(confirmation.status).toBe("Completed");
+    const completion = confirmation.completionPayload ?? {};
     createdShiftId = (completion.entityId ?? completion.EntityId) as string | undefined;
+    const replayed = await callApi(page, "POST", actionPath(confirmation.actionId, confirmActionSuffix));
+    expect(replayed.status, JSON.stringify(replayed.body)).toBe(200);
+    expect(replayed.body).toMatchObject({ actionId: confirmation.actionId, status: "Completed" });
+
+    const completed = (await callApi(page, "GET", actionPath(confirmation.actionId))).body as ActionDetails;
+    expect(completed.status).toBe("Completed");
+    const persistedCompletion = completed.completionPayload ?? {};
+    createdShiftId = (persistedCompletion.entityId ?? persistedCompletion.EntityId ?? createdShiftId) as string | undefined;
     expect(createdShiftId, `the completion payload must name the created shift: ${JSON.stringify(completion)}`).toBeTruthy();
+    await expect(transcript.getByRole("status").filter({ hasText: clinic.clinicAssistant.status.completed })).toBeVisible();
+    await expect(deadlines).toHaveCount(0);
+    await expect(transcript.getByText(createdShiftId!, { exact: false })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("assistant-completed-action.png") });
 
     const shift = await callApi(page, "GET", `/api/modules/appointments/shifts/${createdShiftId}`);
     expect(shift.status, JSON.stringify(shift.body)).toBe(200);

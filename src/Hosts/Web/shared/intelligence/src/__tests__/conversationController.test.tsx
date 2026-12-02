@@ -361,9 +361,40 @@ describe("useConversationController continued conversations", () => {
 
     expect(result.current.isPending).toBe(false);
     expect(result.current.isError).toBe(false);
+    expect(result.current.isOutcomeUnknown).toBe(true);
     expect(deleteConversation).not.toHaveBeenCalled();
     await act(() => result.current.submit("third"));
     expect(run.mock.calls.at(-1)?.slice(0, 2)).toEqual(["third", "conversation-1"]);
+  });
+
+  it("requests stop once and preserves a terminal completion that arrives during interruption", async () => {
+    let finish!: (value: { conversationId: string; result: string }) => void;
+    const abort = vi.fn();
+    const run = vi.fn((_message: string, _id: string | null, signal: AbortSignal) =>
+      new Promise<{ conversationId: string; result: string }>((resolve) => {
+        finish = resolve;
+        signal.addEventListener("abort", abort);
+      }),
+    );
+    const { result } = renderHook(() =>
+      useConversationController({ ownerKey: "practice", isOpen: true, run, deleteConversation: vi.fn() }),
+    );
+    let submitted!: Promise<string | undefined>;
+    act(() => { submitted = result.current.submit("first"); });
+    act(() => {
+      result.current.cancel();
+      result.current.cancel();
+    });
+    expect(abort).toHaveBeenCalledOnce();
+    expect(result.current.isStopping).toBe(true);
+
+    await act(async () => {
+      finish({ conversationId: "conversation-1", result: "finished" });
+      await expect(submitted).resolves.toBe("finished");
+    });
+    expect(result.current.isStopping).toBe(false);
+    expect(result.current.isPending).toBe(false);
+    expect(result.current.isOutcomeUnknown).toBe(false);
   });
 
   it("treats deleting a conversation that is already gone as done", async () => {

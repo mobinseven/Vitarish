@@ -7,7 +7,9 @@ export const appointmentIdentityFields = ["patientName", "serviceName", "provide
 export const appointmentPrimaryField = appointmentIdentityFields[0];
 export const appointmentDateDetailField = "date";
 export const appointmentDateTimeDetailField = "dateTime";
-export const appointmentDetailFields = ["shiftStartTime", "timeZone"] as const;
+export const appointmentTimeDetailField = "shiftStartTime";
+export const appointmentStatusField = "status";
+export const appointmentDetailFields = [appointmentTimeDetailField, "timeZone"] as const;
 
 export const clinicPresentedKinds = {
   patientCandidate: "clinic.patient-candidate",

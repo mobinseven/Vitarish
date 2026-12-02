@@ -326,6 +326,11 @@
   overflow: visible;
 }
 
+[data-vitarish-layout="dashboard-frame"][data-content-mode="workspace"]
+  .vitarish-dashboard-content > [data-vitarish-layout="immersive-region"]:has([data-vitarish-layout="agent-chat-workspace"]) {
+  min-block-size: 0;
+}
+
 .vitarish-skip-link {
   background: var(--background);
   color: var(--foreground);

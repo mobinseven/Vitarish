@@ -355,7 +355,9 @@ describe("clinic-assistant independent actions", () => {
       </div>,
       { wrapper: Wrapper },
     );
-    expect(screen.getByText("Completion: reservation-42")).toBeInTheDocument();
+    expect(screen.queryByText(/reservation-42/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Expiration")).toHaveLength(1);
+    expect(screen.getByText("Service")).toBeVisible();
     expect(
       screen.getAllByRole("status").map((status) => status.textContent),
     ).toEqual(

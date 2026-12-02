@@ -9,6 +9,7 @@ import {
   type PresentedSurfaceAppearance,
 } from "@vitarish/intelligence";
 import { useLocalizedText } from "../../localization";
+import { reservationStatuses } from "../../components/appointments/reservations/reservationStatusChip";
 import { formatAppointmentTimeOfDay } from "./appointmentPresentation";
 import {
   appointmentDateDetailField,
@@ -16,6 +17,8 @@ import {
   appointmentDetailFields,
   appointmentIdentityFields,
   appointmentPrimaryField,
+  appointmentStatusField,
+  appointmentTimeDetailField,
   clinicPresentedKindIcons,
   clinicPresentedKinds,
 } from "./presentedKinds";
@@ -59,13 +62,27 @@ export function AssistantPresentedSurfaces({ surfaces, onSelectCandidate, appoin
         ? translated(`clinic.setup.goals.${value}`, value)
         : translated(`clinic.assistantSurface.statuses.${value}`, value),
       kindIcon: (kind) => clinicPresentedKindIcons[kind] ?? "file-lines",
+      recordStatus: (record) => {
+        if (record.kind !== clinicPresentedKinds.appointment) return undefined;
+        const status = record.fields[appointmentStatusField]?.value;
+        const statusKey = typeof status === "string" ? status.toLowerCase() : "";
+        const fallback = t("clinic.assistantSurface.unknownStatus");
+        const statusCode = Object.hasOwn(reservationStatuses, statusKey)
+          ? reservationStatuses[statusKey as keyof typeof reservationStatuses]
+          : undefined;
+        const canonicalName = statusKey.charAt(0).toUpperCase() + statusKey.slice(1);
+        const label = statusCode === undefined ? fallback : translated(`clinic.assistantSurface.statuses.${canonicalName}`, fallback);
+        if (statusCode === reservationStatuses.pending) return { field: appointmentStatusField, label, icon: "bell", color: "warning" };
+        if (statusCode === reservationStatuses.confirmed) return { field: appointmentStatusField, label, icon: "shield-check", color: "success" };
+        return { field: appointmentStatusField, label, icon: "circle-info", color: "default" };
+      },
       primaryField: (record) => hasAppointmentIdentity(record) ? appointmentPrimaryField : undefined,
       titleDetailLabel: (record) => hasAppointmentIdentity(record)
         ? translated(`clinic.assistantSurface.fields.${record.title.type === "DateTime" ? appointmentDateTimeDetailField : appointmentDateDetailField}`, appointmentDateDetailField)
         : undefined,
       identityFields: (record) => hasAppointmentIdentity(record) ? appointmentIdentityFields : [],
       detailFields: (record) => record.kind === clinicPresentedKinds.appointment ? appointmentDetailFields : [],
-      formatField: (record, field) => record.kind === clinicPresentedKinds.appointment && field === appointmentDetailFields[0]
+      formatField: (record, field) => record.kind === clinicPresentedKinds.appointment && field === appointmentTimeDetailField
         ? formatAppointmentTimeOfDay(record.fields[field]?.value, locale)
         : undefined,
       missingIdentityLabel: t("clinic.assistantWorkspace.appointmentContext.unavailable"),

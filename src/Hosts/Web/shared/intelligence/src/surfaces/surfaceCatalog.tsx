@@ -45,13 +45,14 @@ function useRecordText(record: PresentedRecord, fields: readonly string[]) {
   const titleDetailLabel = appearance.titleDetailLabel?.(record);
   const titleDetail = primaryField && titleDetailLabel && storedTitle ? [`${titleDetailLabel}: ${storedTitle}`] : [];
   const detailFields = appearance.detailFields?.(record) ?? [];
+  const recordStatus = appearance.recordStatus?.(record);
   const factFields = [...detailFields, ...fields].filter((field, index, all) =>
-    field !== primaryField && !identityFields.includes(field) && all.indexOf(field) === index);
+    field !== primaryField && field !== recordStatus?.field && !identityFields.includes(field) && all.indexOf(field) === index);
   const facts = [...titleDetail, ...factFields.slice(0, presentedFieldLimit).flatMap((field) => {
     const value = valueFor(field);
     return value ? [`${appearance.fieldLabel(record.kind, field)}: ${value}`] : [];
   })];
-  return { title, identity, facts };
+  return { title, identity, facts, recordStatus };
 }
 
 function stringList(value: unknown): string[] {
@@ -61,7 +62,7 @@ function stringList(value: unknown): string[] {
 function RecordRow({ record, fields, variant }: { record: PresentedRecord; fields: readonly string[]; variant: "outline" | "secondary" }) {
   const { t } = useLocalizedText();
   const appearance = usePresentedSurfaceAppearance();
-  const { title, identity, facts } = useRecordText(record, fields);
+  const { title, identity, facts, recordStatus } = useRecordText(record, fields);
   const selection = appearance.selection?.(record);
   const openable = Boolean(appearance.openRecord) && (appearance.canOpen?.(record) ?? true);
   const isPrimaryFieldRecord = Boolean(appearance.primaryField?.(record));
@@ -70,11 +71,12 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   const content = (
     <>
       {openable ? <PressableFeedback.Highlight /> : null}
-      <ItemCard.Icon className={isPrimaryFieldRecord ? "bg-accent-soft text-accent" : "bg-surface-secondary"}>
-        <FaIcon icon={icon} aria-hidden="true" />
+      <ItemCard.Icon className={recordStatus?.color === "warning" ? "bg-warning-soft text-warning" : recordStatus?.color === "success" ? "bg-success-soft text-success" : "bg-surface-secondary"}>
+        <FaIcon icon={recordStatus?.icon ?? icon} aria-hidden="true" />
       </ItemCard.Icon>
       <ItemCard.Content>
         <ItemCard.Title className={isPrimaryFieldRecord ? "w-full! whitespace-normal! [overflow-wrap:anywhere] text-base font-semibold" : undefined}>{title}</ItemCard.Title>
+        {recordStatus ? <ItemCard.Description>{recordStatus.label}</ItemCard.Description> : null}
         {identity.length > 0 ? <ItemCard.Description className={detailClassName}>{identity.join(" · ")}</ItemCard.Description> : null}
         {facts.length > 0 ? <ItemCard.Description className={detailClassName}>{facts.join(" · ")}</ItemCard.Description> : null}
       </ItemCard.Content>
@@ -94,7 +96,7 @@ function RecordRow({ record, fields, variant }: { record: PresentedRecord; field
   return (
     <Tooltip delay={400}>
       <ItemCard<"button">
-        className={`relative min-h-20 w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft ${selection?.selected ? "max-sm:flex-wrap hover:bg-accent-soft" : ""}`}
+        className={`relative min-h-20 w-full cursor-[var(--cursor-interactive)] overflow-hidden text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-accent-soft ${selection?.selected ? "max-sm:flex-wrap hover:bg-accent-soft" : ""}`}
         variant={isPrimaryFieldRecord ? "default" : selection ? "outline" : variant}
         aria-pressed={selection?.selected}
         aria-label={selection ? undefined : t("intelligence.surface.openRecord", { title })}

@@ -46,6 +46,7 @@ export interface UseConversationControllerOptions<TResult> {
 
 export interface ConversationController<TResult> {
   isPending: boolean;
+  isStopping?: boolean;
   isError: boolean;
   isCanceled?: boolean;
   /**
@@ -81,6 +82,7 @@ export function useConversationController<TResult>({
   const wasOpen = useRef(isOpen);
   const activeRequest = useRef<AbortController | null>(null);
   const [isPending, setPending] = useState(false);
+  const [isStopping, setStopping] = useState(false);
   const [isError, setError] = useState(false);
   const [isCanceled, setCanceled] = useState(false);
   const [isOutcomeUnknown, setOutcomeUnknownState] = useState(false);
@@ -113,6 +115,7 @@ export function useConversationController<TResult>({
     onConversationIdChange?.(null);
     lastTurn.current = null;
     setPending(false);
+    setStopping(false);
     setError(false);
     setCanceled(false);
     setOutcomeUnknown(false);
@@ -186,7 +189,7 @@ export function useConversationController<TResult>({
             ...(selectedRecordId ? [selectedRecordId] as const : []),
           );
         } catch (error) {
-          if (!currentConversationId || !isStaleConversation(error)) throw error;
+          if (controller.signal.aborted || !currentConversationId || !isStaleConversation(error)) throw error;
           conversationId.current = null;
           clearProvisional();
           runResult = await run(message, null, controller.signal, onProvisionalAnswer, onActivityStep,
@@ -204,14 +207,15 @@ export function useConversationController<TResult>({
       } catch (error) {
         if (instance.current === submittedInstance) {
           // An accepted turn with no outcome is never an ordinary failure: its answer may be saved already.
-          if (error instanceof UnknownTurnOutcomeError) setOutcomeUnknown(true);
-          else if (error instanceof AgentTurnCanceledError && !controller.signal.aborted) setCanceled(true);
-          else if (!controller.signal.aborted) setError(true);
+          if (error instanceof AgentTurnCanceledError) setCanceled(true);
+          else if (controller.signal.aborted || error instanceof UnknownTurnOutcomeError) setOutcomeUnknown(true);
+          else setError(true);
         }
         return undefined;
       } finally {
         if (instance.current === submittedInstance) {
           setPending(false);
+          setStopping(false);
           clearProvisional();
         }
         if (activeRequest.current === controller) activeRequest.current = null;
@@ -246,9 +250,12 @@ export function useConversationController<TResult>({
   }, [deleteConversation, isNotFound, reset]);
 
   const cancel = useCallback(() => {
-    activeRequest.current?.abort();
+    const request = activeRequest.current;
+    if (!request || request.signal.aborted) return;
+    setStopping(true);
+    request.abort();
     clearProvisional();
   }, [clearProvisional]);
 
-  return { isPending, isError, isCanceled, isOutcomeUnknown, provisional, activity, submit: execute, retry, reset, deleteCurrent, cancel };
+  return { isPending, isStopping, isError, isCanceled, isOutcomeUnknown, provisional, activity, submit: execute, retry, reset, deleteCurrent, cancel };
 }

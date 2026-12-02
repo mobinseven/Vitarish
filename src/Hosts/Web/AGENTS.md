@@ -124,6 +124,11 @@ Applies to every `apps/*` and `shared/*` package.
   `@vitarish/ui`, which is localized with the page, styled by the theme, and
   reachable by assistive technology and tests.
 
+## Assistant interactions
+
+For assistant composers, transcripts, active context, and action receipts, follow
+the [assistant interaction guide](../../../docs/design/assistant-interactions.md).
+
 ## Web test quality
 
 - **[MUST]** Every Web test must verify a meaningful, purposeful behavior,

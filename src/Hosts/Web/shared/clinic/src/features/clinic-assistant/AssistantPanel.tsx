@@ -3,8 +3,8 @@
 import { Sheet } from "@heroui/react";
 import { ChatConversation, ChatLoader, ChatMessage, ChatMessageActions } from "@heroui-pro/react";
 import { Button, Modal, Tooltip } from "@heroui/react";
-import { FaIcon } from "@vitarish/ui";
-import { AgentConversationComposer } from "@vitarish/intelligence";
+import { ChatMessage as SharedChatMessage, FaIcon } from "@vitarish/ui";
+import { AgentConversationComposer, type AgentConversationComposerProps } from "@vitarish/intelligence";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocalizedText } from "../../localization";
 import type { ClinicAssistantChatMessage } from "./hooks";
@@ -42,18 +42,19 @@ export function AssistantHeader({ patientName, onReset }: { patientName: string;
 }
 
 export function AssistantComposer({
-  actions,
+  context,
   disabled,
   onSubmit,
   scope = "patient",
   sessionKey,
+  stop,
 }: {
-  /** Extra composer controls, such as a stop button while a turn runs. */
-  actions?: ReactNode;
+  context?: ReactNode;
   disabled: boolean;
   onSubmit: (message: string) => Promise<void>;
   scope?: "patient" | "operations";
   sessionKey?: string;
+  stop?: AgentConversationComposerProps["stop"];
 }) {
   const { locale, t } = useLocalizedText();
   const [message, setMessage] = useState("");
@@ -66,7 +67,7 @@ export function AssistantComposer({
 
   return (
     <AgentConversationComposer
-      actions={actions}
+      context={context}
       direction={locale === "fa" ? "rtl" : "ltr"}
       enabled={!disabled}
       isPending={disabled}
@@ -74,6 +75,7 @@ export function AssistantComposer({
       placeholder={scope === "operations" ? t("clinic.operationsAssistant.composer.placeholder") : t("clinic.clinicAssistant.composer.placeholder")}
       preferredLanguage={locale === "fa" ? "fa-IR" : "en-US"}
       sessionKey={sessionKey ?? `clinic.${scope}`}
+      stop={stop}
       submitLabel={scope === "operations" ? t("clinic.operationsAssistant.composer.send") : t("clinic.clinicAssistant.composer.send")}
       value={message}
       onChange={setMessage}
@@ -99,23 +101,8 @@ export function AssistantMessage({
   appointmentSelection?: AssistantPresentedSurfacesProps["appointmentSelection"];
 }) {
   const { t } = useLocalizedText();
-  if (message.kind === "Stopped")
-    return (
-      <p data-kind={message.kind} className="text-center text-sm text-muted">
-        <FaIcon icon="circle-stop" aria-hidden="true" className="me-2" />
-        {t("clinic.assistantWorkspace.stopped")}
-      </p>
-    );
   if (message.kind === "UserMessage")
-    return (
-      <ChatMessage.User data-kind={message.kind}>
-        <ChatMessage.Bubble>
-          <ChatMessage.Content className="whitespace-pre-wrap">
-            {message.content}
-          </ChatMessage.Content>
-        </ChatMessage.Bubble>
-      </ChatMessage.User>
-    );
+    return <SharedChatMessage kind="question">{message.content}</SharedChatMessage>;
 
   if (message.kind === "Failure") {
     return <AssistantErrorState onRetry={onRetry} scope={scope} />;
@@ -141,7 +128,7 @@ export function AssistantMessage({
           <p className="mb-1 text-xs font-semibold text-muted">
             {scope === "operations" ? t(`clinic.operationsAssistant.messages.${labels[message.kind]}`) : t(`clinic.clinicAssistant.messages.${labels[message.kind]}`)}
           </p>
-          <p className="whitespace-pre-wrap">{message.content}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">{message.content}</p>
         </ChatMessage.Content>
         {copyable ? (
           <ChatMessageActions>
@@ -174,7 +161,10 @@ export function AssistantMessageList({
   const { t } = useLocalizedText();
   return (
     <ChatConversation
-      className="min-h-0 flex-1"
+      className="min-h-0 flex-1 overscroll-y-contain"
+      initial="instant"
+      resize="instant"
+      tabIndex={0}
       aria-label={scope === "operations" ? t("clinic.operationsAssistant.messages.label") : t("clinic.clinicAssistant.messages.label")}
     >
       <ChatConversation.Content className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5">
@@ -189,10 +179,10 @@ export function AssistantMessageList({
         {children}
         <ChatConversation.ScrollAnchor />
       </ChatConversation.Content>
-      <ChatConversation.ScrollButton
-        aria-label={scope === "operations" ? t("clinic.operationsAssistant.messages.label") : t("clinic.clinicAssistant.messages.label")}
-        tooltip={scope === "operations" ? t("clinic.operationsAssistant.messages.label") : t("clinic.clinicAssistant.messages.label")}
-      />
+      <Tooltip>
+        <ChatConversation.ScrollButton aria-label={t("clinic.assistantWorkspace.latest")} />
+        <Tooltip.Content>{t("clinic.assistantWorkspace.latest")}</Tooltip.Content>
+      </Tooltip>
     </ChatConversation>
   );
 }

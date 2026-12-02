@@ -35,7 +35,7 @@ const prepareShiftTool = "prepare_create_shift";
 const assistantMessageKind = "assistantMessage";
 const turnTimeoutMilliseconds = 30_000;
 
-type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string };
+type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string; selectedRecordId?: string };
 type TurnBody = { agentRunId: string; conversationId: string; result: { messages: { kind: string; content: string }[]; actions: unknown[] } };
 type StreamFrame = { kind: number; delta?: { text?: string; messageId?: string; result?: TurnBody } | null; error?: unknown };
 type StreamState = {
@@ -321,18 +321,32 @@ test("a streamed operations turn shows no prepared action before it completes an
   const seats = 4000 + (parseInt(randomUUID().slice(0, 3), 16) % 900);
   const summary = `پیش‌نویس شیفت ${seats}`;
   const reply = `شیفت آماده بررسی است ${seats}.`;
-  await signIn(page);
-  const streamRequests: string[] = [];
-  page.on("request", (request) => { if (new URL(request.url()).pathname === streamPath) streamRequests.push(request.url()); });
-  await page.goto(ClinicRoutes.Clinic.Assistant, { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("textbox", { name: operationsMessages.composer.label })).toBeVisible({ timeout: 120_000 });
-
-  await sendFromComposer(page, script({
+  const clinic = clinicMessageCatalogs[locale].clinic;
+  const earlierPrompt = clinic.assistantWorkspace.suggestions.items.todaySchedule.prompt;
+  const shiftPrompt = clinic.assistantWorkspace.suggestions.items.addShift.prompt;
+  const earlierReply = Array.from({ length: 28 }, (_, index) => locale === "fa"
+    ? `نوبت ${index + 1} در برنامهٔ مطب ثبت شده است.`
+    : `Appointment ${index + 1} appears on the practice schedule.`).join("\n");
+  const heldTurn = script({
     track,
     steps: [{ hold: gate }],
     calls: [{ tool: prepareShiftTool, arguments: { visibility: "Public", dayOfWeek: "Tuesday", startTime: "05:15", endTime: "06:45", timeZone: "UTC", totalSeats: seats } }],
     result: { messages: [{ kind: assistantMessageKind, content: reply }], actions: [{ capability: "Operations", actionType: "create_shift", summary }] },
-  }));
+  });
+  await signIn(page);
+  const streamRequests: string[] = [];
+  await page.goto(ClinicRoutes.Clinic.Assistant, { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("textbox", { name: operationsMessages.composer.label })).toBeVisible({ timeout: 120_000 });
+  await page.route((url) => url.pathname === streamPath, async (route) => {
+    const body = route.request().postDataJSON() as TurnRequest;
+    const message = body.message === earlierPrompt ? script({ result: messageResult(earlierReply) }) : heldTurn;
+    await route.continue({ postData: JSON.stringify({ ...body, message }) });
+  });
+  await sendFromComposer(page, earlierPrompt);
+  await expect(page.getByText(earlierReply, { exact: true })).toBeVisible({ timeout: turnTimeoutMilliseconds });
+  page.on("request", (request) => { if (new URL(request.url()).pathname === streamPath) streamRequests.push(request.url()); });
+
+  await sendFromComposer(page, shiftPrompt);
 
   // The runner holds the provider silent: the page shows the working state and neither the reply nor any action.
   await expect.poll(async () => (await control(page))[track]?.started, { timeout: turnTimeoutMilliseconds }).toBe(1);
@@ -347,14 +361,66 @@ test("a streamed operations turn shows no prepared action before it completes an
   await expect(page.getByText(reply, { exact: true })).toHaveCount(0);
   expect(streamRequests).toHaveLength(1);
 
+  const transcript = page.getByRole("log");
+  const latestPosition = await transcript.evaluate((element) => element.scrollTop);
+  await transcript.hover();
+  await page.mouse.wheel(0, -600);
+  const jump = page.getByRole("button", { name: clinic.assistantWorkspace.latest });
+  await expect(jump).toBeEnabled();
+  await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBeLessThan(latestPosition - 100);
+  const readingPosition = await transcript.evaluate((element) => element.scrollTop);
   await control(page, [gate]);
   await expect(page.getByText(reply, { exact: true })).toBeVisible({ timeout: turnTimeoutMilliseconds });
   await expect(page.getByText(operationsMessages.reviewTitle, { exact: true }).first()).toBeVisible();
+  expect(await transcript.evaluate((element) => element.scrollTop)).toBeCloseTo(readingPosition, 0);
+  await jump.click();
+  await expect.poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(4);
   await expect(activity).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("agent-stream-reply.png") });
   expect((await control(page))[track]).toEqual({ started: 1, completed: 1, canceled: 0 });
 });
 
+test("the assistant Stop interrupts a held reply with an empty draft and permits a new turn", async ({ page }, testInfo) => {
+  const gate = `gate-${randomUUID()}`;
+  const track = `ui-stop-${randomUUID()}`;
+  const workspace = clinicMessageCatalogs[locale].clinic.assistantWorkspace;
+  const draft = page.getByRole("textbox", { name: operationsMessages.composer.label });
+  const stop = page.getByRole("button", { name: workspace.stop, exact: true });
+  const send = page.getByRole("button", { name: operationsMessages.composer.send, exact: true });
+  const prompt = workspace.suggestions.items.todaySchedule.prompt;
+  const nextPrompt = workspace.suggestions.items.freeSlots.prompt;
+  const heldReply = locale === "fa" ? "فهرست نوبت‌های امروز آماده است." : "Today's appointment list is ready.";
+  const nextReply = locale === "fa" ? "زمان‌های خالی را پیدا کردم." : "I found the available times.";
+  await signIn(page);
+  await page.goto(ClinicRoutes.Clinic.Assistant, { waitUntil: "domcontentloaded" });
+  await expect(draft).toBeVisible({ timeout: 120_000 });
+  await page.route((url) => url.pathname === streamPath, async (route) => {
+    const body = route.request().postDataJSON() as TurnRequest;
+    const result = body.message === prompt
+      ? { track, steps: [{ hold: gate }], result: messageResult(heldReply) }
+      : { result: messageResult(nextReply) };
+    await route.continue({ postData: JSON.stringify({ ...body, message: script(result) }) });
+  });
+  try {
+    await sendFromComposer(page, prompt);
+    await expect.poll(async () => (await control(page))[track]?.started, { timeout: turnTimeoutMilliseconds }).toBe(1);
+    await expect(draft).toHaveValue("");
+    await expect(stop).toBeEnabled();
+    await stop.focus();
+    await page.screenshot({ path: testInfo.outputPath("assistant-stop-running.png") });
+    await stop.press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: operationsMessages.outcomeUnknown })).toBeVisible();
+    await expect.poll(async () => (await control(page))[track], { timeout: turnTimeoutMilliseconds }).toEqual({ started: 1, completed: 0, canceled: 1 });
+    await expect(send).toBeDisabled();
+    await expect(draft).toBeFocused();
+    await page.screenshot({ path: testInfo.outputPath("assistant-stop-outcome.png") });
+    await sendFromComposer(page, nextPrompt);
+    await expect(page.getByText(nextReply, { exact: true })).toBeVisible();
+    await expect(page.getByText(heldReply, { exact: true })).toHaveCount(0);
+  } finally {
+    await control(page, [gate]);
+  }
+});
 
 test("a presented appointment can be selected by keyboard for a contextual follow-up", async ({ page }, testInfo) => {
   const clinic = clinicMessageCatalogs[locale].clinic;
@@ -399,10 +465,14 @@ test("a presented appointment can be selected by keyboard for a contextual follo
   const identity = row.getByText(new RegExp(clinic.assistantSurface.fields[providerField]));
   await expect(identity).toBeVisible();
   expect(await identity.evaluate((details) => details.scrollWidth <= details.clientWidth)).toBe(true);
+  await expect(row).toHaveAttribute("aria-pressed", "false");
   await row.focus();
+  await expect(row).toBeFocused();
   await row.press("Enter");
   await expect(row).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("status").filter({ hasText: fixturePatient })).toBeVisible();
+  const target = page.getByRole("group", { name: clinic.assistantWorkspace.context });
+  await expect(target).toContainText(fixturePatient);
+  await expect(target).not.toContainText(clinic.assistantSurface.fields.timeZone);
   await page.screenshot({ path: testInfo.outputPath("appointment-context.png"), animations: "disabled" });
 
   await sendFromComposer(page, followUp);
@@ -410,6 +480,7 @@ test("a presented appointment can be selected by keyboard for a contextual follo
   expect(contextualRequest).toMatchObject({
     agentKey: operationsAgentKey,
     conversationId: expect.any(String),
+    selectedRecordId: reservationId,
     message: labels.request.replace("{reference}", reservationId).replace("{message}", followUp),
   });
   await expect(page.getByText(followUp, { exact: true })).toBeVisible();

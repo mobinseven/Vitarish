@@ -63,23 +63,32 @@ export function AgentChatWorkspace({ children, composer, header, history, notice
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
+    const container = element.closest<HTMLElement>("[data-vitarish-layout='page-container']");
+    const scroller = element.closest<HTMLElement>("[data-vitarish-scroll-owner='workspace']");
+    const viewport = window.visualViewport;
     const measure = () => {
-      const container = element.closest<HTMLElement>("[data-vitarish-layout='page-container']");
       const bottomGap = container ? Number.parseFloat(getComputedStyle(container).paddingBlockEnd) || 0 : 0;
-      const scroller = element.closest<HTMLElement>("[data-vitarish-scroll-owner='workspace']");
       const top = element.getBoundingClientRect().top + (scroller?.scrollTop ?? 0);
-      setBlockSize(`calc(100dvh - ${Math.max(0, top + bottomGap)}px)`);
+      const viewportBottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+      setBlockSize(`${Math.max(0, Math.floor(viewportBottom - top - bottomGap))}px`);
     };
     measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    if (scroller) observer?.observe(scroller);
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    viewport?.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      viewport?.removeEventListener("resize", measure);
+    };
   }, []);
   return (
     <div
       ref={root}
       className={`flex min-h-0 flex-col gap-4 ${blockSize ? "flex-none" : "flex-1"}`}
       data-vitarish-layout="agent-chat-workspace"
-      style={blockSize ? { blockSize, minBlockSize: "24rem" } : undefined}
+      style={blockSize ? { blockSize } : undefined}
     >
       {header}
       <div className="flex min-h-0 flex-1 gap-4">

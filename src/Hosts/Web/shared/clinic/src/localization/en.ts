@@ -240,6 +240,7 @@ export const clinicEnMessages = {
       patient: "Working with {patient}",
       running: "The clinic assistant is working…",
       error: "The clinic assistant request could not be completed. Your reviewed actions remain unchanged.",
+      outcomeUnknown: "The result of your last request did not arrive, and it may have been completed. Check this conversation and the patient record before asking again.",
       actionError: "The action could not be updated. Review it and try again.",
       actionUnavailable: "This action type cannot be reviewed in this client.",
       procedureChange: {
@@ -252,7 +253,6 @@ export const clinicEnMessages = {
       composer: { label: "Message to the clinic assistant", placeholder: "Describe what you want to do for this patient…", send: "Send message" },
       messages: { label: "Clinic assistant conversation", assistant: "Assistant", information: "Information", missing: "More information needed", failure: "Failure" },
       status: { proposed: "Proposed", confirming: "Confirming", completed: "Completed", rejected: "Rejected", expired: "Expired", failed: "Failed" },
-      completionId: "Completion: {id}",
       actions: { confirmAppointment: "Confirm appointment", confirmPrescription: "Confirm prescription", confirmClinicalEvent: "Confirm clinical event", reject: "Reject", reset: "Start a new conversation", resetTitle: "Start a new conversation?", resetDescription: "This will delete the current conversation and its history.", resetError: "The conversation could not be reset. Please try again." },
       fields: { date: "Date", startTime: "Start time", duration: "Duration", appointmentType: "Appointment type", service: "Service", practitioner: "Practitioner", description: "Description", warnings: "Warnings", expiration: "Expiration", template: "Template", templateVersion: "Template version", coverage: "Insurance coverage", medication: "Medication or requested item", dose: "Dose", frequency: "Frequency", route: "Route", instructions: "Instructions", procedure: "Procedure", visitNumber: "Visit or session number", eventType: "Event type", completionStatus: "Completion status", performedAt: "Performed date and time", observations: "Clinician-authored observations", diagnosis: "Clinician-authored diagnosis", plan: "Plan or follow-up", narrative: "Narrative", attachments: "Attachments" },
     },
@@ -287,6 +287,8 @@ export const clinicEnMessages = {
       newConversationError: "The conversation could not be deleted. Please try again.",
       running: "The assistant is working…",
       stop: "Stop waiting for this reply",
+      stopping: "Stopping this reply…",
+      context: "Current assistant context",
       stopped: "Stopped. Anything the assistant already did is kept.",
       appointmentContext: {
         unavailable: "Unavailable",
@@ -295,14 +297,8 @@ export const clinicEnMessages = {
         clear: "Clear selected appointment",
         request: "For my follow-up, use the authorized appointment with reservation ID {reference}. My question: {message}",
       },
-      todayCount: {
-        label: "Today's appointment count",
-        one: "You have {count} appointment today.",
-        other: "You have {count} appointments today.",
-        error: "Today's appointment count could not be loaded. Try again.",
-      },
       copy: "Copy reply",
-      nowAbout: "Now about {patient}",
+      latest: "Jump to latest",
       backToClinic: "Back to the clinic",
       continuing: {
         title: "Continuing your earlier conversation",
@@ -328,6 +324,7 @@ export const clinicEnMessages = {
       },
     },
     assistantSurface: {
+      unknownStatus: "Unknown status",
       fields: {
         patientName: "Patient",
         serviceName: "Service",
