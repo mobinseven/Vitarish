@@ -11,6 +11,7 @@ export declare const twoHostE2eLocaleEnvironmentKey: string;
 export declare const twoHostE2eOwnerUsernameEnvironmentKey: string;
 export declare const twoHostE2ePasswordEnvironmentKey: string;
 export declare const twoHostE2eAgentSharedSecretEnvironmentKey: string;
+export declare const twoHostE2eSignedCallbackFixtureEnvironmentKey: string;
 export declare const twoHostE2eAccountDeletionClientIp: string;
 export declare const twoHostE2eForwardedForHeaderName: string;
 export declare const twoHostE2eClinicOrigin: string;

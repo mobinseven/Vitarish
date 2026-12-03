@@ -4,6 +4,8 @@
  * with usage, tool errors, model resolution per round and structured output.
  */
 import { NextRequest } from "next/server";
+import { signAgentCallback } from "../../../../../../../../tests/e2e/agentCallback";
+import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eSignedCallbackFixtureEnvironmentKey } from "../../../../../../../../scripts/two-host-e2e-artifacts.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface ScriptedRound {
@@ -72,12 +74,24 @@ interface RunOptions {
   result?: boolean;
   answerStream?: boolean;
   attempt?: number;
+  signedCallback?: SignedCallbackFixture;
 }
+interface SignedCallbackFixture {
+  url: string;
+  envelope: Record<string, unknown>;
+  toolName: string;
+  validArguments: { from: string; to: string };
+  surgeryId: string;
+}
+
 function runRequest(path: string, options: RunOptions = {}): NextRequest {
   const now = new Date();
+  const fixture = options.signedCallback;
   const tools = options.withTool === false
     ? []
-    : [{ name: toolName, description: "lookup", parametersJsonSchema: JSON.stringify({ type: "object", properties: {}, additionalProperties: false }) }];
+    : fixture ? [{ name: fixture.toolName, description: "Read the surgery calendar", parametersJsonSchema: JSON.stringify({
+      type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"], additionalProperties: false,
+    }) }] : [{ name: toolName, description: "lookup", parametersJsonSchema: JSON.stringify({ type: "object", properties: {}, additionalProperties: false }) }];
   return new NextRequest(`http://localhost/api/internal/intelligence-agent/${path}`, {
     method: "POST",
     headers: { authorization: `Bearer ${sharedSecret}`, "content-type": "application/json" },
@@ -91,7 +105,7 @@ function runRequest(path: string, options: RunOptions = {}): NextRequest {
       tools,
       answerStream: options.answerStream ? { messageId: "answer-1", fieldPath: [answerField] } : undefined,
       attempt: options.attempt,
-      executionEnvelope: {
+      executionEnvelope: fixture?.envelope ?? {
         version: 1, executionId: "execution-1", agentKey: "agent", tenantId: practiceId, practiceId,
         subjectKind: "practice", subjectId: practiceId, authenticatedUserId: "user", conversationId: "conversation",
         toolCallId: "", toolName: "", credentialVersion: 1, expiresAt: new Date(now.getTime() + 60_000).toISOString(),
@@ -99,8 +113,8 @@ function runRequest(path: string, options: RunOptions = {}): NextRequest {
         currentUtc: now.toISOString(), currentLocal: now.toISOString(), permissions: ["read"],
       },
       limits: { maxIterations: 6, maxToolCalls: options.maxToolCalls ?? 2, maxTokens, effectiveTimeout: "00:01:00" },
-      callbackUrl: "http://localhost/callback",
-      callbackCredential: "credential",
+      callbackUrl: fixture?.url ?? "http://localhost/callback",
+      callbackCredential: fixture ? signAgentCallback(process.env[twoHostE2eAgentSharedSecretEnvironmentKey]!, { ...fixture.envelope }) : "credential",
     }),
   });
 }
@@ -271,5 +285,43 @@ describe("agent runtime against the real Agents SDK Runner", () => {
       expect(response.status).toBe(400);
     }
     expect(scenario.calls).toBe(0);
+  });
+});
+
+const signedCallbackFixture = process.env[twoHostE2eSignedCallbackFixtureEnvironmentKey];
+
+describe.skipIf(!signedCallbackFixture)("signed Clinic callback", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each(transports)("%s delivers rejected and verified results through the real callback", async (transport) => {
+    vi.stubEnv("AGENT_RUNTIME_SHARED_SECRET", sharedSecret);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const fixture = JSON.parse(signedCallbackFixture!) as SignedCallbackFixture;
+    for (const mode of ["valid", "rejected", "corrected"] as const) {
+      scenario.inputs = [];
+      scenario.calls = 0;
+      const envelope = { ...fixture.envelope, executionId: crypto.randomUUID() };
+      const call = (callId: string, args: SignedCallbackFixture["validArguments"]) => ({
+        ...toolCall(callId), name: fixture.toolName, arguments: JSON.stringify(args),
+      });
+      const good = call("verified", fixture.validArguments);
+      const bad = call("rejected", { ...fixture.validArguments, from: "invalid date" });
+      const reply = mode === "rejected" ? "I could not complete the calendar check." : "I verified the calendar.";
+      scenario.rounds = [
+        { output: [mode === "valid" ? good : bad], totalTokens: 10 },
+        ...(mode === "corrected" ? [{ output: [good], totalTokens: 10 }] : []),
+        { output: [message(reply)], totalTokens: 10 },
+      ];
+      expect(await run(transport, { signedCallback: { ...fixture, envelope } })).toMatchObject({ isSuccess: true, output: reply });
+      if (mode !== "valid") expect(JSON.stringify(scenario.inputs[1])).toContain("from must be an ISO 8601 date and time with an offset.");
+      if (mode !== "rejected") expect(JSON.stringify(scenario.inputs.at(-1))).toContain(fixture.surgeryId);
+      expect(console.info).toHaveBeenCalledWith("Agent run completed", expect.objectContaining({
+        executionId: envelope.executionId,
+        toolFailures: mode === "valid" ? 0 : 1,
+      }));
+    }
   });
 });

@@ -111,10 +111,10 @@ public sealed class AssistantToolDispatcher(
                 using JsonDocument arguments = JsonDocument.Parse(call.ArgumentsJson);
                 ValidateValue(arguments.RootElement, schema.RootElement);
             }
-            catch (JsonException)
+            catch (Exception exception) when (exception is JsonException or AssistantToolInputException)
             {
                 if (logger is not null) AssistantTelemetry.ToolRejected(logger, call.Name, capability, "arguments_invalid", context.ExecutionId, call.Id);
-                return InvalidArguments(call.Id);
+                return InvalidArguments(call.Id, exception);
             }
             Stopwatch stopwatch = Stopwatch.StartNew();
             try
@@ -131,14 +131,14 @@ public sealed class AssistantToolDispatcher(
             {
                 throw;
             }
-            catch (Exception exception) when (exception is JsonException or FormatException or KeyNotFoundException)
+            catch (Exception exception) when (exception is AssistantToolInputException or JsonException or FormatException or KeyNotFoundException)
             {
                 // The model's arguments could not be read. Say why, so the model can correct the call.
                 if (logger is not null)
                 {
                     AssistantTelemetry.ToolFailed(logger, call.Name, capability, exception.GetType().Name, stopwatch.ElapsedMilliseconds, context.ExecutionId, call.Id);
                 }
-                return InvalidArguments(call.Id);
+                return InvalidArguments(call.Id, exception);
             }
             catch (Exception exception)
             {
@@ -160,21 +160,22 @@ public sealed class AssistantToolDispatcher(
                 : subjectKind == trusted.SubjectKind) &&
             execution.Metadata.TryGetValue("authenticatedUserId", out string? userId) && userId == trusted.AuthenticatedUserId;
 
-        private static AgentToolResult InvalidArguments(string callId) =>
-            new(callId, JsonSerializer.Serialize(new AssistantToolArgumentError(InvalidArgumentsMessage),
+        private static AgentToolResult InvalidArguments(string callId, Exception exception) =>
+            new(callId, JsonSerializer.Serialize(new AssistantToolArgumentError(
+                exception is AssistantToolInputException input ? input.Message : InvalidArgumentsMessage),
                 AssistantToolErrorJsonSerializerContext.Default.AssistantToolArgumentError), true);
 
         private static void ValidateValue(JsonElement value, JsonElement schema)
         {
             if (schema.TryGetProperty("type", out JsonElement type) && !MatchesType(value, type.GetString()))
             {
-                throw new JsonException("Clinic assistant tool arguments do not match the declared type.");
+                throw new AssistantToolInputException("Clinic assistant tool arguments do not match the declared type.");
             }
 
             if (schema.TryGetProperty("enum", out JsonElement allowed) &&
                 !allowed.EnumerateArray().Any(item => JsonElement.DeepEquals(item, value)))
             {
-                throw new JsonException("Clinic assistant tool arguments contain a value outside the declared enum.");
+                throw new AssistantToolInputException("Clinic assistant tool arguments contain a value outside the declared enum.");
             }
 
             if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out JsonElement itemSchema))
@@ -198,7 +199,7 @@ public sealed class AssistantToolDispatcher(
                 {
                     if (property.GetString() is not { } name || !argumentNames.Contains(name))
                     {
-                        throw new JsonException("Clinic assistant tool arguments are missing a required property.");
+                        throw new AssistantToolInputException("Clinic assistant tool arguments are missing a required property.");
                     }
                 }
             }
@@ -211,7 +212,7 @@ public sealed class AssistantToolDispatcher(
                     : [];
                 if (!argumentNames.IsSubsetOf(definedNames))
                 {
-                    throw new JsonException("Clinic assistant tool arguments contain an unknown property.");
+                    throw new AssistantToolInputException("Clinic assistant tool arguments contain an unknown property.");
                 }
             }
 

@@ -10,6 +10,7 @@ export const twoHostE2eLocaleEnvironmentKey = "VITARISH_E2E_LOCALE";
 export const twoHostE2eOwnerUsernameEnvironmentKey = "VITARISH_E2E_USERNAME";
 export const twoHostE2ePasswordEnvironmentKey = "VITARISH_E2E_PASSWORD";
 export const twoHostE2eAgentSharedSecretEnvironmentKey = "VITARISH_E2E_AGENT_SHARED_SECRET";
+export const twoHostE2eSignedCallbackFixtureEnvironmentKey = "VITARISH_E2E_SIGNED_CALLBACK_FIXTURE";
 export const twoHostE2eAccountDeletionClientIp = "198.51.100.241";
 export const twoHostE2eForwardedForHeaderName = "X-Forwarded-For";
 export const twoHostE2eClinicOrigin = "http://localhost:3005";
