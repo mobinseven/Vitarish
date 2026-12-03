@@ -20,6 +20,7 @@ import {
   twoHostE2eAgentSharedSecretEnvironmentKey,
   twoHostE2eArtifactDirectoryEnvironmentKey,
   twoHostE2eClinicOrigin,
+  twoHostE2eResearchSearchOriginEnvironmentKey,
   twoHostE2eGrepEnvironmentKey,
   twoHostE2eLocaleEnvironmentKey,
   twoHostE2eFileTransferAuditKeyEnvironmentKey,
@@ -354,7 +355,30 @@ function withSystemCa(nodeOptions = "") {
   return /(^|\s)--use-system-ca(\s|$)/.test(nodeOptions) ? nodeOptions : `${nodeOptions} --use-system-ca`.trim();
 }
 
+async function checkResearchSearch() {
+  const configuredOrigin = process.env[twoHostE2eResearchSearchOriginEnvironmentKey];
+  if (configuredOrigin === undefined) return;
+  const origin = new URL(configuredOrigin);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname) ||
+      !["http:", "https:"].includes(origin.protocol) || origin.pathname !== "/" ||
+      origin.username || origin.password || origin.search || origin.hash) {
+    throw new Error("The research E2E search origin must be a local Elasticsearch listener.");
+  }
+  try {
+    const health = new URL("/_cluster/health?wait_for_status=yellow&timeout=5s", origin);
+    const response = await fetch(health, { signal: AbortSignal.timeout(8000), redirect: "error" });
+    if (!response.ok || response.headers.get("x-elastic-product") !== "Elasticsearch") {
+      throw new Error();
+    }
+    const result = await response.json();
+    if (result.timed_out || !["yellow", "green"].includes(result.status)) throw new Error();
+  } catch {
+    throw new Error("The disposable Elasticsearch instance is unavailable or unhealthy.");
+  }
+}
+
 async function run() {
+  await checkResearchSearch();
   const configuredProofScreenshotPath = process.env[twoHostE2eProofScreenshotEnvironmentKey];
   const proofScreenshotPath = configuredProofScreenshotPath
     ? resolve(configuredProofScreenshotPath)
