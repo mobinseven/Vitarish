@@ -151,9 +151,10 @@ public sealed class AssistantSecurityRegressionTests
                 new Dictionary<string, string> { [handler.Definition.Name] = "Appointments" })
             .Single();
 
-        Func<Task> invalid = () => guarded.ExecuteAsync(
+        AgentToolResult invalid = await guarded.ExecuteAsync(
             new AgentToolCall("call-1", "appointments_list", "{}"), execution);
-        await invalid.Should().ThrowAsync<JsonException>().WithMessage("*missing a required property*");
+        invalid.IsError.Should().BeTrue();
+        invalid.Output.Should().Contain("missing a required property");
         handler.ExecutionCount.Should().Be(0);
     }
 

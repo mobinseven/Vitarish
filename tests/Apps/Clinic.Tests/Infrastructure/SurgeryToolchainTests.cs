@@ -7,6 +7,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Vitarish.Clinic.Application.Abstractions;
+using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Assistant.Policies;
+using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Surgery;
+using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Clinic.Domain.Models;
 using Vitarish.Clinic.Domain.Surgery;
 using Vitarish.Clinic.Infrastructure.Data;
@@ -555,6 +561,57 @@ public sealed class SurgeryToolchainTests
         SurgeryConflict shared = conflicts.Single(conflict => conflict.Entry.Surgery.Id == sharedMemberId);
         shared.Reasons.Should().Equal(SurgeryConflictReason.SharedTeamMember);
         shared.SharedTeamUserIds.Should().Equal("u1");
+
+        IAgentTool handler = new FindSurgeryConflictsAssistantTool(SurgeryAssistantActions.OperationsConflictsTool, toolchain);
+        AssistantContext scope = new(TenantId, Guid.Empty, "owner", new HashSet<string>(),
+            AssistantOperationsScope.TenantOwnerRole, "en", "UTC", "conversation", SubjectKind: "practice");
+        AgentExecutionContext execution = new("run", new Dictionary<string, string>
+        {
+            ["practiceId"] = scope.PracticeId,
+            ["patientId"] = scope.PatientId.ToString("D"),
+            ["subjectKind"] = scope.SubjectKind,
+            ["authenticatedUserId"] = scope.AuthenticatedUserId
+        });
+        AssistantToolDispatcher dispatcher = new(new AssistantCapabilityRegistry([], new(), new(), []));
+        string name = handler.Definition.Name;
+        Dictionary<string, string> capability = new() { [name] = SurgeryAssistantActions.OperationsCapability };
+        IAgentTool tool = dispatcher.CreateGuardedTools(scope, execution, [handler], capability).Single();
+
+        AgentToolCall call = new("call", name, $$"""{"scheduledAt":"{{Now:O}}","durationMinutes":60,"location":"OR 2","excludeSurgeryId":"{{excludedId:D}}"}""");
+        AgentToolResult found = await tool.ExecuteAsync(call, execution);
+        found.IsError.Should().BeFalse();
+        found.Output.Should().Contain(sameLocationId.ToString("D")).And.NotContain(otherTenantId.ToString("D"));
+
+        AgentToolResult empty = await tool.ExecuteAsync(call with { ArgumentsJson = $$"""{"scheduledAt":"{{Now:O}}","location":"OR 99"}""" }, execution);
+        empty.IsError.Should().BeFalse();
+        using JsonDocument emptyResult = JsonDocument.Parse(empty.Output);
+        emptyResult.RootElement.GetProperty("conflicts").GetArrayLength().Should().Be(0);
+
+        foreach (string invalid in new[] { """{"scheduledAt":"invalid-private-value"}""", "{}", $$"""{"scheduledAt":"{{Now:O}}","excludeSurgeryId":"invalid-private-value"}""" })
+        {
+            AgentToolResult rejected = await tool.ExecuteAsync(call with { ArgumentsJson = invalid }, execution);
+            rejected.IsError.Should().BeTrue();
+            rejected.Output.Should().NotContain("invalid-private-value");
+        }
+
+        IAgentTool calendarHandler = new ListOperationsSurgeriesAssistantTool(toolchain);
+        string calendarName = calendarHandler.Definition.Name;
+        capability.Add(calendarName, SurgeryAssistantActions.OperationsCapability);
+        IAgentTool calendar = dispatcher.CreateGuardedTools(scope, execution, [calendarHandler], capability).Single();
+        AgentToolResult invalidRange = await calendar.ExecuteAsync(
+            new("calendar-call", calendarName, $$"""{"from":"invalid-private-value","to":"{{Now:O}}"}"""), execution);
+        invalidRange.IsError.Should().BeTrue();
+        invalidRange.Output.Should().NotContain("invalid-private-value");
+
+        IAgentTool denied = dispatcher.CreateGuardedTools(scope with { Role = "staff" }, execution, [handler], capability).Single();
+        Func<Task> deniedCall = () => denied.ExecuteAsync(call, execution);
+        await deniedCall.Should().ThrowAsync<UnauthorizedAccessException>();
+        Func<Task> outOfScope = () => tool.ExecuteAsync(call, execution with { ExecutionId = "different-run" });
+        await outOfScope.Should().ThrowAsync<InvalidOperationException>();
+
+        db.ChangeTracker.HasChanges().Should().BeFalse();
+        (await db.SurgeryViews.AsNoTracking().CountAsync()).Should().Be(6);
+        projectObjects.VerifyNoOtherCalls();
     }
 
     [Fact]

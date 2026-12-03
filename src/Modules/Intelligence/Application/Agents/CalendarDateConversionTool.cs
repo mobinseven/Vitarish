@@ -11,13 +11,18 @@ public sealed class CalendarDateConversionTool : IUniversalIntelligenceAgentTool
 {
     public const string Name = "convert_calendar_date";
 
+    private const string DateProperty = "date";
+    private const string SourceCalendarProperty = "sourceCalendar";
+    private const string Gregorian = "gregorian";
+    private const string Persian = "persian";
+
     private static readonly PersianCalendar PersianCalendar = new();
 
     public AgentToolDefinition Definition { get; } = new(
         Name,
         "Convert an exact date between Gregorian and Persian calendars. Always use this tool instead of calculating calendar conversions.",
-        """
-        {"type":"object","properties":{"date":{"type":"string","description":"Date in yyyy-MM-dd format using the source calendar."},"sourceCalendar":{"type":"string","enum":["gregorian","persian"]}},"required":["date","sourceCalendar"],"additionalProperties":false}
+        $$$"""
+        {"type":"object","properties":{"{{{DateProperty}}}":{"type":"string","description":"Date in yyyy-MM-dd format using the source calendar."},"{{{SourceCalendarProperty}}}":{"type":"string","enum":["{{{Gregorian}}}","{{{Persian}}}"]}},"required":["{{{DateProperty}}}","{{{SourceCalendarProperty}}}"],"additionalProperties":false}
         """);
 
     public Task<AgentToolResult> ExecuteAsync(
@@ -30,12 +35,20 @@ public sealed class CalendarDateConversionTool : IUniversalIntelligenceAgentTool
         try
         {
             using JsonDocument arguments = JsonDocument.Parse(call.ArgumentsJson);
-            string date = NormalizeDigits(arguments.RootElement.GetProperty("date").GetString() ?? "");
-            string sourceCalendar = arguments.RootElement.GetProperty("sourceCalendar").GetString() ?? "";
+            JsonElement root = arguments.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(DateProperty, out JsonElement dateValue) || dateValue.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(SourceCalendarProperty, out JsonElement calendarValue) || calendarValue.ValueKind != JsonValueKind.String)
+            {
+                throw new FormatException("Calendar conversion requires a date and a source calendar.");
+            }
+
+            string date = NormalizeDigits(dateValue.GetString()!);
+            string sourceCalendar = calendarValue.GetString()!;
             DateOnly gregorian = sourceCalendar switch
             {
-                "gregorian" => ParseGregorian(date),
-                "persian" => ParsePersian(date),
+                Gregorian => ParseGregorian(date),
+                Persian => ParsePersian(date),
                 _ => throw new FormatException("sourceCalendar must be gregorian or persian.")
             };
 

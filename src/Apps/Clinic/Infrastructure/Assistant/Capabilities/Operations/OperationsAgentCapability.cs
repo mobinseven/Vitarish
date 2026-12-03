@@ -89,7 +89,7 @@ public abstract class OperationsTool(IAppointmentSchedulingAgentCapability sched
         value.ValueKind == JsonValueKind.String &&
         DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateOnly date)
             ? date
-            : throw new JsonException($"{name} must be a Gregorian date written as yyyy-MM-dd; convert other calendars with {CalendarDateConversionTool.Name} first.");
+            : throw new AssistantToolInputException($"{name} must be a Gregorian date written as yyyy-MM-dd; convert other calendars with {CalendarDateConversionTool.Name} first.");
     protected static int? OptionalInt(JsonElement args, string name) => args.TryGetProperty(name, out JsonElement value) ? value.GetInt32() : null;
     protected static string? OptionalString(JsonElement args, string name) => args.TryGetProperty(name, out JsonElement value) ? value.GetString() : null;
     protected static string Candidate(JsonElement args) => args.GetProperty("candidateToken").GetString() ?? throw new JsonException("candidateToken is required.");
