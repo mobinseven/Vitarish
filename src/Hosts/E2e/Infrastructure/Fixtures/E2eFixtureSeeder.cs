@@ -25,7 +25,12 @@ using Vitarish.Communications.Domain.Entities;
 using Vitarish.Communications.Domain.Enums;
 using Vitarish.Communications.Infrastructure.Data;
 using MediatR;
+using Vitarish.Audit.Domain;
+using Vitarish.Audit.Server;
+using Vitarish.Clinic.Application;
 using Vitarish.Clinic.Application.Commands.Patients;
+using Vitarish.Clinic.Application.Research;
+using Vitarish.Modules.Base.Core.BackgroundJobs;
 using Vitarish.Clinic.Domain.Models;
 using Vitarish.Clinic.Infrastructure.Data;
 using Vitarish.Sea.Infrastructure.Data;
@@ -76,6 +81,8 @@ internal static class E2eFixtureSeeder
     public const string PatientName = "E2E Patient";
     public const string PatientFirstName = "E2E";
     public const string PatientLastName = "Patient";
+    private const string ResearchChartNote = "Synthetic research note for the fixture practice.";
+    private static readonly Guid TenantAResearchPatientId = Guid.Parse("2d7a3eb9-1d47-4c63-9a45-19d7e6a0fb18");
     private static readonly Guid TenantAId = Guid.Parse("9c8b6b3a-7d6e-4f75-a88d-7d3f5b1b0f92");
     private static readonly Guid TenantBId = Guid.Parse("b2d2e4a1-2fd8-4781-8d9f-6c96f2a5e7b4");
     private const string TenantAFileChecksum = "720B672F1CF84CDE6F1788EECF15D8FA940BBEE7D6610D1B2E2546E85969A726";
@@ -351,7 +358,7 @@ internal static class E2eFixtureSeeder
         requestContext.SetContext("e2e", null, ownerId.ToString(), tenant.Id.ToString(), user.Id);
 
         Console.WriteLine("E2E fixture seeding: preparing tenant A resources.");
-        Guid patientId = Guid.Parse("2d7a3eb9-1d47-4c63-9a45-19d7e6a0fb18");
+        Guid patientId = TenantAResearchPatientId;
         // In the product a patient is a procedure project; the clinic patient view is derived from it.
         SeaDbContext sea = scope.ServiceProvider.GetRequiredService<SeaDbContext>();
         await SeedPatientAsync(
@@ -367,9 +374,12 @@ internal static class E2eFixtureSeeder
                 LastName = PatientLastName,
                 Email = "patient@example.test",
                 Phone = "+989000000000",
+                ClinicalNotes = ResearchChartNote,
                 Tags = ["افزایش قد", "پیگیری"]
             },
             cancellationToken);
+
+        await E2eResearchAttachment.SeedAsync(scope.ServiceProvider, tenant.Id.ToString(), patientId, cancellationToken);
 
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         DayOfWeek dayOfWeek = today.DayOfWeek;
@@ -737,6 +747,103 @@ internal static class E2eFixtureSeeder
 
         await SeedTaminDrugCatalogAsync(scope.ServiceProvider.GetRequiredService<ISender>(), cancellationToken);
         await SeedAppointmentProofTenantAsync(services, password, cancellationToken);
+    }
+
+    internal static async Task RunResearchBackfillsAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        // The worker runs after fixture writes and outside the seeder's HTTP actor context.
+        foreach (Guid tenantId in new[] { TenantAId, TenantBId })
+        {
+            await using AsyncServiceScope scope = services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<IBackgroundRequestContextWriter>().SetContext(new(
+                TenantBackgroundExecutor.BackgroundAuthority, ClinicTenant.AppId,
+                OwnerId: null, TenantId: tenantId.ToString(),
+                ResourceId: RunResearchBackfill.BackgroundResource, RequestId: Guid.NewGuid().ToString()));
+
+            var backfill = scope.ServiceProvider.GetRequiredService<RunResearchBackfill>();
+            var status = await backfill.ExecuteAsync(tenantId, cancellationToken);
+            var store = scope.ServiceProvider.GetRequiredService<IResearchBackfillStore>();
+            var chartCheckpoint = await store.LoadAsync(tenantId, ResearchSourceKind.Chart, cancellationToken);
+            if (status != ResearchInventoryReplayStatus.Current || chartCheckpoint?.Cursor.AfterId is null)
+            {
+                throw new InvalidOperationException("Synthetic research inventory did not stage the seeded charts.");
+            }
+
+            if (tenantId == TenantAId)
+            {
+                await VerifyResearchFixtureReadAsync(scope.ServiceProvider, chartCheckpoint, cancellationToken);
+            }
+        }
+    }
+
+    private static async Task VerifyResearchFixtureReadAsync(
+        IServiceProvider services, ResearchBackfillCheckpoint checkpoint, CancellationToken cancellationToken)
+    {
+        var inventory = services.GetRequiredService<IResearchInventory>();
+        var charts = await inventory.ReadSourcesAsync(ResearchSourceKind.Chart, null, 500, cancellationToken);
+        var source = charts.Single(chart => chart.Id == TenantAResearchPatientId && chart.PatientId == chart.Id);
+        var revision = new ResearchSourceRevision(checkpoint.Cursor.Watermark, source);
+        var provider = services.GetRequiredService<E2eResearchDecisionProvider>();
+        var reader = services.GetRequiredService<ReadResearchSource>();
+        ResearchDecisionScope scope = revision.RetrievalScope();
+
+        provider.Enroll(scope, ResearchDecisionStatus.Revoked, "revoked-before-content");
+        if (await reader.ExecuteAsync(revision, cancellationToken) is not
+            ResearchSourceReadResult.Blocked { Status: ResearchSourceReadStatus.DecisionRequired })
+        {
+            throw new InvalidOperationException("Revoked synthetic research decision did not block access.");
+        }
+
+        provider.Enroll(scope, ResearchDecisionStatus.Approved, "approved-chart");
+        if (await reader.ExecuteAsync(revision, cancellationToken) is not
+            ResearchSourceReadResult.Content { Text: ResearchChartNote })
+        {
+            throw new InvalidOperationException("Synthetic research worker could not read the staged chart.");
+        }
+
+        var attachments = await inventory.ReadSourcesAsync(ResearchSourceKind.Attachment, null, 500, cancellationToken);
+        var attachment = attachments.Single(candidate =>
+            candidate.Id == E2eResearchAttachment.AttachmentId && candidate.PatientId == TenantAResearchPatientId);
+        var attachmentRevision = new ResearchSourceRevision(checkpoint.Cursor.Watermark, attachment);
+        ResearchDecisionScope attachmentScope = attachmentRevision.RetrievalScope();
+
+        provider.Enroll(attachmentScope, ResearchDecisionStatus.Approved, "attachment-source-only");
+        if (await reader.ExecuteAsync(attachmentRevision, cancellationToken) is not
+            ResearchSourceReadResult.Blocked { Status: ResearchSourceReadStatus.Unavailable })
+        {
+            throw new InvalidOperationException("Attachment without an exact file grant was readable.");
+        }
+
+        provider.Enroll(attachmentScope, ResearchDecisionStatus.Approved, "approved-attachment", E2eResearchAttachment.FileId);
+        if (await reader.ExecuteAsync(attachmentRevision, cancellationToken) is not
+            ResearchSourceReadResult.Content { Text: E2eResearchAttachment.Text })
+        {
+            throw new InvalidOperationException("Synthetic stored attachment did not yield its verified text.");
+        }
+
+        var audit = services.GetRequiredService<AuditDbContext>();
+        var decisions = await audit.SecurityAuditEvents.AsNoTracking()
+            .Where(record => record.TenantId == checkpoint.Cursor.Watermark.PracticeId &&
+                record.EventName == SecurityAuditEventCatalog.ResearchDecisionEvent)
+            .ToListAsync(cancellationToken);
+        if (decisions.Count != 4 ||
+            decisions.Count(record => record.Outcome == SecurityAuditOutcome.Denied) != 1 ||
+            decisions.Count(record => record.Outcome == SecurityAuditOutcome.Succeeded) != 3 ||
+            decisions.Any(record => record.SubjectId is not null || record.ResourceName is not null ||
+                record.ResourceNameHash?.Length != SecurityAuditEvent.MaximumResourceNameHashLength))
+        {
+            throw new InvalidOperationException("Synthetic decisions were not recorded with redacted provenance.");
+        }
+
+        string resource = FileTransferAuditContract.ResourcePrefix + E2eResearchAttachment.FileId.ToString("N");
+        int successfulFileReads = await audit.SecurityAuditEvents.CountAsync(record =>
+            record.TenantId == checkpoint.Cursor.Watermark.PracticeId &&
+            record.EventName == SecurityAuditEventCatalog.ExportEvent &&
+            record.Outcome == SecurityAuditOutcome.Succeeded && record.Resource == resource, cancellationToken);
+        if (successfulFileReads != 1)
+        {
+            throw new InvalidOperationException("Expected one audited read of the verified synthetic file.");
+        }
     }
 
     private static async Task SeedAppointmentProofTenantAsync(

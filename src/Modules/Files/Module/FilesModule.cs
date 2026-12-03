@@ -65,6 +65,7 @@ public class FilesModule : Modules.Base.Core.Module, IFilesModule
         _ = services.AddSingleton<IObjectStorageService, AwsS3ObjectStorageService>();
         _ = services.AddScoped<IFilesService, FilesService>();
         _ = services.AddScoped<IFileIntegrityService, FileIntegrityService>();
+        _ = services.AddScoped<IBoundedVerifiedFileReader, BoundedVerifiedFileReader>();
         _ = services.AddOptions<FileTransferAuditKeyOptions>()
             .BindConfiguration(FileTransferAuditKeyOptions.SectionName)
             .ValidateOnStart();

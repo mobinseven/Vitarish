@@ -8,6 +8,8 @@ namespace Vitarish.Files.Domain.Models;
 /// </summary>
 public static class FileTransferPolicy
 {
+    public const string WordDocumentContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
     public const long MaximumContentBytes = 512L * 1024L * 1024L;
     public const long MaximumMultipartRequestBytes = MaximumContentBytes + 128L * 1024L;
 
@@ -28,7 +30,7 @@ public static class FileTransferPolicy
         new("video/quicktime", [".mov"], FileSignature.QuickTime),
         new("video/webm", [".webm"], FileSignature.WebM),
         new("application/pdf", [".pdf"], FileSignature.Pdf),
-        new("application/vnd.openxmlformats-officedocument.wordprocessingml.document", [".docx"], FileSignature.OfficeOpenXml),
+        new(WordDocumentContentType, [".docx"], FileSignature.OfficeOpenXml),
         new("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", [".xlsx"], FileSignature.OfficeOpenXml)
     ];
 

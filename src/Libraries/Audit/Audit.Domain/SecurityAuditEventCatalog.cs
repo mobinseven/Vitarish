@@ -96,6 +96,8 @@ public static class SecurityAuditEventCatalog
     public const string ExportOperation = "data.export";
     public const string IntegrityVerificationOperation = "data.integrity.verify";
     public const string ManagementEvent = "security.management.operation";
+    public const string ResearchDecisionEvent = "security.research.decision";
+    public const string ResearchDecisionOperation = "research.decision.evaluate";
     public const string SecurityFailureEvent = "security.failure";
     public const string SecurityFailureOperation = SecurityFailureEvent;
     public const string SessionEstablishedEvent = "authentication.session.established";
@@ -180,6 +182,7 @@ public static class SecurityAuditEventCatalog
         new(ImportExportCategory, ImportEvent, ImportOperation, Controls: [SecurityAuditControl.UserDataImport]),
         new(ImportExportCategory, ExportEvent, ExportOperation, Controls: [SecurityAuditControl.InformationExport]),
         new(ImportExportCategory, IntegrityVerificationEvent, IntegrityVerificationOperation, Controls: [SecurityAuditControl.UserDataIntegrityVerification]),
+        new(ManagementCategory, ResearchDecisionEvent, ResearchDecisionOperation),
         new(ManagementCategory, ManagementEvent, "management.operation", Controls: [SecurityAuditControl.SecurityAdministration, SecurityAuditControl.InactiveEntityOperation, SecurityAuditControl.GroupRoleMembershipChange]),
         new(SecurityFailureCategory, SecurityFailureEvent, SecurityFailureOperation, Controls: [SecurityAuditControl.SecurityFunctionFailure, SecurityAuditControl.SecurityCapabilityUnavailable, SecurityAuditControl.AuditStorageFailureAction]),
         new(SessionCategory, SessionEstablishedEvent, SessionEstablishedOperation, Controls: [SecurityAuditControl.SessionEstablishment, SecurityAuditControl.AuthenticationOutcome, SecurityAuditControl.ConcurrentSessionLimit]),

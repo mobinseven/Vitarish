@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Vitarish.Clinic.Domain.Models;
+using Vitarish.Clinic.Infrastructure.Research;
 using Vitarish.Requests.Application.Abstractions;
 using Vitarish.Sea.Domain.Models;
 
@@ -29,6 +30,8 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
             };
         }
     }
+    internal DbSet<ResearchBackfillCheckpointRow> ResearchBackfillCheckpoints => Set<ResearchBackfillCheckpointRow>();
+    internal DbSet<ResearchBackfillSourceRow> ResearchBackfillSources => Set<ResearchBackfillSourceRow>();
     internal DbSet<PatientView> PatientViews => Set<PatientView>();
     public DbSet<SurgeryView> SurgeryViews => Set<SurgeryView>();
     public DbSet<SurgerySuggestionView> SurgerySuggestionViews => Set<SurgerySuggestionView>();
@@ -45,6 +48,21 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
     }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        _ = modelBuilder.Entity<ResearchBackfillCheckpointRow>(entity =>
+        {
+            _ = entity.ToTable(nameof(ResearchBackfillCheckpoints), nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.GenerationId, row.Kind });
+            _ = entity.Property(row => row.Version).IsConcurrencyToken();
+        });
+
+        _ = modelBuilder.Entity<ResearchBackfillSourceRow>(entity =>
+        {
+            _ = entity.ToTable(nameof(ResearchBackfillSources), nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.GenerationId, row.Kind, row.SourceId });
+            _ = entity.HasOne<ResearchBackfillCheckpointRow>().WithMany()
+                .HasForeignKey(row => new { row.PracticeId, row.GenerationId, row.Kind });
+        });
+
         _ = modelBuilder.Entity<PatientView>(eb =>
         {
             _ = eb.ToView("mv_Patients", nameof(Clinic));

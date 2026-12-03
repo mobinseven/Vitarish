@@ -1,3 +1,4 @@
+using Vitarish.Clinic.Application.Research;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -163,6 +164,10 @@ builder.Services.Replace(ServiceDescriptor.Singleton<Vitarish.Intelligence.Appli
 builder.Services.Replace(ServiceDescriptor.Singleton<Vitarish.Intelligence.Application.Agents.IAgentConversationStore, E2eAgentConversationStore>());
 // The E2E host has no model provider; scenarios script the model's tool calls and result instead.
 _ = builder.Services.AddSingleton<E2eScriptedTurnState>();
+_ = builder.Services.AddScoped<E2eResearchDecisionProvider>();
+_ = builder.Services.AddScoped<IResearchDecisionProvider>(services => services.GetRequiredService<E2eResearchDecisionProvider>());
+_ = builder.Services.AddScoped<IBoundedFileReadAuthority>(services => services.GetRequiredService<E2eResearchDecisionProvider>());
+_ = builder.Services.AddScoped<ReadResearchSource>();
 builder.Services.Replace(ServiceDescriptor.Transient<Vitarish.Intelligence.Application.Agents.IAgentRunner, E2eScriptedAgentRunner>());
 // Production keeps every agent's streaming capability off until rollout; the E2E host turns it on to prove the transport.
 builder.Services.Replace(ServiceDescriptor.Scoped<Vitarish.Intelligence.Application.Agents.IAgentConversationEndpointRegistry>(services =>
@@ -199,6 +204,7 @@ _ = app.MapAppEndpoints();
 _ = app.MapE2eAuditEvidenceEndpoints();
 
 await E2eFixtureSeeder.SeedAsync(app.Services, password, CancellationToken.None);
+await E2eFixtureSeeder.RunResearchBackfillsAsync(app.Services, app.Lifetime.ApplicationStopping);
 // Main initializes every app; the E2E host initializes only the landing app, which provisions the
 // landing tenant at its own host so landing sign-in can be tested.
 await app.Services.GetRequiredService<IReadOnlyList<Vitarish.Apps.Base.Core.IApp>>().OfType<Vitarish.Landing.App.LandingApp>().Single().Initialize(app);

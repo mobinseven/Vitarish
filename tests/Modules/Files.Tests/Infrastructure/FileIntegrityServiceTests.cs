@@ -1,3 +1,6 @@
+using Moq;
+using Vitarish.Audit.Domain;
+using Vitarish.Modules.Base.Core.BackgroundJobs;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -177,15 +180,136 @@ public sealed class FileIntegrityServiceTests
         storage.ExistsCallCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Bounded_read_denies_without_exact_authority_before_storage_access()
+    {
+        var storage = new MemoryObjectStorage();
+        await using FilesDbContext db = CreateContext(ResearchTenant);
+        var context = new TestRequestContext(ResearchTenant, TenantBackgroundExecutor.BackgroundAuthority);
+        var authority = new Mock<IBoundedFileReadAuthority>();
+        var audit = new Mock<IFileTransferAudit>(MockBehavior.Strict);
+        var reader = new BoundedVerifiedFileReader(db, context, [authority.Object], storage, audit.Object);
+
+        var result = await reader.ReadAsync(Guid.NewGuid(), EvidenceContentType, CancellationToken.None);
+
+        result.Should().BeOfType<BoundedFileReadResult.Blocked>().Which.Status
+            .Should().Be(BoundedFileReadStatus.Unavailable);
+        storage.ExistsCallCount.Should().Be(0);
+        audit.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Bounded_read_verifies_returned_bytes_and_owner_clears_buffer()
+    {
+        byte[] bytes = "synthetic file body"u8.ToArray();
+        var storage = new MemoryObjectStorage();
+        await using FilesDbContext db = CreateContext(ResearchTenant);
+        Guid fileId = await EnrollVerifiedAsync(db, storage, bytes);
+        var audit = new Mock<IFileTransferAudit>();
+        var reader = CreateBoundedReader(db, storage, audit.Object, fileId);
+
+        var result = await reader.ReadAsync(fileId, EvidenceContentType, CancellationToken.None);
+        var content = result.Should().BeOfType<BoundedFileReadResult.Content>().Subject;
+        content.Bytes.ToArray().Should().Equal(bytes);
+        content.Dispose();
+        content.Bytes.ToArray().Should().OnlyContain(value => value == 0);
+        audit.Verify(item => item.RecordExportAsync(fileId, null, bytes.Length, SecurityAuditOutcome.Succeeded,
+            null, CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task Bounded_read_quarantines_replacement_of_equal_length()
+    {
+        byte[] bytes = "verified bytes"u8.ToArray();
+        var storage = new MemoryObjectStorage();
+        await using FilesDbContext db = CreateContext(ResearchTenant);
+        Guid fileId = await EnrollVerifiedAsync(db, storage, bytes);
+        storage.Set(FileStorageKey.For(ResearchTenant, fileId), new byte[bytes.Length], EvidenceContentType);
+        var audit = new Mock<IFileTransferAudit>();
+        var reader = CreateBoundedReader(db, storage, audit.Object, fileId);
+
+        var result = await reader.ReadAsync(fileId, EvidenceContentType, CancellationToken.None);
+
+        result.Should().BeOfType<BoundedFileReadResult.Blocked>().Which.Status
+            .Should().Be(BoundedFileReadStatus.IntegrityFailed);
+        (await db.Set<FileIntegrityRecord>().SingleAsync()).State.Should().Be(FileIntegrityState.Unavailable);
+        audit.Verify(item => item.RecordIntegrityVerificationAsync(fileId, SecurityAuditOutcome.Denied,
+            SecurityAuditReasonCatalog.IntegrityValidationFailed, CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task Bounded_read_rechecks_authority_before_opening_the_stream()
+    {
+        byte[] bytes = "synthetic file body"u8.ToArray();
+        var storage = new MemoryObjectStorage();
+        await using FilesDbContext db = CreateContext(ResearchTenant);
+        Guid fileId = await EnrollVerifiedAsync(db, storage, bytes);
+        var authority = new Mock<IBoundedFileReadAuthority>(MockBehavior.Strict);
+        authority.SetupSequence(item => item.AllowsAsync(ResearchTenant, fileId, CancellationToken.None))
+            .ReturnsAsync(true).ReturnsAsync(false);
+        var audit = new Mock<IFileTransferAudit>(MockBehavior.Strict);
+        var context = new TestRequestContext(ResearchTenant, TenantBackgroundExecutor.BackgroundAuthority);
+        var reader = new BoundedVerifiedFileReader(db, context, [authority.Object], storage, audit.Object);
+
+        var result = await reader.ReadAsync(fileId, EvidenceContentType, CancellationToken.None);
+
+        result.Should().BeOfType<BoundedFileReadResult.Blocked>().Which.Status
+            .Should().Be(BoundedFileReadStatus.Unavailable);
+        storage.DownloadCallCount.Should().Be(0);
+        audit.VerifyNoOtherCalls();
+    }
+
+    private const string ResearchTenant = "tenant-a";
+    private const string EvidenceContentType = "application/pdf";
+
+    private static BoundedVerifiedFileReader CreateBoundedReader(
+        FilesDbContext db, MemoryObjectStorage storage, IFileTransferAudit audit, Guid fileId)
+    {
+        var context = new TestRequestContext(ResearchTenant, TenantBackgroundExecutor.BackgroundAuthority);
+        var authority = new Mock<IBoundedFileReadAuthority>(MockBehavior.Strict);
+        authority.Setup(item => item.AllowsAsync(ResearchTenant, fileId, CancellationToken.None)).ReturnsAsync(true);
+        return new BoundedVerifiedFileReader(db, context, [authority.Object], storage, audit);
+    }
+
+    private static async Task<Guid> EnrollVerifiedAsync(
+        FilesDbContext db, MemoryObjectStorage storage, byte[] bytes)
+    {
+        Guid fileId = Guid.NewGuid();
+        string digest = Convert.ToHexString(SHA256.HashData(bytes));
+        var file = new FileInformationReadDto
+        {
+            Id = fileId,
+            Owner = ResearchTenant,
+            Checksum = digest,
+            ContentType = EvidenceContentType,
+            Metadata = new FileMetadata { Size = bytes.Length }
+        };
+
+        db.Set<FileInformation>().Add(new FileInformation
+        {
+            Id = file.Id,
+            Owner = file.Owner,
+            Checksum = digest,
+            ContentType = file.ContentType,
+            Metadata = file.MetadataJson
+        });
+        await db.SaveChangesAsync();
+        storage.Set(FileStorageKey.For(ResearchTenant, fileId), bytes, EvidenceContentType);
+        var verification = new FileIntegrityService(db, storage);
+        await verification.BeginEnrollmentAsync(file, bytes.Length, EvidenceContentType);
+        (await verification.VerifyAsync(file)).IsVerified.Should().BeTrue();
+        return fileId;
+    }
+
     private static FilesDbContext CreateContext(string? tenantId) => new(
         new DbContextOptionsBuilder<FilesDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options,
         [],
         new TestRequestContext(tenantId),
         new HttpContextAccessor());
 
-    private sealed class TestRequestContext(string? tenantId) : IRequestContext
+    private sealed class TestRequestContext(string? tenantId, string authority = "test") : IRequestContext
     {
-        public string Authority => "test";
+        public string Authority => authority;
         public string? ClientId => null;
         public string? OwnerId => null;
         public string? UserId => null;
@@ -202,6 +326,7 @@ public sealed class FileIntegrityServiceTests
     {
         private readonly Dictionary<string, StoredObject> objects = new(StringComparer.Ordinal);
         public int ExistsCallCount { get; private set; }
+        public int DownloadCallCount { get; private set; }
 
         public void Set(string key, byte[] content, string contentType) => objects[key] = new(content, contentType);
         public Task EnsureBucketAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -216,7 +341,11 @@ public sealed class FileIntegrityServiceTests
             StoredObject stored = objects[objectKey];
             return Task.FromResult(new ObjectMetadata(stored.Content.Length, stored.ContentType));
         }
-        public Task<Stream> DownloadAsync(string objectKey, CancellationToken cancellationToken = default) => Task.FromResult<Stream>(new MemoryStream(objects[objectKey].Content, writable: false));
+        public Task<Stream> DownloadAsync(string objectKey, CancellationToken cancellationToken = default)
+        {
+            DownloadCallCount++;
+            return Task.FromResult<Stream>(new MemoryStream(objects[objectKey].Content, writable: false));
+        }
         public async Task StreamToAsync(string objectKey, Stream destination, long? offset = null, long? length = null, CancellationToken cancellationToken = default)
         {
             StoredObject stored = objects[objectKey];

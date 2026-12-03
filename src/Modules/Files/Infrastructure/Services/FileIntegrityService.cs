@@ -107,7 +107,7 @@ public sealed class FileIntegrityService(
         return hash.Hash is { } actualDigest && ChecksumMatches(record.Digest, Convert.ToHexString(actualDigest));
     }
 
-    private static bool ChecksumMatches(string left, string right)
+    internal static bool ChecksumMatches(string left, string right)
     {
         try
         {

@@ -706,6 +706,34 @@ namespace Vitarish.Sea.Infrastructure.Migrations.SeaDb
                     b.ToView("vw_ProjectStats", "Sea");
                 });
 
+            modelBuilder.Entity("Vitarish.Sea.Infrastructure.Data.SeaSourceChange", b =>
+                {
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<bool>("Removed")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceKind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Sequence");
+
+                    b.HasIndex("TenantId", "Sequence");
+
+                    b.ToTable("SourceChanges", "Sea");
+                });
+
             modelBuilder.Entity("Vitarish.Sea.Domain.Entities.AttachmentIntegrityRecord", b =>
                 {
                     b.HasOne("Vitarish.Sea.Domain.Entities.Attachment", null)

@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 
 namespace Vitarish.Clinic.Application.Events;
 
@@ -24,7 +23,6 @@ public sealed class PrepareClinicalEvent(
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
     private const int MaximumAttachmentCount = 20;
-    private const int MaximumProposalBytes = 64 * 1024;
 
     public async Task<ClinicalEventProposalResult> ExecuteAsync(
         PrepareClinicalEventRequest request,
@@ -44,7 +42,7 @@ public sealed class PrepareClinicalEvent(
             return new(ClinicalEventProposalResultStatus.GeneratedDiagnosisRejected,
                 Error: "A diagnosis requires an explicit clinician assertion.");
         if (content.AttachmentReferences.Count > MaximumAttachmentCount ||
-            Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(content)) > MaximumProposalBytes)
+            Encoding.UTF8.GetByteCount(ClinicalEventPayload.Serialize(content)) > ClinicalEventPayload.MaximumBytes)
             return new(ClinicalEventProposalResultStatus.MissingRequiredInformation,
                 Error: "The clinical event proposal exceeds the allowed size.");
 
@@ -113,7 +111,7 @@ public sealed class ConfirmClinicalEventProposal(
                 : new(ClinicalEventCommitResultStatus.ConfirmationInProgress);
         }
 
-        string payload = JsonSerializer.Serialize(proposal.Content);
+        string payload = ClinicalEventPayload.Serialize(proposal.Content);
         Guid? eventId;
         try
         {

@@ -12,6 +12,8 @@ using Vitarish.Clinic.Infrastructure.Handlers;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Appointments;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Prescriptions;
 using Vitarish.Clinic.Application.Events;
+using Vitarish.Clinic.Application.Research;
+using Vitarish.Clinic.Infrastructure.Research;
 using Vitarish.Clinic.Infrastructure.Events;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Events;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Patients;
@@ -40,6 +42,13 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
                 typeof(ClinicDbContext).Assembly,
                 typeof(FindOrCreatePatientHandler).Assembly));
             _ = services.AddTransient<IPatientDirectory, SeaPatientDirectory>();
+            _ = services.AddScoped<IResearchInventory, SeaResearchInventory>();
+            _ = services.AddScoped<IResearchBackfillStore, ResearchBackfillStore>();
+            _ = services.AddScoped<ResearchInventoryBackfill>();
+            _ = services.AddScoped<StageResearchInventory>();
+            _ = services.AddScoped<RunResearchBackfill>();
+            _ = services.AddScoped<IResearchSourceContent, SeaResearchSourceContent>();
+            _ = services.AddScoped<IResearchDecisionAudit, ResearchDecisionAudit>();
             _ = services.AddTransient<ISurgeryToolchain, SurgeryToolchain>();
             _ = services.AddTransient<ISurgeryCatalogStore, SeaSurgeryCatalogStore>();
             _ = services.AddTransient<ISurgerySettingsStore, SeaSurgerySettingsStore>();

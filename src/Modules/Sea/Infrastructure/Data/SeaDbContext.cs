@@ -36,6 +36,8 @@ public class SeaDbContext : DbContext, IMultiTenantDbContext
 
     private string CurrentTenantId => TenantInfo?.Id ?? throw new InvalidOperationException("Tenant ID can not be recognized.");
 
+    internal DbSet<SeaSourceChange> SourceChanges => Set<SeaSourceChange>();
+
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectObject> ProjectObjects => Set<ProjectObject>();
     public DbSet<Procedure> Procedures => Set<Procedure>();
@@ -68,15 +70,74 @@ public class SeaDbContext : DbContext, IMultiTenantDbContext
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         this.EnforceMultiTenant();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        SeaSourceChange[] changes = CaptureSourceChanges();
+        try
+        {
+            return base.SaveChanges(acceptAllChangesOnSuccess) - changes.Length;
+        }
+        catch
+        {
+            DetachSourceChanges(changes);
+            throw;
+        }
     }
 
-    public override Task<int> SaveChangesAsync(
+    public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default)
     {
         this.EnforceMultiTenant();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        SeaSourceChange[] changes = CaptureSourceChanges();
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken) - changes.Length;
+        }
+        catch
+        {
+            DetachSourceChanges(changes);
+            throw;
+        }
+    }
+
+    private SeaSourceChange[] CaptureSourceChanges()
+    {
+        SeaSourceChange[] changes = ChangeTracker.Entries()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(entry => entry.Entity switch
+            {
+                Project project => CreateChange(SeaSourceKind.Project, project, entry.State),
+                ProjectUser membership => CreateChange(SeaSourceKind.Project, membership.ProjectId, removed: false),
+                Procedure procedure => CreateChange(SeaSourceKind.Procedure, procedure, entry.State),
+                Event clinicalEvent => CreateChange(SeaSourceKind.Event, clinicalEvent, entry.State),
+                Attachment attachment => CreateChange(SeaSourceKind.Attachment, attachment, entry.State),
+                AttachmentIntegrityRecord integrity => CreateChange(
+                    SeaSourceKind.AttachmentIntegrity, integrity.AttachmentId, removed: false),
+                _ => null
+            })
+            .OfType<SeaSourceChange>()
+            .ToArray();
+
+        SourceChanges.AddRange(changes);
+        return changes;
+    }
+
+    private SeaSourceChange CreateChange(SeaSourceKind kind, Entity source, EntityState state) =>
+        CreateChange(kind, source.Id, state == EntityState.Deleted || source.DeletedAt.HasValue);
+
+    private SeaSourceChange CreateChange(SeaSourceKind kind, Guid sourceId, bool removed) => new()
+    {
+        TenantId = CurrentTenantId,
+        SourceKind = kind,
+        SourceId = sourceId,
+        Removed = removed
+    };
+
+    private void DetachSourceChanges(SeaSourceChange[] changes)
+    {
+        foreach (SeaSourceChange change in changes)
+        {
+            Entry(change).State = EntityState.Detached;
+        }
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -86,6 +147,14 @@ public class SeaDbContext : DbContext, IMultiTenantDbContext
         _ = modelBuilder.HasDefaultSchema(nameof(Sea));
 
         _ = modelBuilder.ConfigureMultiTenant();
+
+        _ = modelBuilder.Entity<SeaSourceChange>(entity =>
+        {
+            _ = entity.HasKey(change => change.Sequence);
+            _ = entity.Property(change => change.Sequence).ValueGeneratedOnAdd();
+            _ = entity.HasIndex(change => new { change.TenantId, change.Sequence });
+            _ = entity.HasQueryFilter(change => change.TenantId == CurrentTenantId);
+        });
 
         ConfigureTenantEntity<Project>(modelBuilder);
         ConfigureTenantEntity<ProjectObject>(modelBuilder);

@@ -45,9 +45,10 @@ public class ClinicApp : Vitarish.Apps.Base.Core.App
         return Task.CompletedTask;
     }
 
-    public override Task Initialize(WebApplication app)
+    public override async Task Initialize(WebApplication app)
     {
-        return app.InitializeViews();
+        _ = await app.MigrateDatabaseAsync<ClinicDbContext>();
+        await app.InitializeViews();
     }
 
     public override void MapEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints) => endpoints.MapClinicApi();
