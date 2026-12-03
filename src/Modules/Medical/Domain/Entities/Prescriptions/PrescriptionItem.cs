@@ -13,6 +13,9 @@ public sealed class PrescriptionItem : Entity
     /// <summary>Reference code from provider's code system.</summary>
     public string? ReferenceCode { get; set; }
 
+    /// <summary>The longest display name an item may store.</summary>
+    public const int MaxDisplayNameLength = 512;
+
     /// <summary>Display name for the item.</summary>
     public string? DisplayName { get; set; }
 
