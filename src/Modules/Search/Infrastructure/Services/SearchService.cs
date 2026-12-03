@@ -17,38 +17,50 @@ namespace Vitarish.Search.Infrastructure.Services;
 /// Elasticsearch-backed implementation of <see cref="ISearchService"/>.
 /// Auto-discovers all registered <see cref="ISearchIndexProvider"/> instances via DI.
 /// </summary>
-internal sealed class SearchService : ISearchService
+internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
 {
+    private const string DocumentIdField = "id";
+    private const string DocumentTenantField = "tenantId";
+    private const string DocumentTypeField = "type";
+    private const string KeywordSuffix = ".keyword";
+
     private static readonly ConcurrentDictionary<string, byte> VerifiedIndices = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> IndexCreationLocks = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ElasticsearchClient client;
     private readonly IReadOnlyList<ISearchIndexProvider> providers;
     private readonly ElasticSearchOptions options;
+    private readonly IReadOnlyList<IRestrictedSearchIndexAccess> restrictedAccess;
     private readonly IRequestContext requestContext;
 
     public SearchService(
         ElasticsearchClient client,
         IEnumerable<ISearchIndexProvider> providers,
         IOptions<ElasticSearchOptions> options,
+        IEnumerable<IRestrictedSearchIndexAccess> restrictedAccess,
         IRequestContext requestContext,
         ILogger<SearchService> logger)
     {
         this.client = client;
         this.providers = [.. providers];
         this.options = options.Value;
+        this.restrictedAccess = [.. restrictedAccess];
         this.requestContext = requestContext;
 
         WarnIfNativeInferenceIsUnavailable(logger);
     }
 
-    public async Task IndexAsync(
+    public Task IndexAsync(
         string indexName,
         IEnumerable<SearchDocument> documents,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        IndexCoreAsync(RequireGenericIndex(indexName), documents, restrictedTenant: null, cancellationToken);
+
+    private async Task IndexCoreAsync(
+        string indexName, IEnumerable<SearchDocument> documents, string? restrictedTenant, CancellationToken cancellationToken)
     {
-        string fullIndexName = BuildIndexName(RequireGenericIndex(indexName));
-        bool semanticRetrievalAvailable = IsSemanticRetrievalAvailable();
+        string fullIndexName = BuildIndexName(indexName);
+        bool semanticRetrievalAvailable = restrictedTenant is null && IsSemanticRetrievalAvailable();
         SearchDocument[] preparedDocuments = [.. documents.Select(document => PrepareDocumentForIndexing(document, semanticRetrievalAvailable))];
 
         if (preparedDocuments.Length == 0)
@@ -56,10 +68,14 @@ internal sealed class SearchService : ISearchService
             return;
         }
 
-        await EnsureIndexAsync(fullIndexName, cancellationToken);
+        await EnsureIndexAsync(fullIndexName, semanticRetrievalAvailable, cancellationToken);
 
         List<IBulkOperation> operations = [.. preparedDocuments.Select(doc =>
-            new BulkIndexOperation<SearchDocument>(doc) { Id = doc.Id, Index = fullIndexName })];
+            new BulkIndexOperation<SearchDocument>(doc)
+            {
+                Id = restrictedTenant is null ? doc.Id : $"{restrictedTenant}:{doc.Id}",
+                Index = fullIndexName
+            })];
 
         BulkRequest request = new(fullIndexName) { Operations = [.. operations] };
 
@@ -72,6 +88,10 @@ internal sealed class SearchService : ISearchService
 
         if (response.Errors)
         {
+            if (restrictedTenant is not null)
+            {
+                throw new InvalidOperationException("The private search index rejected one or more documents.");
+            }
             IEnumerable<string> failed = response.Items
                 .Where(i => i.Error is not null)
                 .Select(i => i.Id ?? "unknown");
@@ -82,17 +102,21 @@ internal sealed class SearchService : ISearchService
     }
 
 
-    public async Task DeleteAsync(
+    public Task DeleteAsync(
         string indexName,
         SearchDeleteOptions deleteOptions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        DeleteCoreAsync(RequireGenericIndex(indexName), deleteOptions, cancellationToken);
+
+    private async Task DeleteCoreAsync(
+        string indexName, SearchDeleteOptions deleteOptions, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
         ArgumentNullException.ThrowIfNull(deleteOptions);
         ArgumentException.ThrowIfNullOrWhiteSpace(deleteOptions.TenantId);
 
-        string fullIndexName = BuildIndexName(RequireGenericIndex(indexName));
-        Query deleteQuery = BuildDeleteQuery(deleteOptions);
+        string fullIndexName = BuildIndexName(indexName);
+        Query deleteQuery = BuildDeleteQuery(deleteOptions, SearchIndexName.IsRestricted(indexName));
 
         DeleteByQueryResponse response = await client.DeleteByQueryAsync<SearchDocument>(
             fullIndexName,
@@ -117,14 +141,18 @@ internal sealed class SearchService : ISearchService
         }
     }
 
-    public async Task<SearchResult> SearchAsync(
+    public Task<SearchResult> SearchAsync(
         string? indexName,
         string query,
         SearchOptions searchOptions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SearchCoreAsync(ResolveLogicalIndexNames(indexName), query, searchOptions, restrictedTenant: null, cancellationToken);
+
+    private async Task<SearchResult> SearchCoreAsync(
+        string[] logicalIndexNames, string query, SearchOptions searchOptions, string? restrictedTenant,
+        CancellationToken cancellationToken)
     {
         SearchOptions normalizedOptions = searchOptions.Normalize();
-        string[] logicalIndexNames = ResolveLogicalIndexNames(indexName);
 
         if (logicalIndexNames.Length == 0 || string.IsNullOrWhiteSpace(query))
         {
@@ -142,7 +170,8 @@ internal sealed class SearchService : ISearchService
 
         Indices indices = fullToLogicalIndexNames.Keys.ToArray();
 
-        Query esQuery = BuildQuery(query, normalizedOptions, ResolveTenantId(normalizedOptions), IsSemanticRetrievalAvailable());
+        Query esQuery = BuildQuery(query, normalizedOptions, restrictedTenant ?? ResolveTenantId(normalizedOptions),
+            restrictedTenant is null && IsSemanticRetrievalAvailable(), restrictedTenant is not null);
 
         SearchRequest<SearchDocument> request = new(indices)
         {
@@ -153,6 +182,13 @@ internal sealed class SearchService : ISearchService
         };
 
         SearchResponse<SearchDocument> response = await client.SearchAsync<SearchDocument>(request, cancellationToken);
+
+        if (restrictedTenant is not null && (!response.IsValidResponse || response.Hits.Any(hit =>
+            hit.Source?.TenantId != restrictedTenant || hit.Index is null ||
+            !fullToLogicalIndexNames.ContainsKey(hit.Index.ToString()))))
+        {
+            throw new InvalidOperationException("The private search response could not be verified.");
+        }
 
         IReadOnlyList<SearchDocument> items = [.. response.Hits
             .Where(h => h.Source is not null)
@@ -165,6 +201,63 @@ internal sealed class SearchService : ISearchService
             Query = query,
             Diagnostics = BuildDiagnostics(normalizedOptions)
         };
+    }
+
+    async Task<SearchResult> IRestrictedSearchIndex.SearchAsync(
+        string indexName, string query, SearchOptions searchOptions, CancellationToken cancellationToken)
+    {
+        string tenant = await RequireRestrictedAccessAsync(indexName, RestrictedSearchOperation.Read, cancellationToken);
+        if (searchOptions.TenantId is { } requestedTenant && requestedTenant != tenant)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        return await SearchCoreAsync([indexName], query,
+            searchOptions with { RetrievalMode = SearchRetrievalMode.Strict, Explain = false }, tenant, cancellationToken);
+    }
+
+    async Task IRestrictedSearchIndex.IndexAsync(
+        string indexName, IReadOnlyCollection<SearchDocument> documents, CancellationToken cancellationToken)
+    {
+        string tenant = await RequireRestrictedAccessAsync(indexName, RestrictedSearchOperation.Write, cancellationToken);
+        if (documents.Any(document => document.TenantId != tenant))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        await IndexCoreAsync(indexName, documents, tenant, cancellationToken);
+    }
+
+    async Task IRestrictedSearchIndex.DeleteAsync(
+        string indexName, SearchDeleteOptions deleteOptions, CancellationToken cancellationToken)
+    {
+        string tenant = await RequireRestrictedAccessAsync(indexName, RestrictedSearchOperation.Delete, cancellationToken);
+        if (deleteOptions.TenantId != tenant)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        await DeleteCoreAsync(indexName, deleteOptions, cancellationToken);
+    }
+
+    private async Task<string> RequireRestrictedAccessAsync(
+        string indexName, RestrictedSearchOperation operation, CancellationToken cancellationToken)
+    {
+        var tenant = requestContext.TenantId;
+        if (string.IsNullOrWhiteSpace(indexName) || !SearchIndexName.IsRestricted(indexName) ||
+            string.IsNullOrWhiteSpace(tenant))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var policy = restrictedAccess.SingleOrDefault(candidate =>
+            string.Equals(candidate.IndexName, indexName, StringComparison.Ordinal));
+        if (policy is null || !await policy.IsAllowedAsync(tenant, operation, cancellationToken))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        return tenant;
     }
 
     public async Task RebuildIndexAsync(string indexName, CancellationToken cancellationToken = default)
@@ -227,7 +320,7 @@ internal sealed class SearchService : ISearchService
                 : new Dictionary<string, IndicesStats>();
 
         string tenantId = ResolveTenantId();
-        Query tenantFilter = new TermQuery { Field = new Field("tenantId.keyword"), Value = tenantId };
+        Query tenantFilter = new TermQuery { Field = new Field(DocumentTenantField + KeywordSuffix), Value = tenantId };
 
         List<IndexStatusReport> reports = [];
 
@@ -325,7 +418,7 @@ internal sealed class SearchService : ISearchService
     }
 
 
-    private async Task EnsureIndexAsync(string fullIndexName, CancellationToken cancellationToken)
+    private async Task EnsureIndexAsync(string fullIndexName, bool semanticRetrievalAvailable, CancellationToken cancellationToken)
     {
         if (VerifiedIndices.ContainsKey(fullIndexName))
         {
@@ -354,7 +447,7 @@ internal sealed class SearchService : ISearchService
             CreateIndexResponse createResponse = await client.Indices.CreateAsync(
                 new CreateIndexRequest(fullIndexName)
                 {
-                    Mappings = BuildIndexMapping()
+                    Mappings = BuildIndexMapping(semanticRetrievalAvailable)
                 },
                 cancellationToken);
 
@@ -380,11 +473,11 @@ internal sealed class SearchService : ISearchService
         }
     }
 
-    private TypeMapping BuildIndexMapping()
+    private TypeMapping BuildIndexMapping(bool semanticRetrievalAvailable)
     {
         Properties properties = new()
         {
-            ["id"] = new KeywordProperty(),
+            [DocumentIdField] = new KeywordProperty(),
             ["title"] = new TextProperty
             {
                 Fields = new Properties
@@ -393,12 +486,12 @@ internal sealed class SearchService : ISearchService
                 }
             },
             ["body"] = new TextProperty(),
-            ["tenantId"] = new KeywordProperty(),
-            ["type"] = new KeywordProperty(),
+            [DocumentTenantField] = new KeywordProperty(),
+            [DocumentTypeField] = new KeywordProperty(),
             ["metadata"] = new ObjectProperty { Dynamic = DynamicMapping.True }
         };
 
-        if (IsSemanticRetrievalAvailable())
+        if (semanticRetrievalAvailable)
         {
             properties["semanticText"] = new SemanticTextProperty
             {
@@ -427,16 +520,16 @@ internal sealed class SearchService : ISearchService
         ? title
         : $"{title}\n\n{body}";
 
-    private static Query BuildDeleteQuery(SearchDeleteOptions deleteOptions)
+    private static Query BuildDeleteQuery(SearchDeleteOptions deleteOptions, bool restricted)
     {
         List<Query> filters =
         [
-            new TermQuery { Field = new Field("tenantId.keyword"), Value = deleteOptions.TenantId }
+            new TermQuery { Field = new Field(restricted ? DocumentTenantField : DocumentTenantField + KeywordSuffix), Value = deleteOptions.TenantId }
         ];
 
         if (!string.IsNullOrWhiteSpace(deleteOptions.Type))
         {
-            filters.Add(new TermQuery { Field = new Field("type.keyword"), Value = deleteOptions.Type });
+            filters.Add(new TermQuery { Field = new Field(restricted ? DocumentTypeField : DocumentTypeField + KeywordSuffix), Value = deleteOptions.Type });
         }
 
         if (!string.IsNullOrWhiteSpace(deleteOptions.CorpusId))
@@ -480,7 +573,7 @@ internal sealed class SearchService : ISearchService
         _ => ["exact", "lexical", "fuzzy"]
     };
 
-    internal static Query BuildQuery(string query, SearchOptions searchOptions, string tenantId, bool semanticRetrievalAvailable)
+    internal static Query BuildQuery(string query, SearchOptions searchOptions, string tenantId, bool semanticRetrievalAvailable, bool restricted = false)
     {
         List<Query> shouldQueries =
         [
@@ -491,7 +584,7 @@ internal sealed class SearchService : ISearchService
                 Query = query,
                 Fields = Fields.FromStrings(["title^3", "body"])
             },
-            new TermQuery { Field = new Field("id.keyword"), Value = query, Boost = 10 },
+            new TermQuery { Field = new Field(restricted ? DocumentIdField : DocumentIdField + KeywordSuffix), Value = query, Boost = 10 },
             new TermQuery { Field = new Field("title.keyword"), Value = query, Boost = 8 }
         ];
         if (searchOptions.RetrievalMode is SearchRetrievalMode.Balanced or SearchRetrievalMode.Broad)
@@ -515,7 +608,7 @@ internal sealed class SearchService : ISearchService
             });
         }
 
-        List<Query> filters = BuildSearchFilters(searchOptions, tenantId);
+        List<Query> filters = BuildSearchFilters(searchOptions, tenantId, restricted);
 
         return new BoolQuery
         {
@@ -525,16 +618,16 @@ internal sealed class SearchService : ISearchService
         };
     }
 
-    private static List<Query> BuildSearchFilters(SearchOptions searchOptions, string tenantId)
+    private static List<Query> BuildSearchFilters(SearchOptions searchOptions, string tenantId, bool restricted)
     {
         List<Query> filters =
         [
-            new TermQuery { Field = new Field("tenantId.keyword"), Value = tenantId }
+            new TermQuery { Field = new Field(restricted ? DocumentTenantField : DocumentTenantField + KeywordSuffix), Value = tenantId }
         ];
 
         if (!string.IsNullOrWhiteSpace(searchOptions.Type))
         {
-            filters.Add(new TermQuery { Field = new Field("type.keyword"), Value = searchOptions.Type });
+            filters.Add(new TermQuery { Field = new Field(restricted ? DocumentTypeField : DocumentTypeField + KeywordSuffix), Value = searchOptions.Type });
         }
 
         if (!string.IsNullOrWhiteSpace(searchOptions.CorpusId))

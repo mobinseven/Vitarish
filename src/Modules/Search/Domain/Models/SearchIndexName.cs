@@ -9,6 +9,9 @@ public static class SearchIndexName
         name.Length > 0 && name is not ("." or "..") && name[0] is not ('-' or '_') &&
         name.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_');
 
+    public static bool IsRestricted(string name) =>
+        IsSingleIndex(name) && name.StartsWith(RestrictedPrefix, StringComparison.OrdinalIgnoreCase);
+
     public static bool IsGeneric(string name) =>
         IsSingleIndex(name) &&
         !name.StartsWith(RestrictedPrefix, StringComparison.OrdinalIgnoreCase);

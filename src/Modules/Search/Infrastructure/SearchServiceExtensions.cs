@@ -33,7 +33,9 @@ public static class SearchServiceExtensions
             return new ElasticsearchClient(settings);
         });
 
-        _ = services.AddScoped<ISearchService, SearchService>();
+        _ = services.AddScoped<SearchService>();
+        _ = services.AddScoped<ISearchService>(provider => provider.GetRequiredService<SearchService>());
+        _ = services.AddScoped<IRestrictedSearchIndex>(provider => provider.GetRequiredService<SearchService>());
 
         _ = services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssembly(typeof(SearchServiceExtensions).Assembly));
