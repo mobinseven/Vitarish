@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Vitarish.Clinic.Application.Research;
 using Vitarish.Files.Application.Abstractions;
 using Vitarish.Modules.Base.Core.BackgroundJobs;
@@ -5,7 +6,7 @@ using Vitarish.Requests.Application.Abstractions;
 
 namespace Vitarish.E2e.Infrastructure.Fixtures;
 
-internal sealed class E2eResearchDecisionProvider(IRequestContext context) : IResearchDecisionProvider, IBoundedFileReadAuthority
+internal sealed class E2eResearchDecisionProvider(IRequestContext context, E2ePublicationDecisions publication) : IResearchDecisionProvider, IBoundedFileReadAuthority
 {
     private const string Source = "e2e-research-fixture";
     private const string UnconfiguredReference = "fixture-no-matching-decision";
@@ -14,21 +15,42 @@ internal sealed class E2eResearchDecisionProvider(IRequestContext context) : IRe
     public void Enroll(
         ResearchDecisionScope scope, ResearchDecisionStatus status, string scenario, Guid? fileId = null)
     {
-        if (!Owns(scope))
+        if (!Owns(scope, RunResearchBackfill.BackgroundResource))
         {
             throw new UnauthorizedAccessException();
         }
 
-        enrolled[scope] = (new(scope, status, Source, Guid.NewGuid().ToString("N"), null, scenario), fileId);
+        if (IsPublicationDecision(scope.Operation) && fileId is not null)
+        {
+            throw new ArgumentException(nameof(fileId));
+        }
+
+        var decision = new ResearchDecision(scope, status, Source, Guid.NewGuid().ToString("N"), null, scenario);
+        if (IsPublicationDecision(scope.Operation))
+        {
+            publication.Enroll(decision);
+            return;
+        }
+
+        enrolled[scope] = (decision, fileId);
     }
 
     public Task<ResearchDecision> ResolveAsync(ResearchDecisionScope scope, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ResearchDecision decision = Owns(scope) && enrolled.TryGetValue(scope, out var grant)
-            ? grant.Decision
-            : new(scope, ResearchDecisionStatus.Unavailable, Source, UnconfiguredReference, null, null);
-        return Task.FromResult(decision);
+        ResearchDecision? decision = null;
+        if (IsPublicationDecision(scope.Operation) &&
+            (Owns(scope, RunResearchBackfill.BackgroundResource) || Owns(scope, ResearchReleaseValidity.BackgroundResource)))
+        {
+            decision = publication.Find(scope);
+        }
+        else if (Owns(scope, RunResearchBackfill.BackgroundResource) && enrolled.TryGetValue(scope, out var grant))
+        {
+            decision = grant.Decision;
+        }
+
+        return Task.FromResult(decision ??
+            new ResearchDecision(scope, ResearchDecisionStatus.Unavailable, Source, UnconfiguredReference, null, null));
     }
 
     public Task<bool> AllowsAsync(string tenantId, Guid fileId, CancellationToken cancellationToken)
@@ -36,12 +58,30 @@ internal sealed class E2eResearchDecisionProvider(IRequestContext context) : IRe
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(enrolled.Values.Any(grant => grant.FileId == fileId &&
             grant.Decision is { Scope.Operation: ResearchDecisionOperation.RetrieveSource, Status: ResearchDecisionStatus.Approved } decision &&
-            decision.Scope.PracticeId == tenantId && Owns(decision.Scope)));
+            decision.Scope.PracticeId == tenantId && Owns(decision.Scope, RunResearchBackfill.BackgroundResource)));
     }
 
-    private bool Owns(ResearchDecisionScope scope) =>
+    private bool Owns(ResearchDecisionScope scope, string resource) =>
         context.Authority == TenantBackgroundExecutor.BackgroundAuthority &&
-        context.ResourceId == RunResearchBackfill.BackgroundResource &&
+        context.ResourceId == resource &&
         context.User is null && context.UserId is null &&
         string.Equals(context.TenantId, scope.PracticeId, StringComparison.Ordinal);
+
+    private static bool IsPublicationDecision(ResearchDecisionOperation operation) =>
+        operation is ResearchDecisionOperation.ApproveRuleset or ResearchDecisionOperation.ApproveDisclosurePolicy
+            or ResearchDecisionOperation.ConfirmPublication;
+}
+
+/// <summary>Retains fixture publication decisions for the lifetime of the isolated test host.</summary>
+internal sealed class E2ePublicationDecisions
+{
+    private readonly ConcurrentDictionary<ResearchDecisionScope, ResearchDecision> decisions = new();
+
+    public void Enroll(ResearchDecision decision) => decisions.AddOrUpdate(
+        decision.Scope, decision, (_, previous) =>
+            previous.Status == decision.Status && previous.SyntheticScenario == decision.SyntheticScenario
+                ? previous
+                : decision);
+
+    public ResearchDecision? Find(ResearchDecisionScope scope) => decisions.GetValueOrDefault(scope);
 }

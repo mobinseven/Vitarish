@@ -164,10 +164,12 @@ builder.Services.Replace(ServiceDescriptor.Singleton<Vitarish.Intelligence.Appli
 builder.Services.Replace(ServiceDescriptor.Singleton<Vitarish.Intelligence.Application.Agents.IAgentConversationStore, E2eAgentConversationStore>());
 // The E2E host has no model provider; scenarios script the model's tool calls and result instead.
 _ = builder.Services.AddSingleton<E2eScriptedTurnState>();
+_ = builder.Services.AddSingleton<E2ePublicationDecisions>();
 _ = builder.Services.AddScoped<E2eResearchDecisionProvider>();
 _ = builder.Services.AddScoped<IResearchDecisionProvider>(services => services.GetRequiredService<E2eResearchDecisionProvider>());
 _ = builder.Services.AddScoped<IBoundedFileReadAuthority>(services => services.GetRequiredService<E2eResearchDecisionProvider>());
 _ = builder.Services.AddScoped<ReadResearchSource>();
+_ = builder.Services.AddScoped<PublishResearchReport>();
 builder.Services.Replace(ServiceDescriptor.Transient<Vitarish.Intelligence.Application.Agents.IAgentRunner, E2eScriptedAgentRunner>());
 // Production keeps every agent's streaming capability off until rollout; the E2E host turns it on to prove the transport.
 builder.Services.Replace(ServiceDescriptor.Scoped<Vitarish.Intelligence.Application.Agents.IAgentConversationEndpointRegistry>(services =>
