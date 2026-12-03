@@ -67,6 +67,42 @@ public sealed class ResearchPublicationLedgerTests
         Assert.Empty((await ledger.ReadHistoryAsync(foreignCandidate, default))!.ComparableReleases);
     }
 
+    [Fact]
+    public async Task CitationReadRequiresCurrentAccessAndReturnsOnlyPublishedMeasures()
+    {
+        var options = new DbContextOptionsBuilder<ClinicDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var candidate = Candidate();
+        var writer = Actor(Practice);
+        await using (var db = new ClinicDbContext(options, writer, new HttpContextAccessor()))
+        {
+            Assert.True(await new ResearchPublicationLedger(db, writer).TryPublishAsync(
+                candidate, 0, [new(MeasureKey, 100m)], Decision(candidate), default));
+        }
+
+        var actor = new Mock<IRequestContext>();
+        actor.SetupGet(x => x.TenantId).Returns(Practice);
+        actor.SetupGet(x => x.UserId).Returns(Guid.NewGuid().ToString());
+        var identity = new System.Security.Claims.ClaimsIdentity("fixture");
+        actor.SetupGet(x => x.User).Returns(new System.Security.Claims.ClaimsPrincipal(identity));
+        await using var reader = new ClinicDbContext(options, actor.Object, new HttpContextAccessor());
+        var reports = new PublishedResearchReports(reader, actor.Object);
+        var access = new Mock<IResearchPublicationReadAccess>();
+        var read = new ReadPublishedResearchReport(access.Object, reports);
+
+        Assert.Null(await read.ExecuteAsync(candidate.RevisionId, default));
+        access.Setup(x => x.GetAuthorizedPracticeAsync(default)).ReturnsAsync(Practice);
+        Assert.Null(await read.ExecuteAsync(candidate.RevisionId, default));
+        access.Setup(x => x.IsCurrentAsync(It.Is<ResearchPublicationForRead>(
+            release => release.SourceWatermark == candidate.SourceWatermark), default)).ReturnsAsync(true);
+        var result = await read.ExecuteAsync(candidate.RevisionId, default);
+
+        Assert.Equal(candidate.RevisionId, result!.CitationId);
+        Assert.Equal(new ResearchComputedMeasure(MeasureKey, 100m), Assert.Single(result.Measures));
+        Assert.Null(await reports.FindByCitationAsync("another-practice", candidate.RevisionId, default));
+        Assert.Null(await read.ExecuteAsync(Guid.NewGuid(), default));
+    }
+
     private static ResearchPublicationCandidate Candidate()
     {
         HashSet<string> cells = [Cell];
