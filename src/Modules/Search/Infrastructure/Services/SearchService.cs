@@ -47,7 +47,7 @@ internal sealed class SearchService : ISearchService
         IEnumerable<SearchDocument> documents,
         CancellationToken cancellationToken = default)
     {
-        string fullIndexName = BuildIndexName(indexName);
+        string fullIndexName = BuildIndexName(RequireGenericIndex(indexName));
         bool semanticRetrievalAvailable = IsSemanticRetrievalAvailable();
         SearchDocument[] preparedDocuments = [.. documents.Select(document => PrepareDocumentForIndexing(document, semanticRetrievalAvailable))];
 
@@ -91,7 +91,7 @@ internal sealed class SearchService : ISearchService
         ArgumentNullException.ThrowIfNull(deleteOptions);
         ArgumentException.ThrowIfNullOrWhiteSpace(deleteOptions.TenantId);
 
-        string fullIndexName = BuildIndexName(indexName);
+        string fullIndexName = BuildIndexName(RequireGenericIndex(indexName));
         Query deleteQuery = BuildDeleteQuery(deleteOptions);
 
         DeleteByQueryResponse response = await client.DeleteByQueryAsync<SearchDocument>(
@@ -169,6 +169,7 @@ internal sealed class SearchService : ISearchService
 
     public async Task RebuildIndexAsync(string indexName, CancellationToken cancellationToken = default)
     {
+        _ = RequireGenericIndex(indexName);
         ISearchIndexProvider? provider = providers.FirstOrDefault(p =>
             string.Equals(p.IndexName, indexName, StringComparison.OrdinalIgnoreCase));
 
@@ -186,6 +187,7 @@ internal sealed class SearchService : ISearchService
     public IReadOnlyList<SearchIndexPolicyReport> GetIndexPolicyReports() =>
     [
         .. providers
+            .Where(provider => SearchIndexName.IsGeneric(provider.IndexName))
             .GroupBy(provider => provider.IndexName, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
@@ -204,7 +206,7 @@ internal sealed class SearchService : ISearchService
     public async Task<IReadOnlyList<IndexStatusReport>> GetIndexStatusAsync(
         CancellationToken cancellationToken = default)
     {
-        string[] logicalNames = providers.Select(p => p.IndexName).ToArray();
+        string[] logicalNames = ResolveLogicalIndexNames(null);
 
         if (logicalNames.Length == 0)
         {
@@ -263,12 +265,29 @@ internal sealed class SearchService : ISearchService
             ? requestContext.TenantId
             : throw new InvalidOperationException("Tenant ID must be set before performing search operations.");
 
-    private string[] ResolveLogicalIndexNames(string? indexName) => !string.IsNullOrWhiteSpace(indexName)
-            ? [indexName.Trim()]
-            : [.. providers
-            .Select(p => p.IndexName)
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Distinct(StringComparer.OrdinalIgnoreCase)];
+    private string[] ResolveLogicalIndexNames(string? indexName)
+    {
+        if (!string.IsNullOrWhiteSpace(indexName))
+        {
+            string target = indexName.Trim();
+            return SearchIndexName.IsGeneric(target) ? [target] : [];
+        }
+
+        return [.. providers.Select(provider => provider.IndexName)
+            .Where(SearchIndexName.IsGeneric).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    private static string RequireGenericIndex(string indexName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
+        string target = indexName.Trim();
+        if (!SearchIndexName.IsGeneric(target))
+        {
+            throw new ArgumentException("The search index is unavailable through generic operations.", nameof(indexName));
+        }
+
+        return target;
+    }
 
     private static string? ResolveLogicalIndexName(
         string? fullIndexName,
@@ -278,10 +297,15 @@ internal sealed class SearchService : ISearchService
             ? logicalIndexName
             : fullIndexName;
 
-    private string BuildIndexName(string indexName) =>
-        string.IsNullOrWhiteSpace(options.DefaultIndexPrefix)
+    private string BuildIndexName(string indexName)
+    {
+        string target = string.IsNullOrWhiteSpace(options.DefaultIndexPrefix)
             ? indexName
             : $"{options.DefaultIndexPrefix}{indexName}";
+        return SearchIndexName.IsSingleIndex(target)
+            ? target
+            : throw new InvalidOperationException("The configured search index prefix is invalid.");
+    }
 
     private void WarnIfNativeInferenceIsUnavailable(ILogger<SearchService> logger)
     {
