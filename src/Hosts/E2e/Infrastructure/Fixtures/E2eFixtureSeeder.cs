@@ -854,7 +854,7 @@ internal static class E2eFixtureSeeder
         var fixture = scope.ServiceProvider;
         var users = fixture.GetRequiredService<UserManager<User>>();
         const string ownerName = E2eResearchReports.OwnerName;
-        Guid ownerId = Guid.Parse("7f18b202-b197-418a-aa5e-28ae87015ede");
+        Guid ownerId = E2eResearchReports.OwnerId;
         Guid practice = E2eResearchReports.PracticeId;
         var owner = await EnsureUserAsync(users, ownerName, ownerId, $"{ownerName}@example.test",
             "E2E", "Research Owner", password);
@@ -886,7 +886,8 @@ internal static class E2eFixtureSeeder
         string tenantOwnerRole = Vitarish.Users.Application.Authorization.TenantRoleDefinitions.BuildRoleName(
             practice, IdentityDefinitions.TenantOwner);
         string readerRole = ResearchPublicationPermission.ForPractice(practice.ToString());
-        foreach (string role in new[] { tenantOwnerRole, readerRole })
+        string reviewerRole = ResearchReviewPermission.ForPractice(practice.ToString());
+        foreach (string role in new[] { tenantOwnerRole, readerRole, reviewerRole })
         {
             if (!await roles.RoleExistsAsync(role) && !(await roles.CreateAsync(new IdentityRole(role))).Succeeded)
             {

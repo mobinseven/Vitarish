@@ -1,12 +1,15 @@
+using System.Security.Claims;
 using Vitarish.Clinic.Application;
 using Vitarish.Clinic.Application.Research;
 using Vitarish.Clinic.Domain.Models;
 using Vitarish.Modules.Base.Core.BackgroundJobs;
+using Vitarish.Requests.Application.Abstractions;
 
 namespace Vitarish.E2e.Infrastructure.Fixtures;
 
 internal static class E2eResearchReports
 {
+    public static readonly Guid OwnerId = Guid.Parse("7f18b202-b197-418a-aa5e-28ae87015ede");
     public static readonly Guid PracticeId = Guid.Parse("19b42a39-ae26-4719-a91d-47bd7ac08bef");
     public static readonly Guid ResponseCitationId = Guid.Parse("197b56a1-620e-47de-befc-bedf8f0eba0f");
     public static readonly Guid AttendanceCitationId = Guid.Parse("197b56a1-620e-47de-befc-bedf8f0eba10");
@@ -14,6 +17,8 @@ internal static class E2eResearchReports
     public const string Hostname = "research-proof.localhost";
 
     private const int CohortSize = 100;
+    private const int AmbiguousChartIndex = 0;
+    private static readonly Guid ReviewCommandId = Guid.Parse("ac3d8d85-67b1-42b0-8d01-88a652e1c967");
     private const string Resolved = "resolved";
     private const string Persistent = "persistent";
     private const string Missing = "missing";
@@ -63,9 +68,14 @@ internal static class E2eResearchReports
             string note = outcome is null
                 ? string.Join('\n', treatment, appointment)
                 : string.Join('\n', treatment, outcome, appointment);
+            if (index == AmbiguousChartIndex)
+            {
+                note = string.Join('\n', note, persian ? PersistencePersian : PersistenceEnglish);
+            }
+
             yield return new PatientWriteDto
             {
-                Id = new Guid(index + 1, 0x25a2, 0x4d34, [0x80, 0x98, 0x4f, 0xa8, 0xdb, 0x25, 0x63, 0xc3]),
+                Id = ChartId(index),
                 Name = $"Synthetic research patient {index + 1}",
                 Template = false,
                 ClinicalNotes = note,
@@ -110,12 +120,57 @@ internal static class E2eResearchReports
             await decisions.EnrollApprovalAsync(release, ResearchDecisionStatus.Approved, "approved-fixture-release", cancellationToken);
             var worker = fixture.GetRequiredService<RunResearchReport>();
             var outcome = await worker.ExecuteAsync(PracticeId, revision, definition, Period, PeriodClosed, Cutoff, cancellationToken);
+            if (outcome == ResearchPublicationOutcome.Incomplete && revision == ResponseCitationId)
+            {
+                var stage = fixture.GetRequiredService<IResearchReviewStaging>();
+                var item = await stage.StageAsync(watermark, definition.Definition, Period,
+                    ChartId(AmbiguousChartIndex), cancellationToken);
+                var reviewer = new ResearchReviewer(practice, OwnerId.ToString());
+                var command = new ResearchReviewDecision(ReviewCommandId, item.CaseId, item.Version,
+                    ResearchReviewChoice.Classify, ResearchReviewReason.OutcomeEstablished, Resolved);
+                await decisions.EnrollApprovalAsync(AdjudicateResearchCase.DecisionScope(reviewer, item, command),
+                    ResearchDecisionStatus.Approved, "seeded-case-adjudication", cancellationToken);
+                await ReviewAsync(services, reviewer, command, cancellationToken);
+                outcome = await worker.ExecuteAsync(PracticeId, revision, definition, Period, PeriodClosed, Cutoff, cancellationToken);
+            }
+
             if (outcome != ResearchPublicationOutcome.Published)
             {
                 throw new InvalidOperationException($"Synthetic research publication failed with {outcome}.");
             }
         }
     }
+
+    private static async Task ReviewAsync(
+        IServiceProvider services, ResearchReviewer reviewer, ResearchReviewDecision command, CancellationToken cancellationToken)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var fixture = scope.ServiceProvider;
+        var accessor = fixture.GetRequiredService<IHttpContextAccessor>();
+        var previous = accessor.HttpContext;
+        accessor.HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, reviewer.UserId)], "e2e-fixture"))
+        };
+        try
+        {
+            fixture.GetRequiredService<IRequestContextWriter>().SetContext(
+                "e2e", ClinicTenant.AppId, reviewer.UserId, reviewer.PracticeId, reviewer.UserId);
+            var outcome = await fixture.GetRequiredService<AdjudicateResearchCase>().ExecuteAsync(command, cancellationToken);
+            if (outcome != ResearchReviewOutcome.Recorded)
+            {
+                throw new InvalidOperationException($"Synthetic research review failed with {outcome}.");
+            }
+        }
+        finally
+        {
+            accessor.HttpContext = previous;
+        }
+    }
+
+    private static Guid ChartId(int index) =>
+        new(index + 1, 0x25a2, 0x4d34, [0x80, 0x98, 0x4f, 0xa8, 0xdb, 0x25, 0x63, 0xc3]);
 
     private static ResearchCaseAssessment AssessResponse(IReadOnlyList<ResearchPatientEvidence> evidence)
     {
