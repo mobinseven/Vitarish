@@ -31,13 +31,27 @@ internal sealed class AssistantSearch(
         }
         var patients = await query.OrderByDescending(patient => patient.Name == term || patient.IdentificationCode == term || patient.Phone == term || patient.Email == term).ThenBy(patient => patient.Name).Take(6).ToListAsync(cancellationToken);
         bool hasMore = patients.Count > 5;
-        return new(patients.Take(5).Select(patient =>
-        {
-            string token = _protector.Protect(JsonSerializer.Serialize(
-                new AssistantCandidatePayload(patient.Id, practiceId, userId, agentRunId, timeProvider.GetUtcNow().Add(Lifetime)),
-                AssistantJsonSerializerContext.Default.AssistantCandidatePayload));
-            return new AssistantSearchCandidate(token, patient.Name, patient.DateOfBirth is { } dob ? DateOnly.FromDateTime(dob) : null, Mask(patient.IdentificationCode), Mask(patient.Phone));
-        }).ToArray(), hasMore);
+        return new(patients.Take(5).Select(patient => Candidate(patient, practiceId, userId, agentRunId)).ToArray(), hasMore);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, AssistantSearchCandidate>> DescribeAsync(
+        string practiceId, string userId, string agentRunId, IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(practiceId) || string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(agentRunId) || patientIds.Count == 0)
+            return new Dictionary<Guid, AssistantSearchCandidate>();
+        Guid[] ids = [.. patientIds.Distinct()];
+        List<Clinic.Domain.Models.PatientView> patients = await dbContext.PatientViews.AsNoTracking()
+            .Where(patient => ids.Contains(patient.Id) && patient.TenantId == practiceId && patient.DeletedAt == null && !patient.Template)
+            .ToListAsync(cancellationToken);
+        return patients.ToDictionary(patient => patient.Id, patient => Candidate(patient, practiceId, userId, agentRunId));
+    }
+
+    private AssistantSearchCandidate Candidate(Clinic.Domain.Models.PatientView patient, string practiceId, string userId, string agentRunId)
+    {
+        string token = _protector.Protect(JsonSerializer.Serialize(
+            new AssistantCandidatePayload(patient.Id, practiceId, userId, agentRunId, timeProvider.GetUtcNow().Add(Lifetime)),
+            AssistantJsonSerializerContext.Default.AssistantCandidatePayload));
+        return new AssistantSearchCandidate(token, patient.Name, patient.DateOfBirth is { } dob ? DateOnly.FromDateTime(dob) : null, Mask(patient.IdentificationCode), Mask(patient.Phone));
     }
 
     public async Task<AssistantCandidateReference?> ResolveAsync(string practiceId, string userId, string agentRunId, string candidateToken, CancellationToken cancellationToken)

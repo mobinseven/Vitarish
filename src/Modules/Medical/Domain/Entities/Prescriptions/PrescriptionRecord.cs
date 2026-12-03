@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Vitarish.Medical.Domain.Enums.Prescriptions;
 
 namespace Vitarish.Medical.Domain.Entities.Prescriptions;
@@ -45,6 +46,21 @@ public sealed class PrescriptionRecord : Entity
 
     // Navigation
     public List<PrescriptionItem> Items { get; set; } = [];
+
+    /// <summary>
+    /// Whether the prescription was issued to the patient and still stands: accepted by the provider, issued on
+    /// paper or reconciled by hand, including while an edit or cancellation is pending. Drafts, rejected, cancelled
+    /// and unresolved submissions are not issued. Practice-level counts use this rule; it is a query expression so
+    /// that the store evaluates it.
+    /// </summary>
+    public static Expression<Func<PrescriptionRecord, bool>> IsIssued { get; } = record =>
+        record.Status == PrescriptionStatus.Submitted ||
+        record.Status == PrescriptionStatus.AcceptedByProvider ||
+        record.Status == PrescriptionStatus.EditRequested ||
+        record.Status == PrescriptionStatus.Edited ||
+        record.Status == PrescriptionStatus.CancelRequested ||
+        record.Status == PrescriptionStatus.PaperFallback ||
+        record.Status == PrescriptionStatus.ManuallyReconciled;
 
     /// <summary>
     /// Validates and applies a state transition. Throws if transition is illegal.

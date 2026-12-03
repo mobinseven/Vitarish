@@ -32,12 +32,13 @@ public static class AssistantCapabilityKeys
     public const string Setup = Vitarish.Clinic.Application.Setup.ClinicSetupAssistant.CapabilityName;
     public const string Staff = AssistantStaffInvitation.CapabilityKey;
     public const string Presentation = "Presentation";
+    public const string PracticeData = Vitarish.Clinic.Application.Assistant.PracticeData.PracticeDataAssistant.CapabilityName;
 
     public static readonly string[] Patient =
     [Appointments, AppointmentReads, Prescriptions, PrescriptionReads, PatientReminderReads,
         ClinicPatientReads, ProcedureReads, ProcedureChanges, ClinicalEvents, Surgeries, Presentation];
 
-    public static readonly string[] OperationsProfile = [Operations, OperationsProcedureReads, OperationsProcedureChanges, CareTeamAccess, SurgeryOperations, Search, Contents, Setup, Staff, Presentation];
+    public static readonly string[] OperationsProfile = [Operations, OperationsProcedureReads, OperationsProcedureChanges, CareTeamAccess, SurgeryOperations, Search, PracticeData, Contents, Setup, Staff, Presentation];
 
     /// <summary>Every key a profile composes; each one needs a registered capability pack.</summary>
     public static IEnumerable<string> All => Patient.Concat(OperationsProfile).Distinct(StringComparer.Ordinal);

@@ -1,3 +1,4 @@
+using Vitarish.Sea.Application.Search;
 using Vitarish.Requests.Application.Abstractions;
 using Vitarish.Search.Application.Abstractions;
 using Vitarish.Search.Domain.Models;
@@ -9,7 +10,7 @@ namespace Vitarish.Sea.Infrastructure.SearchProviders;
 /// </summary>
 internal sealed class SeaProceduresSearchProvider(SeaDbContext dbContext, IRequestContext requestContext) : ISearchIndexProvider
 {
-    public const string IndexNameValue = "sea.procedures";
+    public const string IndexNameValue = SeaSearchIndexes.Procedures;
 
     public string IndexName => IndexNameValue;
 
@@ -34,7 +35,7 @@ internal sealed class SeaProceduresSearchProvider(SeaDbContext dbContext, IReque
             NavigationUrl = $"/sea/procedures/{p.Id}",
             Metadata = new Dictionary<string, object?>
             {
-                ["projectId"] = p.ProjectId
+                [SeaSearchIndexes.ProjectIdMetadata] = p.ProjectId
             }
         })];
     }

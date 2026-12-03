@@ -17,14 +17,14 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
         Dictionary<string, string> metadata = new(StringComparer.Ordinal)
         {
             ["tenantId"] = context.PracticeId,
-            ["practiceId"] = context.PracticeId,
+            [AssistantRunMetadata.PracticeId] = context.PracticeId,
             ["patientId"] = context.PatientId.ToString("D"),
-            ["authenticatedUserId"] = context.AuthenticatedUserId,
+            [AssistantRunMetadata.AuthenticatedUserId] = context.AuthenticatedUserId,
             ["permissions"] = JsonSerializer.Serialize(context.Permissions),
             ["role"] = context.Role,
             ["locale"] = context.Locale,
             ["calendar"] = context.Calendar,
-            ["timeZone"] = context.TimeZone,
+            [AssistantRunMetadata.TimeZone] = context.TimeZone,
             ["currentUtc"] = currentUtc.ToString("O"),
             ["currentLocal"] = currentLocal.ToString("O"),
             ["conversationId"] = context.ConversationId,

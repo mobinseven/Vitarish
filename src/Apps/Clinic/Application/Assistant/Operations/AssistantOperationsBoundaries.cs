@@ -37,6 +37,14 @@ public interface IAssistantPatientSearch
 
     Task<AssistantCandidateReference?> ResolveAsync(
         string practiceId, string userId, string agentRunId, string candidateToken, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The practice's patients among <paramref name="patientIds"/> as candidates of this run, keyed by patient ID, so
+    /// that a practice-level result can name a patient and later tools can act on it. IDs that are not a current
+    /// patient of the practice are left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, AssistantSearchCandidate>> DescribeAsync(
+        string practiceId, string userId, string agentRunId, IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken);
 }
 
 public interface IAssistantOperationsAccessVerifier
