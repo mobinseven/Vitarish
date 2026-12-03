@@ -116,6 +116,18 @@ internal sealed class ResearchBackfillStore(ClinicDbContext db, IRequestContext 
             .ToArrayAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ResearchInventorySource>> ReadPatientSourcesAsync(
+        Guid generationId, IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken)
+    {
+        string practice = RequirePractice();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(patientIds.Count, 1000);
+        return await db.ResearchBackfillSources.AsNoTracking()
+            .Where(row => row.PracticeId == practice && row.GenerationId == generationId &&
+                patientIds.Contains(row.PatientId))
+            .Select(row => new ResearchInventorySource(row.Kind, row.SourceId, row.PatientId))
+            .ToArrayAsync(cancellationToken);
+    }
+
     private string RequirePractice()
     {
         if (context.Authority != TenantBackgroundExecutor.BackgroundAuthority || context.User is not null ||

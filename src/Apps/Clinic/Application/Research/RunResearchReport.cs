@@ -1,0 +1,91 @@
+namespace Vitarish.Clinic.Application.Research;
+
+/// <summary>Builds the entire reviewed cohort at one reconciled source watermark.</summary>
+public sealed class RunResearchReport(
+    IResearchInventory inventory,
+    IResearchBackfillStore backfill,
+    StageResearchInventory staging,
+    AssessResearchPatient assessment,
+    PublishResearchReport publication)
+{
+    private const int ChartPageSize = 100;
+
+    public async Task<ResearchPublicationOutcome> ExecuteAsync(
+        Guid generationId,
+        Guid reportRevisionId,
+        IResearchCaseDefinition rules,
+        ResearchReportPeriod period,
+        DateTimeOffset periodClosedAt,
+        DateTimeOffset sourceCutoff,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (generationId == Guid.Empty || reportRevisionId == Guid.Empty || period.EndExclusive <= period.Start)
+        {
+            return ResearchPublicationOutcome.Unavailable;
+        }
+
+        var watermark = await inventory.CaptureAsync(cancellationToken);
+        if (await staging.ExecuteAsync(generationId, watermark, cancellationToken) != ResearchInventoryReplayStatus.Current)
+        {
+            return ResearchPublicationOutcome.Superseded;
+        }
+
+        var contributions = new List<ResearchContribution>();
+        Guid? afterId = null;
+        while (true)
+        {
+            var charts = await backfill.ReadPageAsync(
+                generationId, ResearchSourceKind.Chart, afterId, ChartPageSize, cancellationToken);
+            if (charts.Count == 0)
+            {
+                break;
+            }
+
+            var previousId = afterId ?? Guid.Empty;
+            foreach (var chart in charts)
+            {
+                if (chart.Kind != ResearchSourceKind.Chart || chart.Id != chart.PatientId ||
+                    chart.Id.CompareTo(previousId) <= 0)
+                {
+                    return ResearchPublicationOutcome.Incomplete;
+                }
+
+                previousId = chart.Id;
+            }
+
+            var patientIds = charts.Select(chart => chart.PatientId).ToArray();
+            var sources = await backfill.ReadPatientSourcesAsync(generationId, patientIds, cancellationToken);
+            // Procedures supply event lineage. They do not carry research text.
+            var evidenceByPatient = sources.Where(source => source.Kind != ResearchSourceKind.Procedure)
+                .ToLookup(source => source.PatientId);
+            foreach (var chart in charts)
+            {
+                var patientEvidence = evidenceByPatient[chart.PatientId].ToArray();
+                if (!patientEvidence.Contains(chart))
+                {
+                    return ResearchPublicationOutcome.Incomplete;
+                }
+
+                var result = await assessment.ExecuteAsync(
+                    rules, period, watermark, chart.PatientId, patientEvidence, cancellationToken);
+                switch (result.Status)
+                {
+                    case ResearchAssessmentStatus.Classified:
+                        contributions.Add(new(chart.PatientId, result.OutcomeCell!));
+                        break;
+                    case ResearchAssessmentStatus.Excluded:
+                        break;
+                    default:
+                        return ResearchPublicationOutcome.Incomplete;
+                }
+            }
+
+            afterId = charts[^1].Id;
+        }
+
+        return await publication.ExecuteAsync(
+            new(reportRevisionId, rules.Definition, period, watermark, sourceCutoff, periodClosedAt, true, contributions),
+            cancellationToken);
+    }
+}

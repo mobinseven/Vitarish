@@ -13,6 +13,9 @@ public interface IResearchBackfillStore
     Task<IReadOnlyList<ResearchInventorySource>> ReadPageAsync(
         Guid generationId, ResearchSourceKind kind, Guid? afterId, int pageSize, CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<ResearchInventorySource>> ReadPatientSourcesAsync(
+        Guid generationId, IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken);
+
     /// <summary>Stores source references and advances the checkpoint in one transaction.</summary>
     Task<ResearchBackfillCheckpoint> CommitPageAsync(
         ResearchBackfillCheckpoint previous,

@@ -38,6 +38,9 @@ public sealed class ResearchBackfillStoreTests
         var resumed = await reopenedStore.LoadAsync(generation, ResearchSourceKind.Chart, CancellationToken.None);
         Assert.Equal(id, resumed!.Cursor.AfterId);
         Assert.Equal(id, (await reopened.ResearchBackfillSources.SingleAsync()).SourceId);
+        Assert.Equal(new ResearchInventorySource(ResearchSourceKind.Chart, id, id),
+            Assert.Single(await reopenedStore.ReadPatientSourcesAsync(generation, [id], CancellationToken.None)));
+        Assert.Empty(await reopenedStore.ReadPatientSourcesAsync(generation, [Guid.NewGuid()], CancellationToken.None));
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => reopenedStore.CommitPageAsync(initial,
             cursor with { AfterId = id }, [new(ResearchSourceKind.Chart, id, id)], CancellationToken.None));
         Assert.Equal(1, await reopened.ResearchBackfillSources.CountAsync());
