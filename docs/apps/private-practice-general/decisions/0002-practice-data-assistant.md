@@ -84,6 +84,9 @@ No patient ID reaches the model. Patients are named through the existing candida
 
 ### 5. Not in this release
 
+Text inside uploaded PDF and DOCX attachments is the next step, planned for right after this release is deployed
+(#1138). Until then only typed step notes and step descriptions are searched.
+
 The following are left out until a clinic needs them:
 - saved report definitions;
 - free-text outcome classification;
