@@ -77,6 +77,11 @@ public sealed class AssistantConversationRunner(
                         parsedResult = AssistantResultParser.ParseOperationsHelp(output, manifest, persistedContext, run.ToolExecutions);
                         return AgentConversationOutcome.Succeeded;
                     }
+                    if (AssistantSubjects.IsResearch(context))
+                    {
+                        parsedResult = AssistantResultParser.ParseReadOnlyAnswer(output, manifest, persistedContext);
+                        return AgentConversationOutcome.Succeeded;
+                    }
                     parsedResult = resultParser.Parse(output, manifest, persistedContext, run.ToolExecutions);
                     if (persistedContext.SelectedShiftOccurrence is not null && parsedResult.PreparedActions.Count == 0 &&
                         run.ToolExecutions.Select(execution => DatedShiftActionContract.DescribeFailedPreparation(persistedContext, execution))

@@ -3,6 +3,7 @@ using MediatR;
 using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Research;
 using Vitarish.Clinic.Contracts.ClinicAssistant;
 using Vitarish.Intelligence.Application.Agents;
 using ContractActionStatus = Vitarish.Clinic.Contracts.ClinicAssistant.ClinicAssistantActionStatus;
@@ -12,7 +13,8 @@ namespace Vitarish.Clinic.Api.Assistant;
 /// <summary>Adapts the Intelligence-owned conversation transport to Clinic's patient workflow.</summary>
 public sealed class AssistantConversationEndpoint(
     IAssistantContextFactory contextFactory,
-    ISender sender) : IAgentConversationEndpoint
+    ISender sender,
+    IResearchPublicationReadAccess? researchAccess = null) : IAgentConversationEndpoint
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     // The canonical and legacy practice operations routes share the rollout decision with operations help.
@@ -20,6 +22,7 @@ public sealed class AssistantConversationEndpoint(
     [
         new(AssistantSubjects.PatientAgentKey, AssistantSubjects.PatientKind),
         new(AssistantSubjects.OperationsAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true),
+        new(AssistantSubjects.ResearchAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true),
         new(AssistantSubjects.OperationsHelpAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true),
         new(AssistantSubjects.LegacyPatientAgentKey, AssistantSubjects.PatientKind),
         new(AssistantSubjects.LegacyOperationsAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true)
@@ -32,7 +35,8 @@ public sealed class AssistantConversationEndpoint(
         bool patient = IsAgent(request.AgentKey, AssistantSubjects.PatientAgentKeys) && string.Equals(request.SubjectKind, AssistantSubjects.PatientKind, StringComparison.Ordinal);
         bool help = string.Equals(request.AgentKey, AssistantSubjects.OperationsHelpAgentKey, StringComparison.Ordinal) &&
             string.Equals(request.SubjectKind, AssistantSubjects.PracticeKind, StringComparison.Ordinal);
-        bool operations = help || IsAgent(request.AgentKey, AssistantSubjects.OperationsAgentKeys) && string.Equals(request.SubjectKind, AssistantSubjects.PracticeKind, StringComparison.Ordinal);
+        bool research = request.AgentKey == AssistantSubjects.ResearchAgentKey && request.SubjectKind == AssistantSubjects.PracticeKind;
+        bool operations = research || help || IsAgent(request.AgentKey, AssistantSubjects.OperationsAgentKeys) && string.Equals(request.SubjectKind, AssistantSubjects.PracticeKind, StringComparison.Ordinal);
         if (!patient && !operations)
             return new(AgentConversationOutcome.NotFound);
 
@@ -68,6 +72,20 @@ public sealed class AssistantConversationEndpoint(
         // The help entry is for the same practice staff as the assistant.
         if (help && !AssistantOperationsScope.IsAuthorizedRole(context.Role))
             return new(AgentConversationOutcome.NotFound);
+        if (research)
+        {
+            if (researchAccess is null || request.SelectedRecordId is not null || request.SelectedRecordDate is not null ||
+                await researchAccess.GetAuthorizedPracticeAsync(cancellationToken) != context.PracticeId)
+            {
+                return new(AgentConversationOutcome.NotFound);
+            }
+
+            context = context with
+            {
+                Permissions = new HashSet<string>(StringComparer.Ordinal) { ResearchPublicationPermission.AssistantPermission }
+            };
+        }
+
         ShiftOccurrenceKey? selectedOccurrence = null;
         if (request.SelectedRecordDate is { } originalDate)
         {

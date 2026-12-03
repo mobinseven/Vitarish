@@ -92,8 +92,13 @@ public sealed class AssistantResultParser(AssistantCapabilityRegistry capability
     {
         if (toolExecutions.Count > 0)
             throw new JsonException("The clinic operations help entry ran a tool.");
+        return ParseReadOnlyAnswer(output, manifest, context);
+    }
+
+    internal static AssistantResult ParseReadOnlyAnswer(JsonElement output, AssistantManifest manifest, AssistantContext context)
+    {
         if (output.ValueKind != JsonValueKind.Object)
-            throw new JsonException("The clinic operations help result shape is invalid.");
+            throw new JsonException("The read-only assistant result shape is invalid.");
 
         string? answer = null;
         foreach (JsonProperty property in output.EnumerateObject())

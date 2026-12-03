@@ -13,15 +13,14 @@ public sealed class ResearchAssistantCapability(
     ReadResearchReportTool read,
     IEnumerable<ResearchReportOption> options) : AssistantCapability([list, read])
 {
-    public const string CapabilityName = "ResearchReports";
-
-    public override string Name => CapabilityName;
+    public override string Name => AssistantSubjects.ResearchCapability;
     public override string Description => "Read reviewed aggregate research reports published for the current practice.";
     public override IReadOnlySet<string> RequiredPermissions { get; } =
         new HashSet<string>(StringComparer.Ordinal) { ResearchPublicationPermission.AssistantPermission };
 
     public override bool IsAvailable(AssistantContext context) =>
-        context.SubjectKind == AssistantSubjects.PracticeKind && options.Any();
+        AssistantSubjects.IsResearch(context) && options.Any() &&
+        context.Permissions.Contains(ResearchPublicationPermission.AssistantPermission);
 }
 
 public sealed class ListResearchReportsTool(ReadPublishedResearchReport query) : IAgentTool

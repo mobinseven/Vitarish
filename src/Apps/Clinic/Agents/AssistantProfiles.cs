@@ -92,6 +92,25 @@ internal sealed class ClinicPatientAssistantProfile(
     protected override string ProfileLayerKey => "clinic.assistant.patient";
 }
 
+internal sealed class ClinicResearchAssistantProfile(
+    AssistantCompositionContext context,
+    AssistantOptions options)
+    : AssistantProfile(context, options, AssistantCapabilityKeys.ResearchProfile)
+{
+    protected override string AgentKey => AssistantSubjects.ResearchAgentKey;
+    protected override string DisplayName => "Clinic research";
+    protected override string ProfileLayerKey => AssistantSubjects.ResearchAgentKey;
+    protected override string ResultSchema => AssistantRuntime.OperationsHelpResultSchema;
+    protected override AgentExecutionLimits Limits => new(MaxIterations: 5, MaxToolCalls: 4, MaxTokens: 8_000);
+    protected override bool IncludesDomainModel => false;
+
+    protected override string PolicyInstructions(AssistantCompositionContext composition, bool dynamicTime) =>
+        $"Write the full answer in {AssistantRuntime.OperationsHelpAnswerField}, in the user's language. " +
+        "Discover the reviewed reports and use the exact definition and period from discovery. " +
+        "Use only the published measures and citation identifier returned for the report. " +
+        "If the result is unavailable, say so. Never infer a suppressed measure, offer a patient list, or claim a causal finding.";
+}
+
 internal sealed class ClinicOperationsAssistantProfile(
     AssistantCompositionContext context,
     AssistantOptions options)

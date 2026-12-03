@@ -40,7 +40,9 @@ public static class AssistantCapabilityKeys
     public static readonly string[] OperationsProfile = [Operations, OperationsProcedureReads, OperationsProcedureChanges, CareTeamAccess, SurgeryOperations, Search, Contents, Setup, Staff, Presentation];
 
     /// <summary>Every key a profile composes; each one needs a registered capability pack.</summary>
-    public static IEnumerable<string> All => Patient.Concat(OperationsProfile).Distinct(StringComparer.Ordinal);
+    public static IEnumerable<string> All => Patient.Concat(OperationsProfile).Concat(ResearchProfile).Distinct(StringComparer.Ordinal);
+
+    public static readonly string[] ResearchProfile = [AssistantSubjects.ResearchCapability];
 }
 
 public sealed class AssistantCapabilityPack(string key) : IAgentCapabilityPack<AssistantCompositionContext>

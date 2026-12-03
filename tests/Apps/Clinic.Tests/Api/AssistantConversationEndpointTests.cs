@@ -10,6 +10,7 @@ using Vitarish.Clinic.Contracts.Routes;
 using Moq;
 using Vitarish.Clinic.Api.Assistant;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Research;
 using Vitarish.Intelligence.Application.Agents;
 using Xunit;
 
@@ -50,6 +51,25 @@ public sealed class AssistantConversationEndpointTests
         AgentConversationEndpointResult result = await new AssistantConversationEndpoint(factory.Object, sender.Object)
             .RunAsync(new(
                 "clinic.assistant.operations", "practice", "other-practice", "list appointments", null), CancellationToken.None);
+
+        result.Outcome.Should().Be(AgentConversationOutcome.NotFound);
+        sender.Verify(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Research_route_requires_the_current_practice_reader_permission()
+    {
+        AssistantContext context = OperationsContext();
+        Mock<IAssistantContextFactory> factory = new(MockBehavior.Strict);
+        factory.Setup(item => item.CreateOperationsAsync(null, It.IsAny<CancellationToken>(), null))
+            .ReturnsAsync(context);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        Mock<IResearchPublicationReadAccess> access = new();
+        var endpoint = new AssistantConversationEndpoint(factory.Object, sender.Object, access.Object);
+
+        var result = await endpoint.RunAsync(new(
+            AssistantSubjects.ResearchAgentKey, AssistantSubjects.PracticeKind, context.PracticeId, "List reports", null),
+            CancellationToken.None);
 
         result.Outcome.Should().Be(AgentConversationOutcome.NotFound);
         sender.Verify(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -110,7 +130,7 @@ public sealed class AssistantConversationEndpointTests
     }
 
     [Fact]
-    public void Streaming_is_enabled_for_practice_operations_and_help_only()
+    public void Streaming_is_enabled_only_for_practice_routes()
     {
         AssistantConversationEndpoint endpoint = new(new Mock<IAssistantContextFactory>().Object, new Mock<ISender>().Object);
 
@@ -120,7 +140,8 @@ public sealed class AssistantConversationEndpointTests
             new(AssistantSubjects.LegacyPatientAgentKey, AssistantSubjects.PatientKind, StreamingEnabled: false),
             new(AssistantSubjects.OperationsAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true),
             new(AssistantSubjects.LegacyOperationsAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true),
-            new(AssistantSubjects.OperationsHelpAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true)
+            new(AssistantSubjects.OperationsHelpAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true),
+            new(AssistantSubjects.ResearchAgentKey, AssistantSubjects.PracticeKind, StreamingEnabled: true)
         });
     }
 

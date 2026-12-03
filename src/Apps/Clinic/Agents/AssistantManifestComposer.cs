@@ -34,8 +34,11 @@ public sealed class AssistantManifestComposer(
 
         // The operations-help entry composes no capability: it is read-only, tool-disabled and cannot propose actions.
         bool help = AssistantSubjects.IsOperationsHelp(trustedContext);
+        bool research = string.Equals(trustedContext.AgentKey, AssistantSubjects.ResearchAgentKey, StringComparison.Ordinal);
+        if (research && trustedContext.SubjectKind != AssistantSubjects.PracticeKind)
+            throw new ArgumentException("A practice subject is required for research.", nameof(context));
         IReadOnlyCollection<IAssistantCapability> available = help ? [] : capabilityRegistry.GetAvailable(trustedContext);
-        IReadOnlyCollection<string> profileKeys = help ? [] : trustedContext.SubjectKind == "practice"
+        IReadOnlyCollection<string> profileKeys = help ? [] : research ? AssistantCapabilityKeys.ResearchProfile : trustedContext.SubjectKind == "practice"
             ? AssistantCapabilityKeys.OperationsProfile
             : AssistantCapabilityKeys.Patient;
         IReadOnlyCollection<IAssistantCapability> profileCapabilities = available
@@ -44,6 +47,7 @@ public sealed class AssistantManifestComposer(
         AssistantCompositionContext composition = new(trustedContext, available, executionContextFactory.CurrentUtc);
         AgentProfile<AssistantCompositionContext> profile = help
             ? new ClinicOperationsHelpProfile(composition, options)
+            : research ? new ClinicResearchAssistantProfile(composition, options)
             : trustedContext.SubjectKind == "practice"
             ? new ClinicOperationsAssistantProfile(composition, options)
             : new ClinicPatientAssistantProfile(composition, options);
@@ -65,13 +69,15 @@ public sealed class AssistantManifestComposer(
                     enabled ? "authorized_and_available" : "not_available_or_unauthorized");
             }
         }
-        // The generic tool catalog is composed regardless of capabilities, so the help entry drops every tool here.
-        IReadOnlyDictionary<string, string> toolCapabilities = help ? new Dictionary<string, string>(StringComparer.Ordinal) : manifest.ToolCapabilities;
+        IReadOnlyDictionary<string, string> toolCapabilities = help || research
+            ? manifest.ToolCapabilities.Where(pair => research && pair.Value == AssistantSubjects.ResearchCapability)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+            : manifest.ToolCapabilities;
+        IReadOnlyCollection<IAgentTool> exposed = help || research
+            ? manifest.Tools.Where(tool => toolCapabilities.ContainsKey(tool.Definition.Name)).ToArray()
+            : manifest.Tools;
         IReadOnlyCollection<IAgentTool> tools = help ? [] : toolDispatcher.CreateGuardedTools(
-            trustedContext,
-            executionContext,
-            manifest.Tools,
-            toolCapabilities);
+            trustedContext, executionContext, exposed, toolCapabilities);
         Dictionary<string, IReadOnlySet<string>> actions = profileCapabilities.ToDictionary(
             capability => capability.Name,
             capability => (IReadOnlySet<string>)capability.ActionPolicies

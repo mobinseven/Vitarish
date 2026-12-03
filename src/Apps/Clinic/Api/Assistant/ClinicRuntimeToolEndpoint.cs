@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Research;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Requests.Application.Abstractions;
 
@@ -14,9 +15,10 @@ public sealed class ClinicRuntimeToolEndpoint(
     IAssistantRoutePatientResolver routePatientResolver,
     IAssistantPatientAccessVerifier patientAccessVerifier,
     IRequestContextWriter requestContextWriter,
-    IHttpContextAccessor httpContextAccessor) : IAgentRuntimeToolEndpoint
+    IHttpContextAccessor httpContextAccessor,
+    IResearchPublicationReadAccess researchAccess) : IAgentRuntimeToolEndpoint
 {
-    public IReadOnlyCollection<string> AgentKeys { get; } = ["clinic.assistant.patient", "clinic.assistant.operations", "clinic.patient", "clinic.operations"];
+    public IReadOnlyCollection<string> AgentKeys { get; } = [.. AssistantSubjects.PatientAgentKeys, .. AssistantSubjects.OperationsAgentKeys, AssistantSubjects.ResearchAgentKey];
 
     public async Task<AgentToolResult> ExecuteAsync(AgentRuntimeToolEndpointRequest request, CancellationToken ct)
     {
@@ -58,6 +60,19 @@ public sealed class ClinicRuntimeToolEndpoint(
             traceId: request.ExecutionContext.ExecutionId,
             requestId: request.ToolCall.Id,
             additionalInfo: "Signed clinic-assistant tool callback.");
+        if (AssistantSubjects.IsResearch(context))
+        {
+            if (await researchAccess.GetAuthorizedPracticeAsync(ct) != context.PracticeId)
+            {
+                throw new UnauthorizedAccessException();
+            }
+
+            context = context with
+            {
+                Permissions = new HashSet<string>(StringComparer.Ordinal) { ResearchPublicationPermission.AssistantPermission }
+            };
+        }
+
         AssistantToolResult result = await toolResolver.ResolveAsync(
             new(
                 context,

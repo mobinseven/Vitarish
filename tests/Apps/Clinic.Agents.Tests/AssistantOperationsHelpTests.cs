@@ -7,6 +7,9 @@ using Moq;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Policies;
+using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Research;
+using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Research;
 using Vitarish.Intelligence.Agents;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.PreparedActions;
@@ -219,11 +222,37 @@ public sealed class AssistantOperationsHelpTests
 
     private static AssistantContext Help() => Operations() with { AgentKey = AssistantSubjects.OperationsHelpAgentKey };
 
-    private static AssistantRuntime Runtime(ISender sender, bool universalTool = false)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Research_exposes_only_report_tools_with_current_permission(bool allowed)
+    {
+        RecordingSender sender = new(HelpOutput(Answer));
+        var capability = new ResearchAssistantCapability(
+            new ListResearchReportsTool(null!),
+            new ReadResearchReportTool(null!),
+            [new(new(Guid.NewGuid(), 1), "Fixture report", new(new(2026, 1, 1), new(2026, 4, 1)))]);
+        var context = Operations() with
+        {
+            AgentKey = AssistantSubjects.ResearchAgentKey,
+            Role = AssistantOperationsScope.PlatformAdminRole,
+            Permissions = allowed ? new HashSet<string> { ResearchPublicationPermission.AssistantPermission } : new HashSet<string>()
+        };
+
+        var result = await Runtime(sender, universalTool: true, additional: capability)
+            .RunAsync(context, new AssistantInput("Which reviewed reports are available?"));
+
+        string[] expected = allowed ? [ListResearchReportsTool.ToolName, ReadResearchReportTool.ToolName] : [];
+        sender.Sent.Single().Tools.Select(tool => tool.Definition.Name).Should().BeEquivalentTo(expected);
+        result.Messages.Should().ContainSingle().Which.Content.Should().Be(Answer);
+        result.Actions.Should().BeEmpty();
+    }
+
+    private static AssistantRuntime Runtime(ISender sender, bool universalTool = false, IAssistantCapability? additional = null)
     {
         TestCapability capability = new("Operations", [new TestTool(ToolName)]);
         AssistantCapabilityRegistry registry = new(
-            [capability], new AssistantAuthorizationPolicy(), new AssistantToolAvailabilityPolicy(), []);
+            additional is null ? [capability] : [capability, additional], new AssistantAuthorizationPolicy(), new AssistantToolAvailabilityPolicy(), []);
         AgentProfileComposer<AssistantCompositionContext> composer = new(
             new AgentCapabilityCatalog<AssistantCompositionContext>(
                 AssistantCapabilityKeys.All.Select(key => (IAgentCapabilityPack<AssistantCompositionContext>)new AssistantCapabilityPack(key))),
