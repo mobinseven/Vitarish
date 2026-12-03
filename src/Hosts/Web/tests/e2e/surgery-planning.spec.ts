@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { clinicPresentedKinds } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
-import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eApiOriginEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eApiOriginEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eSignedCallbackFixtureEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { forwardedForHeaderName, signInToClinic } from "./signInHost";
 import { agentToolCallbackPath, signAgentCallback } from "./agentCallback";
 
@@ -181,6 +183,25 @@ test("plans, lists, and cancels a surgery through the real Web and Main hosts", 
     },
   });
   expect(assistantCalendarBody.output).not.toContain(seededPatientId);
+
+  const runtimeWorkspace = resolve(__dirname, "../../apps/agent-runtime");
+  await promisify(execFile)(process.execPath, [
+    "--use-system-ca", resolve(runtimeWorkspace, "../../node_modules/vitest/vitest.mjs"),
+    "run", "real-runner.test.ts", "-t", "signed Clinic callback",
+  ], {
+    cwd: runtimeWorkspace,
+    timeout: 45_000,
+    env: {
+      ...process.env,
+      [twoHostE2eSignedCallbackFixtureEnvironmentKey]: JSON.stringify({
+        url: new URL(agentToolCallbackPath, apiOrigin).href,
+        envelope: { ...envelope, toolCallId: "", toolName: "", callbackSignature: null },
+        toolName: envelope.toolName,
+        validArguments: { from, to },
+        surgeryId: surgery.id,
+      }),
+    },
+  });
 
   const conflicts = await callApi(page, "GET", `${clinicApi}/surgeries/conflicts?scheduledAt=${encodeURIComponent(scheduledAt.toISOString())}&durationMinutes=30&location=${encodeURIComponent("  or 2 ")}`);
   expect(conflicts.status).toBe(200);

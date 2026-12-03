@@ -1,4 +1,4 @@
-import { fireEvent, isInaccessible, render, screen } from "@testing-library/react";
+import { fireEvent, isInaccessible, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   AuthMethodList,
@@ -211,6 +211,35 @@ describe("@vitarish/ui presentation components", () => {
     fireEvent.keyDown(screen.getAllByLabelText("Question").at(-1)!, { key: "Enter", code: "Enter" });
 
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("can stop with no draft and restores Send after the turn settles", () => {
+    const onStop = vi.fn();
+    const onSubmit = vi.fn();
+    const props = {
+      label: "Question",
+      placeholder: "Ask a question",
+      submitLabel: "Send question",
+      onChange: vi.fn(),
+      onSubmit,
+      isSendDisabled: true,
+    };
+    const { container, rerender } = render(
+      <ChatPromptInput {...props} isPending stop={{ label: "Stop reply", onPress: onStop }} value="" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop reply" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    rerender(<ChatPromptInput {...props} isPending stop={{ label: "Stopping reply", onPress: onStop, isPending: true }} value="" />);
+    const stopping = screen.getByRole("button", { name: "Stopping reply" });
+    expect(stopping).toBeDisabled();
+    fireEvent.click(stopping);
+    expect(onStop).toHaveBeenCalledOnce();
+
+    rerender(<ChatPromptInput {...props} isSendDisabled={false} value="Follow up" />);
+    fireEvent.click(within(container).getByRole("button", { name: "Send question" }));
+    expect(onSubmit).toHaveBeenCalledWith("Follow up");
   });
 
   it("owns page scrolling in its labeled, focusable main content region", () => {

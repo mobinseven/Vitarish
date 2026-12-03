@@ -36,6 +36,27 @@ public sealed class HmacAgentRuntimeCredentialServiceTests
     }
 
     [Fact]
+    public void Validate_BindsSelectedShiftAndDateTogether()
+    {
+        HmacAgentRuntimeCredentialService service = CreateService();
+        AgentRuntimeExecutionEnvelope unselected = Envelope(time.GetUtcNow().AddMinutes(5)) with
+        {
+            AgentKey = "clinic.assistant.operations",
+            SubjectKind = "practice",
+            SubjectId = "practice-1"
+        };
+        var date = new DateOnly(2026, 8, 3);
+        AgentRuntimeExecutionEnvelope selected = unselected with { SelectedRecordId = Guid.NewGuid(), SelectedRecordDate = date };
+        string credential = service.Create(selected);
+
+        service.Validate(credential, selected).Should().BeTrue();
+        service.Validate(credential, selected with { SelectedRecordDate = date.AddDays(7) }).Should().BeFalse();
+        service.Validate(credential, selected with { SelectedRecordId = Guid.NewGuid() }).Should().BeFalse();
+        service.Validate(credential, unselected).Should().BeFalse();
+        service.Validate(service.Create(unselected), selected).Should().BeFalse();
+    }
+
+    [Fact]
     public void Validate_RejectsExpiredCredential()
     {
         HmacAgentRuntimeCredentialService service = CreateService();

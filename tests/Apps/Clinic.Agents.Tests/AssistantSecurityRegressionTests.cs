@@ -62,35 +62,50 @@ public sealed class AssistantSecurityRegressionTests
     public async Task Action_policy_authorization_controls_mutation_exposure_and_dispatch()
     {
         TestPreparationTool preparation = new(Guid.NewGuid());
-        TestCapability capability = new(
-            "Appointments",
-            ["Appointments.Read"],
-            [preparation],
-            ActionPoliciesOverride:
-            [AssistantActionPolicies.Prepare(
-                "create_appointment", "appointments", ["Appointments.Create"], toolNames: [preparation.Definition.Name])]);
-        AssistantContext context = PatientContext(new HashSet<string> { "Appointments.Read" });
+        AppointmentsAssistantCapability capability = new([preparation]);
+        AssistantActionPolicy actionPolicy = capability.ActionPolicies.Single(policy =>
+            policy.ToolNames.Contains(preparation.Definition.Name));
+        string createPermission = actionPolicy.RequiredPermissions.Single();
+        HashSet<string> permissions = new(capability.RequiredPermissions, StringComparer.Ordinal);
+        AssistantContext context = PatientContext(permissions);
         AssistantCompositionContext composition = new(context, [capability], DateTimeOffset.Parse("2030-01-01T10:00:00Z"));
+        AssistantCapabilityPack pack = new(capability.Name);
 
-        AgentCapabilityContribution contribution = new AssistantCapabilityPack("Appointments").CreateContribution(composition);
+        AgentCapabilityContribution contribution = pack.CreateContribution(composition);
 
         contribution.Tools.Should().BeEmpty();
         contribution.ActionTypes.Should().BeEmpty();
         AssistantPolicyInstructions.Create(composition, dynamicTime: false)
-            .Should().NotContain("create_appointment");
+            .Should().NotContain(actionPolicy.ActionType);
 
         AssistantCapabilityRegistry registry = new(
             [capability],
             new AssistantAuthorizationPolicy(),
             new AssistantToolAvailabilityPolicy(),
-            [new TestCommitter("create_appointment", "appointments")]);
-        IAgentTool guarded = new AssistantToolDispatcher(registry)
-            .CreateGuardedTools(context, Execution(context, "run-1"), [preparation], new Dictionary<string, string> { [preparation.Definition.Name] = capability.Name })
-            .Single();
+            [new TestCommitter(actionPolicy.ActionType, actionPolicy.OwningWorkflow)]);
+        AssistantToolDispatcher dispatcher = new(registry);
+        AgentExecutionContext execution = Execution(context, "run-1");
+        Dictionary<string, string> toolCapabilities = new() { [preparation.Definition.Name] = capability.Name };
+        dispatcher.CreateGuardedTools(context, execution, [preparation], toolCapabilities).Should().BeEmpty();
 
-        await FluentActions.Invoking(() => guarded.ExecuteAsync(new AgentToolCall("call-1", preparation.Definition.Name, "{}"), Execution(context, "run-1")))
+        permissions.Add(createPermission);
+        AgentCapabilityContribution authorizedContribution = pack.CreateContribution(composition);
+        authorizedContribution.Tools.Should().ContainSingle();
+        authorizedContribution.ActionTypes.Should().ContainSingle().Which.Should().Be(actionPolicy.ActionType);
+        AssistantPolicyInstructions.Create(composition, dynamicTime: false)
+            .Should().Contain(actionPolicy.ActionType);
+        IAgentTool guarded = dispatcher.CreateGuardedTools(context, execution, [preparation], toolCapabilities).Single();
+        AgentToolCall call = new("call-1", preparation.Definition.Name, "{}");
+
+        AgentToolResult result = await guarded.ExecuteAsync(call, execution);
+
+        result.IsError.Should().BeFalse();
+        preparation.ExecutionCount.Should().Be(1);
+
+        permissions.Remove(createPermission);
+        await FluentActions.Invoking(() => guarded.ExecuteAsync(call, execution))
             .Should().ThrowAsync<UnauthorizedAccessException>();
-        preparation.ExecutionCount.Should().Be(0);
+        preparation.ExecutionCount.Should().Be(1);
     }
 
     [Fact]
@@ -136,9 +151,10 @@ public sealed class AssistantSecurityRegressionTests
                 new Dictionary<string, string> { [handler.Definition.Name] = "Appointments" })
             .Single();
 
-        Func<Task> invalid = () => guarded.ExecuteAsync(
+        AgentToolResult invalid = await guarded.ExecuteAsync(
             new AgentToolCall("call-1", "appointments_list", "{}"), execution);
-        await invalid.Should().ThrowAsync<JsonException>().WithMessage("*missing a required property*");
+        invalid.IsError.Should().BeTrue();
+        invalid.Output.Should().Contain("missing a required property");
         handler.ExecutionCount.Should().Be(0);
     }
 
@@ -398,7 +414,7 @@ public sealed class AssistantSecurityRegressionTests
             Task.FromResult(AssistantActionCommitResult.Completed("{}"));
     }
 
-    private sealed class TestPreparationTool(Guid proposalId) : TestTool("prepare_appointment"), IAssistantPreparationTool
+    private sealed class TestPreparationTool(Guid proposalId) : TestTool("prepare_appointment"), IAppointmentsAssistantTool, IAssistantPreparationTool
     {
         public AssistantPreparedAction? GetPreparedAction(AgentToolResult result) =>
             result.IsError ? null : new(

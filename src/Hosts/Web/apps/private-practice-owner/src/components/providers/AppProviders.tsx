@@ -7,13 +7,21 @@ import { AuthenticationWebRoutes } from "@vitarish/auth/routes";
 import { Toast } from "@heroui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { MockApiBootstrap } from "@vitarish/mock-runtime";
+import { navigationTransitionDocument, navigationTransitionRuntime } from "@vitarish/ui/navigation-runtime";
 import { themeModeAttribute } from "@vitarish/ui/theme-palette";
 import { themeModeOptions, themePreferenceStorageKey } from "./themeMode";
 
 export function Providers({ children, nonce }: { children: ReactNode; nonce?: string }) {
   const pathname = usePathname();
+  const previousPath = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previousPath.current === AuthenticationWebRoutes.Handoff && pathname !== previousPath.current) {
+      navigationTransitionRuntime()?.release(navigationTransitionDocument.navigationParticipant);
+    }
+    previousPath.current = pathname;
+  }, [pathname]);
   const [queryClient] = useState(
     () =>
       new QueryClient({

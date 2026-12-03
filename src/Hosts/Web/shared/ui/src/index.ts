@@ -60,7 +60,7 @@ export { LoadingSpinner } from "./feedback/LoadingSpinner";
 export type { LoadingSpinnerProps } from "./feedback/LoadingSpinner";
 export { MobileNumberField } from "./inputs/MobileNumberField";
 export type { MobileNumberFieldProps } from "./inputs/MobileNumberField";
-export { DashboardFrame } from "./shell/DashboardFrame";
+export { DashboardFrame, DashboardMenuToggle } from "./shell/DashboardFrame";
 export type {
   DashboardContentMode,
   DashboardFrameProps,

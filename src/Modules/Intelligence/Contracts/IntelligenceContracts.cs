@@ -39,7 +39,8 @@ public sealed record RunAgentConversationRequest(
     string SubjectId,
     string Message,
     string? ConversationId = null,
-    Guid? SelectedRecordId = null);
+    Guid? SelectedRecordId = null,
+    DateOnly? SelectedRecordDate = null);
 public sealed record RunAgentConversationResponse(
     string AgentRunId,
     string ConversationId,

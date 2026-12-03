@@ -14,6 +14,11 @@ public static class ViewsInitializerExtensions
         AppointmentsDbContext db = scope.ServiceProvider.GetRequiredService<AppointmentsDbContext>();
         ILogger<AppointmentsDbContext> logger = scope.ServiceProvider.GetRequiredService<ILogger<AppointmentsDbContext>>();
 
+        await InitializeViewsAsync(db, logger);
+    }
+
+    internal static async Task InitializeViewsAsync(AppointmentsDbContext db, ILogger<AppointmentsDbContext> logger)
+    {
         object? resource = Resources.ResourceManager.GetObject("Views", CultureInfo.InvariantCulture);
         if (resource is null)
         {

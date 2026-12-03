@@ -83,6 +83,7 @@ describe("VisitBrowser", () => {
     render(<VisitBrowser onNavigate={onNavigate} />, { wrapper: Wrapper });
 
     expect(patientNames()).toEqual(["Reza Karimi", "Ahmadi Sara"]);
+    expect(screen.getByText("2 visits")).toBeVisible();
     const tags = screen.getByRole("list", { name: "Patient tags" });
     expect(within(tags).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["VIP", "Diabetes"]);
 

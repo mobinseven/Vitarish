@@ -50,9 +50,11 @@ export function ChatMessage({
 }: ChatMessageProps) {
   if (kind === "question") {
     return (
-      <HeroChatMessage.User>
+      <HeroChatMessage.User className="rtl:items-start!">
         <HeroChatMessage.Bubble>
-          <HeroChatMessage.Content>{children}</HeroChatMessage.Content>
+          <HeroChatMessage.Content className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">
+            {children}
+          </HeroChatMessage.Content>
         </HeroChatMessage.Bubble>
       </HeroChatMessage.User>
     );

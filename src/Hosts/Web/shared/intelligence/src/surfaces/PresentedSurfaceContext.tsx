@@ -14,6 +14,13 @@ export interface PresentedSurfaceAppearance {
   statusLabel?(kind: string, value: string): string;
   /** The Font Awesome icon name for a record kind, without the `fa-` prefix. */
   kindIcon?(kind: string): string;
+  /** Status presentation supplied by the app that owns the record. */
+  recordStatus?(record: PresentedRecord): {
+    field: string;
+    label: string;
+    icon: string;
+    color: "default" | "warning" | "success";
+  } | undefined;
   /** Opens a record's screen; records of kinds it returns false for are shown without an action. */
   canOpen?(record: PresentedRecord): boolean;
   openRecord?(record: PresentedRecord): void;
@@ -27,7 +34,7 @@ export interface PresentedSurfaceAppearance {
   /** Overrides default formatting for app-owned field types such as a localized time of day. */
   formatField?(record: PresentedRecord, field: string): string | null | undefined;
   missingIdentityLabel?: string;
-  selection?(record: PresentedRecord): { label: string; selectedLabel: string; selected: boolean } | undefined;
+  selection?(record: PresentedRecord): { label: string; selectedLabel: string; actionLabel?: string; selected: boolean } | undefined;
   /** Opens the full screen behind a shortened list of the given kind. */
   showAll?(kind: string): void;
 }

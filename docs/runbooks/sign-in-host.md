@@ -52,10 +52,11 @@ confirmed, the account cannot complete this sign-in. See the
    - `https://<clinic host>/api/modules/parties/sign-in/clinics` answers 404:
      the list answers only on the sign-in host and on the clinic front page
      (the clinic base domain itself), where it lists only clinics.
-   - Signed in on the clinic front page, the page offers "Open <clinic>" for
-     each of your clinics, and `/home` or `/assistant` there return to that
-     list instead of a "no access" screen.
-   - `https://<clinic host>/login` redirects to the sign-in host's `/login`.
+   - Sign in from the Darman base host with two clinics. Darman opens its workspace picker.
+     With one clinic it opens that clinic automatically. With none it shows an empty state
+     and offers clinic creation when onboarding is configured.
+   - `https://<clinic host>/login` opens Auth. After sign-in, the clinic handoff
+     is the only full-page navigation. The dashboard or requested clinic page opens in place.
    - After a clinic opens, Auth stays signed in. Opening another authorized app
      installs its linked session without asking for credentials again.
    - On an email-code login, switch to another tab and return, then reload:
@@ -66,6 +67,9 @@ confirmed, the account cannot complete this sign-in. See the
 
 ## Rollback and host settings
 
+Deploy the Darman workspace picker before or together with the Main change that targets it.
+When rolling back, restore Main's previous destination before removing the picker route.
+The Auth continuation route remains available for issued links and account gate resumption.
 Deploy Main and affected Web apps together. Do not disable the Auth indicator
 while apps still redirect there. Before rolling back to a backend that predates
 linked sessions, revoke linked browser roots through the current owner; keep

@@ -8,6 +8,12 @@ export const operationsActionTypes = {
   inviteMember: "invite_member",
   removeMember: "remove_member",
   updateClinicProfile: "update_clinic_profile",
+  changeShiftOccurrence: "change_shift_occurrence",
+} as const;
+
+export const datedShiftFailureCodes = {
+  dated_shift_target_denied: "clinic.operationsAssistant.shiftReview.denied",
+  dated_shift_changed: "clinic.operationsAssistant.shiftReview.stale",
 } as const;
 
 /** Appointment administration operation IDs used by its server-owned review projection. */

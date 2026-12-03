@@ -10,7 +10,8 @@ public sealed record AgentConversationEndpointRequest(
     string Message,
     string? ConversationId,
     IAgentTurnObserver? Observer = null,
-    Guid? SelectedRecordId = null);
+    Guid? SelectedRecordId = null,
+    DateOnly? SelectedRecordDate = null);
 
 public sealed record AgentConversationEndpointResult(
     AgentConversationOutcome Outcome,

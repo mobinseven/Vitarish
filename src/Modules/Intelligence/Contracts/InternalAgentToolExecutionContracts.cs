@@ -24,7 +24,9 @@ public sealed record AgentRuntimeExecutionEnvelopeContract(
     string CurrentLocal,
     string[] Permissions,
     string? PatientNationalId = null,
-    string? CallbackSignature = null);
+    string? CallbackSignature = null,
+    Guid? SelectedRecordId = null,
+    DateOnly? SelectedRecordDate = null);
 
 /// <param name="SurfaceValidated">True when the agent runtime validated a presented surface against its catalog.</param>
 public sealed record InternalAgentToolExecutionRequest(

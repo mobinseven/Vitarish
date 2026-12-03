@@ -33,10 +33,10 @@ public sealed class OperationsAssistantActionCommitter(IAppointmentSchedulingAge
         return result.Status switch
         {
             AgentSchedulingStatus.Succeeded or AgentSchedulingStatus.AlreadyApplied => AssistantActionCommitResult.Completed(JsonSerializer.Serialize(result)),
-            AgentSchedulingStatus.Expired => AssistantActionCommitResult.Failed("expired_action", result.Message ?? "The action expired."),
+            AgentSchedulingStatus.Expired => AssistantActionCommitResult.Failed(OperationsActionReview.ExpiredAction, result.Message ?? "The action expired."),
             AgentSchedulingStatus.Conflict => AssistantActionCommitResult.Failed("stale_action", result.Message ?? "The action is stale."),
             AgentSchedulingStatus.UnknownOutcome => AssistantActionCommitResult.Failed("unknown_commit_outcome", result.Message ?? "The scheduling outcome is unknown."),
-            _ => AssistantActionCommitResult.Failed("scheduling_commit_failed", result.Message ?? "The scheduling action could not be completed.")
+            _ => AssistantActionCommitResult.Failed(OperationsActionReview.SchedulingCommitFailed, result.Message ?? "The scheduling action could not be completed.")
         };
     }
 }

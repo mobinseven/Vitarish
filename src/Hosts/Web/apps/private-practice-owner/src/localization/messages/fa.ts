@@ -1,4 +1,10 @@
 export const faMessages = {
+  workspaceSelection: {
+    title: "فضاهای کاری درمان",
+    open: "ورود به {clinic}",
+    empty: "هنوز به هیچ مطبی در درمان دسترسی ندارید.",
+    create: "ایجاد مطب",
+  },
   common: {
     actions: {
       save: "ذخیره",

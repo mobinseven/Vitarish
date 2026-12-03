@@ -29,6 +29,7 @@ export interface UseConversationControllerOptions<TResult> {
     onProvisionalAnswer: (answer: ProvisionalAnswer) => void,
     onActivityStep: (step: AgentTurnActivityStep) => void,
     selectedRecordId?: string,
+    selectedRecordDate?: string,
   ) => Promise<ConversationRunResult<TResult>>;
   deleteConversation: (conversationId: string) => Promise<void>;
   /** Whether a failed delete means the conversation is already gone. It is also the stale-conversation test unless `isStaleConversation` is given. */
@@ -46,6 +47,7 @@ export interface UseConversationControllerOptions<TResult> {
 
 export interface ConversationController<TResult> {
   isPending: boolean;
+  isStopping?: boolean;
   isError: boolean;
   isCanceled?: boolean;
   /**
@@ -56,7 +58,7 @@ export interface ConversationController<TResult> {
   /** Text of the answer being written by the running streamed turn; absent otherwise and never authoritative. */
   provisional: ActiveTurnProvisionalAnswer | null;
   activity?: { turnId: number; steps: readonly AgentTurnActivityStep[] };
-  submit: (message: string, selectedRecordId?: string) => Promise<TResult | undefined>;
+  submit: (message: string, selectedRecordId?: string, selectedRecordDate?: string) => Promise<TResult | undefined>;
   retry: () => Promise<TResult | undefined>;
   reset: () => void;
   deleteCurrent: () => Promise<void>;
@@ -76,11 +78,12 @@ export function useConversationController<TResult>({
   onConversationIdChange,
 }: UseConversationControllerOptions<TResult>): ConversationController<TResult> {
   const conversationId = useRef<string | null>(initialConversationId);
-  const lastTurn = useRef<{ message: string; selectedRecordId?: string } | null>(null);
+  const lastTurn = useRef<{ message: string; selection: [string, string?] | [] } | null>(null);
   const instance = useRef(0);
   const wasOpen = useRef(isOpen);
   const activeRequest = useRef<AbortController | null>(null);
   const [isPending, setPending] = useState(false);
+  const [isStopping, setStopping] = useState(false);
   const [isError, setError] = useState(false);
   const [isCanceled, setCanceled] = useState(false);
   const [isOutcomeUnknown, setOutcomeUnknownState] = useState(false);
@@ -113,6 +116,7 @@ export function useConversationController<TResult>({
     onConversationIdChange?.(null);
     lastTurn.current = null;
     setPending(false);
+    setStopping(false);
     setError(false);
     setCanceled(false);
     setOutcomeUnknown(false);
@@ -143,7 +147,7 @@ export function useConversationController<TResult>({
   }, [isOpen, reset, resetOnClose]);
 
   const execute = useCallback(
-    async (message: string, selectedRecordId?: string) => {
+    async (message: string, selectedRecordId?: string, selectedRecordDate?: string) => {
       if (activeRequest.current) return undefined;
 
       const submittedInstance = instance.current;
@@ -151,7 +155,10 @@ export function useConversationController<TResult>({
       const turnId = (turnSequence.current += 1);
       const controller = new AbortController();
       activeRequest.current = controller;
-      lastTurn.current = { message, selectedRecordId };
+      const selection: [string, string?] | [] = selectedRecordId
+        ? selectedRecordDate ? [selectedRecordId, selectedRecordDate] : [selectedRecordId]
+        : [];
+      lastTurn.current = { message, selection };
       setPending(true);
       setError(false);
       setCanceled(false);
@@ -183,14 +190,14 @@ export function useConversationController<TResult>({
             controller.signal,
             onProvisionalAnswer,
             onActivityStep,
-            ...(selectedRecordId ? [selectedRecordId] as const : []),
+            ...selection,
           );
         } catch (error) {
-          if (!currentConversationId || !isStaleConversation(error)) throw error;
+          if (controller.signal.aborted || selectedRecordDate || !currentConversationId || !isStaleConversation(error)) throw error;
           conversationId.current = null;
           clearProvisional();
           runResult = await run(message, null, controller.signal, onProvisionalAnswer, onActivityStep,
-            ...(selectedRecordId ? [selectedRecordId] as const : []));
+            ...selection);
         }
         if (instance.current !== submittedInstance) {
           void deleteConversation(runResult.conversationId).catch(
@@ -204,14 +211,15 @@ export function useConversationController<TResult>({
       } catch (error) {
         if (instance.current === submittedInstance) {
           // An accepted turn with no outcome is never an ordinary failure: its answer may be saved already.
-          if (error instanceof UnknownTurnOutcomeError) setOutcomeUnknown(true);
-          else if (error instanceof AgentTurnCanceledError && !controller.signal.aborted) setCanceled(true);
-          else if (!controller.signal.aborted) setError(true);
+          if (error instanceof AgentTurnCanceledError) setCanceled(true);
+          else if (controller.signal.aborted || error instanceof UnknownTurnOutcomeError) setOutcomeUnknown(true);
+          else setError(true);
         }
         return undefined;
       } finally {
         if (instance.current === submittedInstance) {
           setPending(false);
+          setStopping(false);
           clearProvisional();
         }
         if (activeRequest.current === controller) activeRequest.current = null;
@@ -224,7 +232,7 @@ export function useConversationController<TResult>({
     () =>
       // A turn whose outcome is unknown may already be saved; replaying it could do its work twice.
       lastTurn.current && !outcomeUnknown.current
-        ? execute(lastTurn.current.message, lastTurn.current.selectedRecordId)
+        ? execute(lastTurn.current.message, ...lastTurn.current.selection)
         : Promise.resolve(undefined),
     [execute],
   );
@@ -246,9 +254,12 @@ export function useConversationController<TResult>({
   }, [deleteConversation, isNotFound, reset]);
 
   const cancel = useCallback(() => {
-    activeRequest.current?.abort();
+    const request = activeRequest.current;
+    if (!request || request.signal.aborted) return;
+    setStopping(true);
+    request.abort();
     clearProvisional();
   }, [clearProvisional]);
 
-  return { isPending, isError, isCanceled, isOutcomeUnknown, provisional, activity, submit: execute, retry, reset, deleteCurrent, cancel };
+  return { isPending, isStopping, isError, isCanceled, isOutcomeUnknown, provisional, activity, submit: execute, retry, reset, deleteCurrent, cancel };
 }

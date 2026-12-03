@@ -294,10 +294,18 @@ public static class ClinicAssistantPresentations
     private static PresentableRecord? OccurrenceRecord(JsonElement occurrence)
     {
         string? shiftId = Text(occurrence, "shiftId");
-        return shiftId is null ? null : new(
+        string? date = Text(occurrence, "date");
+        string? originalDate = Text(occurrence, "originalDate") ?? date;
+        if (!Guid.TryParse(shiftId, out Guid id) || !DateOnly.TryParseExact(
+                originalDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly original))
+        {
+            return null;
+        }
+
+        return new(
             ClinicPresentedRecordKinds.ShiftOccurrence,
-            shiftId,
-            PresentableField.Date(Text(occurrence, "date")),
+            FormattableString.Invariant($"{id:D}/{original:yyyy-MM-dd}"),
+            PresentableField.Date(date),
             Fields(
                 ("startTime", ClockField(occurrence, "startTime")),
                 ("endTime", ClockField(occurrence, "endTime")),

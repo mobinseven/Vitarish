@@ -326,6 +326,51 @@
   overflow: visible;
 }
 
+[data-vitarish-layout="dashboard-frame"][data-content-mode="workspace"]
+  .vitarish-dashboard-content > [data-vitarish-layout="immersive-region"]:has([data-vitarish-layout="agent-chat-workspace"]) {
+  min-block-size: 0;
+}
+
+.vitarish-dashboard-navbar-fallback {
+  display: contents;
+}
+
+@media (min-width: 48rem) {
+  .vitarish-dashboard-navbar-fallback {
+    display: none;
+  }
+}
+
+.vitarish-dashboard-content:has([data-vitarish-layout="agent-chat-workspace"])
+  > .vitarish-dashboard-navbar-fallback {
+  display: none;
+}
+
+@media (max-height: 23rem) {
+  .vitarish-dashboard-content [data-vitarish-layout="page-container"]:has([data-vitarish-layout="agent-chat-workspace"]) {
+    padding: 0.25rem;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"] {
+    --vitarish-agent-draft-maximum: 14dvh;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"] [data-slot="chat-conversation"] {
+    --chat-conversation-shadow-size: 0.25rem;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"] [data-slot="chat-conversation-scroll-button-container"] {
+    /* Keep the jump button reachable without reserving the last line of a short thread. */
+    block-size: 0;
+    inset-block-end: 3rem;
+  }
+
+  [data-vitarish-layout="agent-chat-workspace"]
+    [data-slot="chat-conversation-scroll-button-container"][data-state="hidden"] {
+    overflow: clip;
+  }
+}
+
 .vitarish-skip-link {
   background: var(--background);
   color: var(--foreground);
