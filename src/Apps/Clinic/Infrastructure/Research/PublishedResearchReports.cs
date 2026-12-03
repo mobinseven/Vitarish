@@ -7,8 +7,20 @@ namespace Vitarish.Clinic.Infrastructure.Research;
 
 internal sealed class PublishedResearchReports(ClinicDbContext db, IRequestContext context) : IPublishedResearchReports
 {
-    public async Task<ResearchPublicationForRead?> FindByCitationAsync(
-        string practiceId, Guid citationId, CancellationToken cancellationToken)
+    public Task<ResearchPublicationForRead?> FindByCitationAsync(
+        string practiceId, Guid citationId, CancellationToken cancellationToken) =>
+        ProjectAsync(practiceId, db.ResearchPublications.Where(row => row.RevisionId == citationId), cancellationToken);
+
+    public Task<ResearchPublicationForRead?> FindLatestAsync(
+        string practiceId, ResearchReportOption option, CancellationToken cancellationToken) =>
+        ProjectAsync(practiceId, db.ResearchPublications.Where(row =>
+            row.DefinitionId == option.Definition.DefinitionId &&
+            row.DefinitionVersion == option.Definition.Version &&
+            row.PeriodStart == option.Period.Start &&
+            row.PeriodEndExclusive == option.Period.EndExclusive), cancellationToken);
+
+    private async Task<ResearchPublicationForRead?> ProjectAsync(
+        string practiceId, IQueryable<ResearchPublicationRow> matching, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(practiceId) || practiceId != context.TenantId ||
             context.User?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(context.UserId))
@@ -16,10 +28,11 @@ internal sealed class PublishedResearchReports(ClinicDbContext db, IRequestConte
             return null;
         }
 
-        var publication = await db.ResearchPublications.AsNoTracking().AsSingleQuery()
-            .Where(row => row.PracticeId == practiceId && row.RevisionId == citationId)
+        var publication = await matching.AsNoTracking().AsSingleQuery()
+            .Where(row => row.PracticeId == practiceId).OrderByDescending(row => row.Sequence)
             .Select(row => new
             {
+                row.RevisionId,
                 row.DefinitionId,
                 row.DefinitionVersion,
                 row.PeriodStart,
@@ -30,10 +43,10 @@ internal sealed class PublishedResearchReports(ClinicDbContext db, IRequestConte
                 row.DecisionReference,
                 Measures = row.Measures.OrderBy(measure => measure.Position)
                     .Select(measure => new ResearchComputedMeasure(measure.MeasureKey, measure.Percentage)).ToList()
-            }).SingleOrDefaultAsync(cancellationToken);
+            }).FirstOrDefaultAsync(cancellationToken);
 
         return publication is null ? null : new(
-            new(citationId, new(publication.DefinitionId, publication.DefinitionVersion),
+            new(publication.RevisionId, new(publication.DefinitionId, publication.DefinitionVersion),
                 new(publication.PeriodStart, publication.PeriodEndExclusive),
                 publication.SourceCutoff, publication.Measures.AsReadOnly()),
             new(practiceId, publication.HighestSourceSequence, publication.CommittedSourceChanges),

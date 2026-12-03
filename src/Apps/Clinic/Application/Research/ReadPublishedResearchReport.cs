@@ -13,10 +13,18 @@ public sealed record ResearchPublicationForRead(
     ResearchInventoryWatermark SourceWatermark,
     string PublicationDecisionReference);
 
+public sealed record ResearchReportOption(
+    ResearchDefinitionVersion Definition,
+    string Title,
+    ResearchReportPeriod Period);
+
 public interface IPublishedResearchReports
 {
     Task<ResearchPublicationForRead?> FindByCitationAsync(
         string practiceId, Guid citationId, CancellationToken cancellationToken);
+
+    Task<ResearchPublicationForRead?> FindLatestAsync(
+        string practiceId, ResearchReportOption option, CancellationToken cancellationToken);
 }
 
 public static class ResearchPublicationPermission
@@ -40,7 +48,8 @@ public interface IResearchPublicationReadAccess
 
 public sealed class ReadPublishedResearchReport(
     IResearchPublicationReadAccess access,
-    IPublishedResearchReports reports)
+    IPublishedResearchReports reports,
+    IEnumerable<ResearchReportOption> options)
 {
     public async Task<PublishedResearchReport?> ExecuteAsync(Guid citationId, CancellationToken cancellationToken)
     {
@@ -66,5 +75,50 @@ public sealed class ReadPublishedResearchReport(
         }
 
         return release.Report;
+    }
+
+    public async Task<IReadOnlyList<ResearchReportOption>> ListAsync(CancellationToken cancellationToken)
+    {
+        string? practice = await access.GetAuthorizedPracticeAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(practice))
+        {
+            return [];
+        }
+
+        var available = new List<ResearchReportOption>();
+        var latest = options.GroupBy(option => (option.Definition.DefinitionId, option.Period))
+            .Select(group => group.OrderByDescending(option => option.Definition.Version).First());
+        foreach (var option in latest)
+        {
+            if (await FindCurrentAsync(practice, option, cancellationToken) is not null)
+            {
+                available.Add(option);
+            }
+        }
+
+        return available.AsReadOnly();
+    }
+
+    public async Task<PublishedResearchReport?> ExecuteAsync(
+        Guid definitionId, ResearchReportPeriod period, CancellationToken cancellationToken)
+    {
+        string? practice = await access.GetAuthorizedPracticeAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(practice))
+        {
+            return null;
+        }
+
+        var option = options.Where(candidate => candidate.Definition.DefinitionId == definitionId &&
+            candidate.Period == period).MaxBy(candidate => candidate.Definition.Version);
+        return option is null ? null : await FindCurrentAsync(practice, option, cancellationToken);
+    }
+
+    private async Task<PublishedResearchReport?> FindCurrentAsync(
+        string practice, ResearchReportOption option, CancellationToken cancellationToken)
+    {
+        var release = await reports.FindLatestAsync(practice, option, cancellationToken);
+        return release is not null && release.SourceWatermark.PracticeId == practice &&
+            release.Report.Definition == option.Definition && release.Report.Period == option.Period &&
+            await access.IsCurrentAsync(release, cancellationToken) ? release.Report : null;
     }
 }

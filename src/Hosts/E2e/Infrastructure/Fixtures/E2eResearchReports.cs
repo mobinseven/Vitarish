@@ -44,6 +44,12 @@ internal static class E2eResearchReports
         new(new(Guid.Parse("7d274c1f-4769-432b-b17e-44e867e48300"), 1), Cells(Attended, Missed),
             [new("attendance", Cells(Attended), Cells(Attended, Missed), 0)], 10, TimeSpan.Zero), AssessAttendance);
 
+    public static IReadOnlyList<ResearchReportOption> Catalog { get; } =
+    [
+        new(Response.Definition.Identity, "Antibiotic response", Period),
+        new(FollowUp.Definition.Identity, "Follow-up appointment attendance", Period)
+    ];
+
     public static IEnumerable<PatientWriteDto> Charts()
     {
         for (int index = 0; index < CohortSize; index++)

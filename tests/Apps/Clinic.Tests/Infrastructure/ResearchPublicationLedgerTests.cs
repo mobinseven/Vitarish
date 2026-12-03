@@ -88,7 +88,8 @@ public sealed class ResearchPublicationLedgerTests
         await using var reader = new ClinicDbContext(options, actor.Object, new HttpContextAccessor());
         var reports = new PublishedResearchReports(reader, actor.Object);
         var access = new Mock<IResearchPublicationReadAccess>();
-        var read = new ReadPublishedResearchReport(access.Object, reports);
+        var option = new ResearchReportOption(candidate.Definition.Identity, "Fixture report", candidate.Period);
+        var read = new ReadPublishedResearchReport(access.Object, reports, [option]);
 
         Assert.Null(await read.ExecuteAsync(candidate.RevisionId, default));
         access.Setup(x => x.GetAuthorizedPracticeAsync(default)).ReturnsAsync(Practice);
@@ -101,6 +102,11 @@ public sealed class ResearchPublicationLedgerTests
         Assert.Equal(new ResearchComputedMeasure(MeasureKey, 100m), Assert.Single(result.Measures));
         Assert.Null(await reports.FindByCitationAsync("another-practice", candidate.RevisionId, default));
         Assert.Null(await read.ExecuteAsync(Guid.NewGuid(), default));
+        Assert.Equal(option, Assert.Single(await read.ListAsync(default)));
+        var selected = await read.ExecuteAsync(option.Definition.DefinitionId, option.Period, default);
+        Assert.Equal(result.CitationId, selected!.CitationId);
+        Assert.Null(await read.ExecuteAsync(option.Definition.DefinitionId,
+            option.Period with { EndExclusive = option.Period.EndExclusive.AddDays(1) }, default));
     }
 
     private static ResearchPublicationCandidate Candidate()
