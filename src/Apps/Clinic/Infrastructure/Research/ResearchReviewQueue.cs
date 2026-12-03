@@ -86,6 +86,27 @@ internal sealed class ResearchReviewQueue(ClinicDbContext db, IRequestContext re
             resolution.DecisionReference);
     }
 
+    public async Task<IReadOnlyList<ResearchReviewCase>> ListOpenAsync(
+        ResearchInventoryWatermark watermark, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        if (!IsAuthenticatedPractice(watermark.PracticeId))
+        {
+            return [];
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        var pending = db.ResearchReviewCases.AsNoTracking().Where(row =>
+            row.PracticeId == watermark.PracticeId && row.FinalChoice == null &&
+            row.HighestSequence == watermark.HighestSequence && row.CommittedCount == watermark.CommittedCount);
+        if (after is { } cursor)
+        {
+            pending = pending.Where(row => row.CaseId.CompareTo(cursor) > 0);
+        }
+
+        var rows = await pending.OrderBy(row => row.CaseId).Take(take).ToArrayAsync(cancellationToken);
+        return rows.Select(row => row.ToCase()).ToArray();
+    }
+
     public async Task<ResearchReviewCase?> FindAsync(string practiceId, Guid caseId, CancellationToken cancellationToken)
     {
         if (!IsAuthenticatedPractice(practiceId))

@@ -65,10 +65,14 @@ public interface IResearchReviewAccess
         ResearchReviewer reviewer, Guid patientId, CancellationToken cancellationToken);
 
     Task<bool> IsCurrentAsync(ResearchInventoryWatermark watermark, CancellationToken cancellationToken);
+
+    Task<ResearchInventoryWatermark?> GetCurrentWatermarkAsync(ResearchReviewer reviewer, CancellationToken cancellationToken);
 }
 
 public interface IResearchReviewQueue
 {
+    Task<IReadOnlyList<ResearchReviewCase>> ListOpenAsync(
+        ResearchInventoryWatermark watermark, Guid? after, int take, CancellationToken cancellationToken);
     Task<ResearchReviewCase?> FindAsync(
         string practiceId, Guid caseId, CancellationToken cancellationToken);
 

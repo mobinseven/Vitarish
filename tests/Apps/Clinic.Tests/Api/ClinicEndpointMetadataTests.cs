@@ -67,6 +67,7 @@ public sealed class ClinicEndpointMetadataTests
     [Theory]
     [InlineData(ClinicApiOperations.GetResearchCitation, ClinicApiRoutes.ResearchCitation)]
     [InlineData(ClinicApiOperations.ListResearchReports, ClinicApiRoutes.ResearchReports)]
+    [InlineData(ClinicApiOperations.ListResearchReviewCases, ClinicApiRoutes.ResearchReviewCases)]
     public void Research_endpoints_are_protected_read_only_resources(string operation, string route)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();

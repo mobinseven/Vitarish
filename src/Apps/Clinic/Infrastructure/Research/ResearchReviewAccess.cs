@@ -41,9 +41,20 @@ internal sealed class ResearchReviewAccess(
             return false;
         }
 
+        return watermark == await GetCurrentWatermarkAsync(reviewer, cancellationToken);
+    }
+
+    public async Task<ResearchInventoryWatermark?> GetCurrentWatermarkAsync(
+        ResearchReviewer reviewer, CancellationToken cancellationToken)
+    {
+        if (await GetReviewerAsync(cancellationToken) != reviewer)
+        {
+            return null;
+        }
+
         return await ResearchPracticeExecution.RunAsync(
             scopes, request, reviewer.PracticeId, ResearchReviewPermission.BackgroundResource,
-            async (services, token) => watermark == await services.GetRequiredService<IResearchInventory>().CaptureAsync(token),
+            (services, token) => services.GetRequiredService<IResearchInventory>().CaptureAsync(token),
             cancellationToken);
     }
 }

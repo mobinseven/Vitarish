@@ -59,6 +59,7 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddScoped<ResearchReviewQueue>();
             _ = services.AddScoped<IResearchReviewQueue>(provider => provider.GetRequiredService<ResearchReviewQueue>());
             _ = services.AddScoped<IResearchReviewStaging>(provider => provider.GetRequiredService<ResearchReviewQueue>());
+            _ = services.AddScoped<ListResearchReviewCases>();
             _ = services.AddScoped<ResearchReviewDecisionBridge>();
             _ = services.AddScoped<AdjudicateResearchCase>(provider =>
             {
