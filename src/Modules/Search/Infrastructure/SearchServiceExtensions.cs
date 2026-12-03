@@ -29,7 +29,9 @@ public static class SearchServiceExtensions
                 settings = settings.Authentication(
                     new BasicAuthentication(esOptions.Username, esOptions.Password));
             }
-            _ = settings.EnableDebugMode();
+
+            // Debug mode buffers every request and response body (indexed clinical text included) and
+            // asks Elasticsearch for server stack traces. Production clients must stream instead.
             return new ElasticsearchClient(settings);
         });
 

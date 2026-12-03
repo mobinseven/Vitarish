@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\..\src\Modules\Search\Application\Search.Application.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Search\Contracts\Search.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Search\Client\Search.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Search\Infrastructure\Search.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

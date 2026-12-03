@@ -31,10 +31,11 @@ public static class SearchApiEndpointMapping
         return endpoints;
     }
 
-    private static async Task<IResult> SearchAsync(SearchRequest request, IMediator mediator, CancellationToken cancellationToken)
+    private static async Task<IResult> SearchAsync(SearchRequest request, IMediator mediator, ISearchService service, CancellationToken cancellationToken)
     {
         if (request.Options?.TenantId is { Length: > 0 }) return Results.Forbid();
         if (string.IsNullOrWhiteSpace(request.Query)) return Results.BadRequest(new SearchError(SearchErrorCode.Validation, "Search query is required."));
+        if (!string.IsNullOrWhiteSpace(request.IndexName) && !IsRegisteredIndex(service, request.IndexName)) return UnregisteredIndex();
         SearchResult result = await mediator.Send(new SearchQuery(request.IndexName, request.Query, ToDomain(request.Options)), cancellationToken);
         return Results.Ok(ToDto(result));
     }
@@ -49,6 +50,7 @@ public static class SearchApiEndpointMapping
     private static async Task<IResult> RebuildIndexAsync(RebuildSearchIndexRequest request, ISearchService service, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.IndexName)) return Results.BadRequest(new SearchError(SearchErrorCode.Validation, "Index name is required."));
+        if (!IsRegisteredIndex(service, request.IndexName)) return UnregisteredIndex();
         await service.RebuildIndexAsync(request.IndexName, cancellationToken);
         return Results.Ok(new SearchCommandResult(true));
     }
@@ -56,15 +58,21 @@ public static class SearchApiEndpointMapping
     {
         if (string.IsNullOrWhiteSpace(request.IndexName)) return Results.BadRequest(new SearchError(SearchErrorCode.Validation, "Index name is required."));
         if (request.Documents is null || request.Documents.Count == 0) return Results.BadRequest(new SearchError(SearchErrorCode.Validation, "Documents list cannot be null or empty."));
+        if (!IsRegisteredIndex(service, request.IndexName)) return UnregisteredIndex();
         await service.IndexAsync(request.IndexName, request.Documents.Select(ToDomain), cancellationToken);
         return Results.Ok(new SearchCommandResult(true));
     }
     private static async Task<IResult> DeleteDocumentAsync(DeleteSearchDocumentRequest request, ISearchService service, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.IndexName) || string.IsNullOrWhiteSpace(request.TenantId)) return Results.BadRequest(new SearchError(SearchErrorCode.Validation, "Index name and tenant id are required."));
+        if (!IsRegisteredIndex(service, request.IndexName)) return UnregisteredIndex();
         await service.DeleteAsync(request.IndexName, new SearchDeleteOptions { TenantId = request.TenantId, Type = request.Type, CorpusId = request.CorpusId, MetadataFilters = request.MetadataFilters ?? new Dictionary<string, string>() }, cancellationToken);
         return Results.Ok(new SearchCommandResult(true));
     }
+    // The registered set is owned by ISearchService (provider declarations); the service enforces the same rule.
+    private static bool IsRegisteredIndex(ISearchService service, string indexName) =>
+        service.GetIndexPolicyReports().Any(report => string.Equals(report.IndexName, indexName.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static IResult UnregisteredIndex() => Results.BadRequest(new SearchError(SearchErrorCode.Validation, "The requested index is not registered."));
     private static SearchOptions ToDomain(SearchOptionsDto? dto)
     {
         dto ??= new SearchOptionsDto();
