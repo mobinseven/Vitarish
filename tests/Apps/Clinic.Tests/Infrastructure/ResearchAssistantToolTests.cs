@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Vitarish.Clinic.Application.Research;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Research;
 using Vitarish.Intelligence.Application.Agents;
 
@@ -6,6 +7,17 @@ namespace Vitarish.Clinic.Tests.Infrastructure;
 
 public sealed class ResearchAssistantToolTests
 {
+    [Fact]
+    public void WithheldResponseHasNoReportOrReason()
+    {
+        string json = JsonSerializer.Serialize(new ResearchToolReadResult(null),
+            ResearchToolJsonContext.Default.ResearchToolReadResult);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(2, document.RootElement.EnumerateObject().Count());
+        Assert.Equal("Withheld", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("report").ValueKind);
+    }
+
     [Fact]
     public async Task DiscoveryRejectsArgumentsBeforeCallingTheQuery()
     {

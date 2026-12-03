@@ -61,7 +61,7 @@ public sealed class ReadResearchReportTool(ReadPublishedResearchReport query) : 
         """;
 
     public AgentToolDefinition Definition { get; } = new(ToolName,
-        "Read one reviewed aggregate report using the definition and exact period returned by report discovery.", Schema);
+        "Read one reviewed aggregate report using the definition and exact period returned by report discovery. For a withheld response, say that the report is unavailable and avoid speculating about its results or why it was withheld.", Schema);
 
     public async Task<AgentToolResult> ExecuteAsync(
         AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)

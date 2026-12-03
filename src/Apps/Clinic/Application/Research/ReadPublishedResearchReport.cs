@@ -2,7 +2,17 @@ using System.Text.Json.Serialization;
 
 namespace Vitarish.Clinic.Application.Research;
 
-public sealed record ResearchToolReadResult(PublishedResearchReport? Report);
+public sealed record ResearchToolReadResult(PublishedResearchReport? Report)
+{
+    public ResearchToolReadStatus Status => Report is null ? ResearchToolReadStatus.Withheld : ResearchToolReadStatus.Published;
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ResearchToolReadStatus>))]
+public enum ResearchToolReadStatus
+{
+    Withheld,
+    Published
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ResearchReportOption[]))]
