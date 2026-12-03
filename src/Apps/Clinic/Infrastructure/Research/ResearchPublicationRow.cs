@@ -13,6 +13,7 @@ internal sealed class ResearchPublicationRow
     public long HighestSourceSequence { get; init; }
     public long CommittedSourceChanges { get; init; }
     public required string DecisionReference { get; init; }
+    public string? ReviewApprovalsJson { get; init; }
     public List<ResearchPublicationContributionRow> Contributions { get; init; } = [];
     public List<ResearchPublicationMeasureRow> Measures { get; init; } = [];
 }

@@ -54,6 +54,26 @@ public sealed class ResearchReleaseValidityTests
             .IsCurrentAsync(release, default));
     }
 
+    [Fact]
+    public async Task RevokedAdjudicationInvalidatesAnOtherwiseApprovedPublication()
+    {
+        var release = CreateRelease();
+        var adjudication = new ResearchDecisionScope(release.SourceWatermark.PracticeId,
+            ResearchDecisionOperation.AdjudicateCase, "fixture-case", "fixture-revision");
+        release = release with { ReviewApprovals = [new(adjudication, OriginalConfirmation)] };
+        var inventory = new Mock<IResearchInventory>();
+        inventory.Setup(x => x.CaptureAsync(default)).ReturnsAsync(release.SourceWatermark);
+        var decisions = new Mock<IResearchDecisionProvider>();
+        decisions.Setup(x => x.ResolveAsync(It.IsAny<ResearchDecisionScope>(), default))
+            .ReturnsAsync((ResearchDecisionScope scope, CancellationToken _) => Approve(scope));
+        var validity = new ResearchReleaseValidity(inventory.Object, decisions.Object, new Clock());
+
+        Assert.True(await validity.IsCurrentAsync(release, default));
+        decisions.Setup(x => x.ResolveAsync(adjudication, default))
+            .ReturnsAsync(Approve(adjudication) with { Status = ResearchDecisionStatus.Revoked });
+        Assert.False(await validity.IsCurrentAsync(release, default));
+    }
+
     private static ResearchPublicationForRead CreateRelease() => new(
         new(Guid.NewGuid(), new(Guid.NewGuid(), 1), new(new(2026, 4, 1), new(2026, 7, 1)), Now, []),
         new("fixture-practice", 5, 4),

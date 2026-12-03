@@ -26,6 +26,14 @@ public sealed class ResearchReleaseValidity(
         var ruleset = await decisions.ResolveAsync(rulesetScope, cancellationToken);
         var policy = await decisions.ResolveAsync(policyScope, cancellationToken);
         var publication = await decisions.ResolveAsync(publicationScope, cancellationToken);
+        foreach (var proof in release.ReviewApprovals)
+        {
+            if (!await proof.IsCurrentAsync(watermark.PracticeId, decisions, clock, cancellationToken))
+            {
+                return false;
+            }
+        }
+
         if (publication.CorrelationReference != release.PublicationDecisionReference ||
             watermark != await inventory.CaptureAsync(cancellationToken))
         {

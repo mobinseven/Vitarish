@@ -15,7 +15,10 @@ public enum ResearchAssessmentStatus
     Classified
 }
 
-public sealed record ResearchCaseAssessment(ResearchAssessmentStatus Status, string? OutcomeCell = null);
+public sealed record ResearchCaseAssessment(ResearchAssessmentStatus Status, string? OutcomeCell = null)
+{
+    internal ResearchApprovalProof? ReviewApproval { get; init; }
+}
 
 /// <summary>Evaluates one patient against the exact reviewed version over verified, cutoff-bound evidence.</summary>
 public interface IResearchCaseDefinition

@@ -72,7 +72,9 @@ public sealed class ResearchPublicationLedgerTests
     {
         var options = new DbContextOptionsBuilder<ClinicDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
-        var candidate = Candidate();
+        var proof = new ResearchApprovalProof(new(Practice, ResearchDecisionOperation.AdjudicateCase,
+            "fixture-case", "fixture-revision"), "fixture-review");
+        var candidate = Candidate() with { ReviewApprovals = [proof] };
         var writer = Actor(Practice);
         await using (var db = new ClinicDbContext(options, writer, new HttpContextAccessor()))
         {
@@ -87,6 +89,8 @@ public sealed class ResearchPublicationLedgerTests
         actor.SetupGet(x => x.User).Returns(new System.Security.Claims.ClaimsPrincipal(identity));
         await using var reader = new ClinicDbContext(options, actor.Object, new HttpContextAccessor());
         var reports = new PublishedResearchReports(reader, actor.Object);
+        var stored = await reports.FindByCitationAsync(Practice, candidate.RevisionId, default);
+        Assert.Equal(proof, Assert.Single(stored!.ReviewApprovals));
         var access = new Mock<IResearchPublicationReadAccess>();
         var option = new ResearchReportOption(candidate.Definition.Identity, "Fixture report", candidate.Period);
         var read = new ReadPublishedResearchReport(access.Object, reports, [option]);

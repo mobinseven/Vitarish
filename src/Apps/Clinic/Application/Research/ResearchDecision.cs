@@ -35,6 +35,24 @@ public sealed record ResearchDecisionScope(
             revisionId.ToString("N"));
 }
 
+public sealed record ResearchApprovalProof(ResearchDecisionScope Scope, string DecisionReference)
+{
+    internal async Task<bool> IsCurrentAsync(
+        string practiceId, IResearchDecisionProvider decisions, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Scope.PracticeId != practiceId || Scope.Operation != ResearchDecisionOperation.AdjudicateCase ||
+            string.IsNullOrWhiteSpace(DecisionReference))
+        {
+            return false;
+        }
+
+        var decision = await decisions.ResolveAsync(Scope, cancellationToken);
+        return decision.CorrelationReference == DecisionReference && decision.Allows(Scope, clock.GetUtcNow());
+    }
+
+    public override string ToString() => nameof(ResearchApprovalProof);
+}
+
 public sealed record ResearchDecision(
     ResearchDecisionScope Scope,
     ResearchDecisionStatus Status,

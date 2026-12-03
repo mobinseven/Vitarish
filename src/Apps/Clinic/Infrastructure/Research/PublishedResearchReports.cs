@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Vitarish.Clinic.Application.Research;
 using Vitarish.Clinic.Infrastructure.Data;
@@ -41,15 +42,27 @@ internal sealed class PublishedResearchReports(ClinicDbContext db, IRequestConte
                 row.HighestSourceSequence,
                 row.CommittedSourceChanges,
                 row.DecisionReference,
+                row.ReviewApprovalsJson,
                 Measures = row.Measures.OrderBy(measure => measure.Position)
                     .Select(measure => new ResearchComputedMeasure(measure.MeasureKey, measure.Percentage)).ToList()
             }).FirstOrDefaultAsync(cancellationToken);
 
-        return publication is null ? null : new(
+        if (publication is null)
+        {
+            return null;
+        }
+
+        return new(
             new(publication.RevisionId, new(publication.DefinitionId, publication.DefinitionVersion),
                 new(publication.PeriodStart, publication.PeriodEndExclusive),
                 publication.SourceCutoff, publication.Measures.AsReadOnly()),
             new(practiceId, publication.HighestSourceSequence, publication.CommittedSourceChanges),
-            publication.DecisionReference);
+            publication.DecisionReference)
+        {
+            ReviewApprovals = publication.ReviewApprovalsJson is { } json
+                ? JsonSerializer.Deserialize(json, ResearchPublicationJsonContext.Default.ResearchApprovalProofArray)
+                    ?? throw new InvalidOperationException("Publication review approvals could not be decoded.")
+                : []
+        };
     }
 }

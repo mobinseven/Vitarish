@@ -20,7 +20,10 @@ public sealed record PublishedResearchReport(
 public sealed record ResearchPublicationForRead(
     PublishedResearchReport Report,
     ResearchInventoryWatermark SourceWatermark,
-    string PublicationDecisionReference);
+    string PublicationDecisionReference)
+{
+    public IReadOnlyList<ResearchApprovalProof> ReviewApprovals { get; init; } = [];
+}
 
 public sealed record ResearchReportOption(
     ResearchDefinitionVersion Definition,

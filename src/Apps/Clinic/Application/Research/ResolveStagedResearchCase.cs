@@ -47,11 +47,12 @@ public sealed class ResolveStagedResearchCase(
             return new(ResearchAssessmentStatus.NeedsReview);
         }
 
+        var proof = new ResearchApprovalProof(scope, resolution.DecisionReference);
         return command.Choice switch
         {
             ResearchReviewChoice.Classify when command.OutcomeCell is { } cell &&
-                definition.OutcomeCells.Contains(cell, StringComparer.Ordinal) => new(ResearchAssessmentStatus.Classified, cell),
-            ResearchReviewChoice.Exclude when command.OutcomeCell is null => new(ResearchAssessmentStatus.Excluded),
+                definition.OutcomeCells.Contains(cell, StringComparer.Ordinal) => new(ResearchAssessmentStatus.Classified, cell) { ReviewApproval = proof },
+            ResearchReviewChoice.Exclude when command.OutcomeCell is null => new(ResearchAssessmentStatus.Excluded) { ReviewApproval = proof },
             _ => new(ResearchAssessmentStatus.NeedsReview)
         };
     }

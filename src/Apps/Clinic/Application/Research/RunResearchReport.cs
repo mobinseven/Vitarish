@@ -33,6 +33,7 @@ public sealed class RunResearchReport(
         }
 
         var contributions = new List<ResearchContribution>();
+        var reviewApprovals = new List<ResearchApprovalProof>();
         bool complete = true;
         Guid? afterId = null;
         while (true)
@@ -74,6 +75,10 @@ public sealed class RunResearchReport(
                 if (result.Status == ResearchAssessmentStatus.NeedsReview)
                 {
                     result = await review.ExecuteAsync(watermark, rules.Definition, period, chart.PatientId, cancellationToken);
+                    if (result.ReviewApproval is { } approval)
+                    {
+                        reviewApprovals.Add(approval);
+                    }
                 }
 
                 switch (result.Status)
@@ -93,7 +98,8 @@ public sealed class RunResearchReport(
         }
 
         return await publication.ExecuteAsync(
-            new(reportRevisionId, rules.Definition, period, watermark, sourceCutoff, periodClosedAt, complete, contributions),
+            new ResearchPublicationCandidate(reportRevisionId, rules.Definition, period, watermark, sourceCutoff,
+                periodClosedAt, complete, contributions) { ReviewApprovals = reviewApprovals.AsReadOnly() },
             cancellationToken);
     }
 }

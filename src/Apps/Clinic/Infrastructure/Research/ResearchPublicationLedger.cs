@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Vitarish.Clinic.Application.Research;
@@ -66,6 +67,7 @@ internal sealed class ResearchPublicationLedger(ClinicDbContext db, IRequestCont
             HighestSourceSequence = candidate.SourceWatermark.HighestSequence,
             CommittedSourceChanges = candidate.SourceWatermark.CommittedCount,
             DecisionReference = publicationDecision.CorrelationReference,
+            ReviewApprovalsJson = SerializeApprovals(candidate),
             Contributions = candidate.Contributions.Select(contribution => new ResearchPublicationContributionRow
             {
                 PracticeId = practice,
@@ -118,10 +120,16 @@ internal sealed class ResearchPublicationLedger(ClinicDbContext db, IRequestCont
         existing.SourceCutoff == candidate.SourceCutoff &&
         existing.HighestSourceSequence == candidate.SourceWatermark.HighestSequence &&
         existing.CommittedSourceChanges == candidate.SourceWatermark.CommittedCount &&
+        existing.ReviewApprovalsJson == SerializeApprovals(candidate) &&
         existing.Contributions.Select(row => new ResearchContribution(row.UnitId, row.OutcomeCell))
             .ToHashSet().SetEquals(candidate.Contributions) &&
         existing.Measures.OrderBy(row => row.Position)
             .Select(row => new ResearchComputedMeasure(row.MeasureKey, row.Percentage)).SequenceEqual(measures);
+
+    private static string? SerializeApprovals(ResearchPublicationCandidate candidate) =>
+        candidate.ReviewApprovals.Count == 0 ? null : JsonSerializer.Serialize(
+            candidate.ReviewApprovals.OrderBy(proof => proof.Scope.SubjectId, StringComparer.Ordinal).ToArray(),
+            ResearchPublicationJsonContext.Default.ResearchApprovalProofArray);
 
     private string RequirePractice(ResearchPublicationCandidate candidate)
     {

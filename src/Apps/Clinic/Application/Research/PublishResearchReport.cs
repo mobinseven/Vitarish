@@ -20,6 +20,8 @@ public sealed record ResearchPublicationCandidate(
     bool HasCompleteCoverage,
     IReadOnlyCollection<ResearchContribution> Contributions)
 {
+    public IReadOnlyList<ResearchApprovalProof> ReviewApprovals { get; init; } = [];
+
     public override string ToString() => nameof(ResearchPublicationCandidate);
 }
 
@@ -114,6 +116,14 @@ public sealed class PublishResearchReport(
         if (candidate.SourceWatermark != await inventory.CaptureAsync(cancellationToken))
         {
             return ResearchPublicationOutcome.Superseded;
+        }
+
+        foreach (var proof in candidate.ReviewApprovals)
+        {
+            if (!await proof.IsCurrentAsync(practiceId, decisions, timeProvider, cancellationToken))
+            {
+                return ResearchPublicationOutcome.Unavailable;
+            }
         }
 
         var now = timeProvider.GetUtcNow();

@@ -71,7 +71,7 @@ internal sealed class E2eResearchDecisionProvider(IRequestContext context, E2ePu
 
     private static bool IsPublicationDecision(ResearchDecisionOperation operation) =>
         operation is ResearchDecisionOperation.ApproveRuleset or ResearchDecisionOperation.ApproveDisclosurePolicy
-            or ResearchDecisionOperation.ConfirmPublication;
+            or ResearchDecisionOperation.ConfirmPublication or ResearchDecisionOperation.AdjudicateCase;
 }
 
 /// <summary>Retains fixture publication decisions for the lifetime of the isolated test host.</summary>

@@ -344,6 +344,9 @@ namespace Vitarish.Clinic.Infrastructure.Migrations.ClinicDb
                     b.Property<DateOnly>("PeriodStart")
                         .HasColumnType("date");
 
+                    b.Property<string>("ReviewApprovalsJson")
+                        .HasColumnType("text");
+
                     b.Property<long>("Sequence")
                         .HasColumnType("bigint");
 
