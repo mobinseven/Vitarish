@@ -355,6 +355,9 @@ function withSystemCa(nodeOptions = "") {
   return /(^|\s)--use-system-ca(\s|$)/.test(nodeOptions) ? nodeOptions : `${nodeOptions} --use-system-ca`.trim();
 }
 
+const searchUsernameEnvironmentKey = "Vitarish__Search__Username";
+const searchPasswordEnvironmentKey = "Vitarish__Search__Password";
+
 async function checkResearchSearch() {
   const configuredOrigin = process.env[twoHostE2eResearchSearchOriginEnvironmentKey];
   if (configuredOrigin === undefined) return;
@@ -364,9 +367,17 @@ async function checkResearchSearch() {
       origin.username || origin.password || origin.search || origin.hash) {
     throw new Error("The research E2E search origin must be a local Elasticsearch listener.");
   }
+  const username = process.env[searchUsernameEnvironmentKey];
+  const password = process.env[searchPasswordEnvironmentKey];
+  if (Boolean(username) !== Boolean(password) || (username && origin.protocol !== "https:")) {
+    throw new Error("Research E2E search credentials require HTTPS and both a username and password.");
+  }
+  const headers = username && password
+    ? { Authorization: "Basic " + Buffer.from(username + ":" + password, "utf8").toString("base64") }
+    : undefined;
   try {
     const health = new URL("/_cluster/health?wait_for_status=yellow&timeout=5s", origin);
-    const response = await fetch(health, { signal: AbortSignal.timeout(8000), redirect: "error" });
+    const response = await fetch(health, { headers, signal: AbortSignal.timeout(8000), redirect: "error" });
     if (!response.ok || response.headers.get("x-elastic-product") !== "Elasticsearch") {
       throw new Error();
     }
@@ -445,6 +456,8 @@ async function run() {
     [twoHostE2eProofStorageStateEnvironmentKey]: proofStorageStatePath,
     [twoHostE2eProofScreenshotEnvironmentKey]: proofScreenshotPath,
   });
+  delete webEnvironment[searchUsernameEnvironmentKey];
+  delete webEnvironment[searchPasswordEnvironmentKey];
   const nextEnvironment = { ...webEnvironment, NODE_ENV: "production" };
   const buildEnvironment = { ...nextEnvironment };
   // The build sees nothing that changes per run (secrets, capture paths, the artifact folder), so its output

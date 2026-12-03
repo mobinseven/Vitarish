@@ -27,7 +27,10 @@ synthetic proof screenshot and test report only. The production retention and
 real-data activation decisions are outside the synthetic proof.
 
 Set VITARISH_E2E_RESEARCH_SEARCH_ORIGIN to the disposable loopback Elasticsearch
-origin. From the Web workspace, run the single scenario at finalization.
+origin. For a node that requires authentication, configure
+Vitarish__Search__Username and Vitarish__Search__Password for the E2E host
+and trust the disposable node CA in both Node and .NET. Run the single
+scenario from the Web workspace at finalization.
 
     npm run test:e2e:two-host -- research-reports.spec.ts --retries=0
 
