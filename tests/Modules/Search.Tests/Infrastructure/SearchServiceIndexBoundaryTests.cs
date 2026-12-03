@@ -20,6 +20,12 @@ public sealed class SearchServiceIndexBoundaryTests
     private const string RegisteredIndex = "sea.events";
     private const string Tenant = "tenant-a";
 
+    // The client refuses responses that do not identify the server as Elasticsearch.
+    private static readonly Dictionary<string, IEnumerable<string>> ElasticsearchProductHeaders = new()
+    {
+        ["x-elastic-product"] = ["Elasticsearch"]
+    };
+
     private static readonly byte[] EmptySearchResponse = Encoding.UTF8.GetBytes(
         """{"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":0,"relation":"eq"},"hits":[]}}""");
 
@@ -99,7 +105,7 @@ public sealed class SearchServiceIndexBoundaryTests
     private static SearchService CreateService(List<Uri> requests)
     {
         ElasticsearchClientSettings settings = new ElasticsearchClientSettings(
-                new InMemoryRequestInvoker(EmptySearchResponse, 200, null, "application/json", null))
+                new InMemoryRequestInvoker(EmptySearchResponse, 200, null, "application/json", ElasticsearchProductHeaders))
             .OnRequestCompleted(call => requests.Add(call.Uri!));
 
         return new SearchService(
