@@ -29,6 +29,8 @@ public interface IPublishedResearchReports
 
 public static class ResearchPublicationPermission
 {
+    public const string AssistantPermission = "Research.Publications.Read";
+
     private const string ReaderRole = "ResearchPublicationReader";
 
     public static string ForPractice(string practiceId) => $"{practiceId}:{ReaderRole}";
