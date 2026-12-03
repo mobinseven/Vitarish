@@ -112,6 +112,7 @@ public sealed class SearchServiceIndexBoundaryTests
             new ElasticsearchClient(settings),
             [new RegisteredProvider()],
             Options.Create(new ElasticSearchOptions { DefaultIndexPrefix = "vitarish-" }),
+            [],
             Mock.Of<IRequestContext>(context => context.TenantId == Tenant),
             NullLogger<SearchService>.Instance);
     }

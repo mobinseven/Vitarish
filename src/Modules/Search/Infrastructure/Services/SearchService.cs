@@ -25,18 +25,21 @@ internal sealed class SearchService : ISearchService
     private readonly ElasticsearchClient client;
     private readonly IReadOnlyList<ISearchIndexProvider> providers;
     private readonly ElasticSearchOptions options;
+    private readonly IReadOnlyList<ISearchHitAuthorizer> hitAuthorizers;
     private readonly IRequestContext requestContext;
 
     public SearchService(
         ElasticsearchClient client,
         IEnumerable<ISearchIndexProvider> providers,
         IOptions<ElasticSearchOptions> options,
+        IEnumerable<ISearchHitAuthorizer> hitAuthorizers,
         IRequestContext requestContext,
         ILogger<SearchService> logger)
     {
         this.client = client;
         this.providers = [.. providers];
         this.options = options.Value;
+        this.hitAuthorizers = [.. hitAuthorizers];
         this.requestContext = requestContext;
 
         WarnIfNativeInferenceIsUnavailable(logger);
@@ -153,17 +156,62 @@ internal sealed class SearchService : ISearchService
 
         SearchResponse<SearchDocument> response = await client.SearchAsync<SearchDocument>(request, cancellationToken);
 
-        IReadOnlyList<SearchDocument> items = [.. response.Hits
+        IReadOnlyList<SearchDocument> hits = [.. response.Hits
             .Where(h => h.Source is not null)
             .Select(h => h.Source! with { IndexName = ResolveLogicalIndexName(h.Index?.ToString(), fullToLogicalIndexNames), Score = h.Score })];
+
+        IReadOnlyList<SearchDocument> items = await AuthorizeHitsAsync(hits, cancellationToken);
+        bool ownerAuthorized = logicalIndexNames.Any(name =>
+            FindRegisteredProvider(name)?.ReadAccess is not SearchIndexReadAccess.TenantMembers);
 
         return new SearchResult
         {
             Items = items,
-            TotalCount = response.Total,
+            // The engine total includes documents the caller may not read; never disclose it.
+            TotalCount = ownerAuthorized ? items.Count : response.Total,
             Query = query,
             Diagnostics = BuildDiagnostics(normalizedOptions)
         };
+    }
+
+    /// <summary>
+    /// Returns, in their original ranking order, only the hits the caller may read: every hit of a
+    /// <see cref="SearchIndexReadAccess.TenantMembers"/> index, and the hits that the single registered
+    /// owner authorizer allows for an <see cref="SearchIndexReadAccess.OwnerAuthorized"/> index. Hits from
+    /// an unregistered index, or from an owner-authorized index without exactly one authorizer, are dropped.
+    /// </summary>
+    private async Task<IReadOnlyList<SearchDocument>> AuthorizeHitsAsync(
+        IReadOnlyList<SearchDocument> hits, CancellationToken cancellationToken)
+    {
+        HashSet<(string Index, string Id)> readable = [];
+        foreach (IGrouping<string, SearchDocument> group in hits
+            .GroupBy(hit => hit.IndexName ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+        {
+            ISearchIndexProvider? provider = FindRegisteredProvider(group.Key);
+            if (provider is null)
+            {
+                continue;
+            }
+
+            if (provider.ReadAccess == SearchIndexReadAccess.TenantMembers)
+            {
+                readable.UnionWith(group.Select(hit => (group.Key, hit.Id)));
+                continue;
+            }
+
+            ISearchHitAuthorizer[] owners = [.. hitAuthorizers.Where(authorizer =>
+                authorizer.IndexNames.Contains(provider.IndexName, StringComparer.OrdinalIgnoreCase))];
+            if (owners.Length != 1)
+            {
+                continue;
+            }
+
+            SearchDocument[] candidates = [.. group];
+            IReadOnlySet<string> allowed = await owners[0].FilterReadableAsync(provider.IndexName, candidates, cancellationToken);
+            readable.UnionWith(candidates.Where(hit => allowed.Contains(hit.Id)).Select(hit => (group.Key, hit.Id)));
+        }
+
+        return [.. hits.Where(hit => readable.Contains((hit.IndexName ?? string.Empty, hit.Id)))];
     }
 
     public async Task RebuildIndexAsync(string indexName, CancellationToken cancellationToken = default)

@@ -16,6 +16,9 @@ internal sealed class ContentItemsSearchProvider(
 
     public string IndexName => IndexNameValue;
 
+    // Only published items are indexed (ContentSearchVisibility); every tenant member may read them.
+    public SearchIndexReadAccess ReadAccess => SearchIndexReadAccess.TenantMembers;
+
     internal static SearchDocument CreateDocument(Guid contentId, ContentItemWriteDto dto, string tenantId) => new()
     {
         Id = contentId.ToString(),

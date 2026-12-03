@@ -13,6 +13,9 @@ internal sealed class CommerceProductsSearchProvider(
 {
     public string IndexName => "commerce.products";
 
+    // Only published catalog products are indexed; every tenant member may read them.
+    public SearchIndexReadAccess ReadAccess => SearchIndexReadAccess.TenantMembers;
+
     public SearchExactMatchPolicy ExactMatchPolicy => new()
     {
         IsExactMatchFirst = true,

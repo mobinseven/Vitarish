@@ -10,6 +10,9 @@ public sealed class KnowledgeSearchIndexProvider(IKnowledgeCorpusRepository corp
 {
     public string IndexName => KnowledgeSearchDocumentContract.IndexName;
 
+    // Active corpora are tenant-level; any tenant member may ask any of them.
+    public SearchIndexReadAccess ReadAccess => SearchIndexReadAccess.TenantMembers;
+
     public async Task<IReadOnlyList<SearchDocument>> GetDocumentsAsync(CancellationToken cancellationToken = default)
     {
         IReadOnlyList<KnowledgeCorpus> corpora = await corpusRepository.ListAllActiveCorporaForIndexingAsync(cancellationToken);
