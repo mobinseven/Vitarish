@@ -19,6 +19,8 @@ namespace Vitarish.Search.Infrastructure.Services;
 /// </summary>
 internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
 {
+    private const string BodyField = "body";
+    private const string SemanticTextField = "semanticText";
     private const string DocumentIdField = "id";
     private const string DocumentTenantField = "tenantId";
     private const string DocumentTypeField = "type";
@@ -182,6 +184,7 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
             Query = esQuery,
             From = normalizedOptions.Skip,
             Size = normalizedOptions.Limit,
+            SourceExcludes = restrictedTenant is null ? null : Fields.FromStrings([BodyField, SemanticTextField]),
             MinScore = normalizedOptions.MinScore
         };
 
@@ -489,7 +492,7 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
                     ["keyword"] = new KeywordProperty()
                 }
             },
-            ["body"] = new TextProperty(),
+            [BodyField] = new TextProperty(),
             [DocumentTenantField] = new KeywordProperty(),
             [DocumentTypeField] = new KeywordProperty(),
             ["metadata"] = new ObjectProperty { Dynamic = DynamicMapping.True }
@@ -497,7 +500,7 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
 
         if (semanticRetrievalAvailable)
         {
-            properties["semanticText"] = new SemanticTextProperty
+            properties[SemanticTextField] = new SemanticTextProperty
             {
                 InferenceId = options.InferenceEndpointId!
             };
@@ -582,11 +585,11 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
         List<Query> shouldQueries =
         [
             new MatchPhraseQuery { Field = new Field("title"), Query = query, Boost = 5 },
-            new MatchPhraseQuery { Field = new Field("body"), Query = query, Boost = 2 },
+            new MatchPhraseQuery { Field = new Field(BodyField), Query = query, Boost = 2 },
             new MultiMatchQuery
             {
                 Query = query,
-                Fields = Fields.FromStrings(["title^3", "body"])
+                Fields = Fields.FromStrings(["title^3", BodyField])
             },
             new TermQuery { Field = new Field(restricted ? DocumentIdField : DocumentIdField + KeywordSuffix), Value = query, Boost = 10 },
             new TermQuery { Field = new Field("title.keyword"), Value = query, Boost = 8 }
@@ -596,7 +599,7 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
             shouldQueries.Add(new MultiMatchQuery
             {
                 Query = query,
-                Fields = Fields.FromStrings(["title^2", "body"]),
+                Fields = Fields.FromStrings(["title^2", BodyField]),
                 Fuzziness = new Fuzziness("AUTO"),
                 PrefixLength = 1,
                 MaxExpansions = 25
@@ -606,7 +609,7 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
         {
             shouldQueries.Add(new MatchQuery
             {
-                Field = new Field("semanticText"),
+                Field = new Field(SemanticTextField),
                 Query = query,
                 Boost = 4
             });
