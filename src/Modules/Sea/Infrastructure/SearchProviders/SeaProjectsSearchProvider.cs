@@ -1,3 +1,4 @@
+using Vitarish.Sea.Application.Search;
 using Vitarish.Requests.Application.Abstractions;
 using Vitarish.Search.Application.Abstractions;
 using Vitarish.Search.Domain.Models;
@@ -9,7 +10,7 @@ namespace Vitarish.Sea.Infrastructure.SearchProviders;
 /// </summary>
 internal sealed class SeaProjectsSearchProvider(SeaDbContext dbContext, IRequestContext requestContext) : ISearchIndexProvider
 {
-    public const string IndexNameValue = "sea.projects";
+    public const string IndexNameValue = SeaSearchIndexes.Projects;
 
     public string IndexName => IndexNameValue;
     public SearchExactMatchPolicy ExactMatchPolicy => new()

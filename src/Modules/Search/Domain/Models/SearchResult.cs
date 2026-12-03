@@ -11,9 +11,13 @@ public record SearchResult
     public required IReadOnlyList<SearchDocument> Items { get; init; }
 
     /// <summary>
-    /// Total number of matching documents across all pages.
+    /// Total number of matching documents the caller may read. For an owner-authorized search this is exact only
+    /// when <see cref="HasMore"/> is false; otherwise it counts the readable matches found so far.
     /// </summary>
     public required long TotalCount { get; init; }
+
+    /// <summary>Whether readable matches remain after this page.</summary>
+    public bool HasMore { get; init; }
 
     /// <summary>
     /// The query string that produced this result.

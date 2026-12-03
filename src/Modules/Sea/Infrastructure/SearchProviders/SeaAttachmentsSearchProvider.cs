@@ -1,3 +1,4 @@
+using Vitarish.Sea.Application.Search;
 using Vitarish.Requests.Application.Abstractions;
 using Vitarish.Search.Application.Abstractions;
 using Vitarish.Search.Domain.Models;
@@ -11,7 +12,7 @@ namespace Vitarish.Sea.Infrastructure.SearchProviders;
 /// </summary>
 internal sealed class SeaAttachmentsSearchProvider(SeaDbContext dbContext, IRequestContext requestContext) : ISearchIndexProvider
 {
-    public const string IndexNameValue = "sea.attachments";
+    public const string IndexNameValue = SeaSearchIndexes.Attachments;
 
     public string IndexName => IndexNameValue;
 
@@ -22,10 +23,13 @@ internal sealed class SeaAttachmentsSearchProvider(SeaDbContext dbContext, IRequ
             ? requestContext.TenantId
             : throw new InvalidOperationException("Tenant ID must be set before indexing search documents.");
 
-        var rows = await dbContext.Attachments
-            .AsNoTracking()
-            .Where(a => a.ContentType.StartsWith("text/"))
-            .Select(a => new { a.Id, a.EventId, a.Content, a.ContentType })
+        // The owning event supplies the project and procedure, so a hit can be traced to its patient without a
+        // per-hit lookup. An attachment whose event is gone is not indexed.
+        var rows = await (
+                from a in dbContext.Attachments.AsNoTracking()
+                join e in dbContext.Events.AsNoTracking() on a.EventId equals e.Id
+                where a.ContentType.StartsWith("text/")
+                select new { a.Id, a.EventId, a.Content, a.ContentType, e.ProjectId, e.ProcedureId })
             .ToListAsync(cancellationToken);
 
         return [.. rows.Select(a => new SearchDocument
@@ -38,7 +42,9 @@ internal sealed class SeaAttachmentsSearchProvider(SeaDbContext dbContext, IRequ
             NavigationUrl = $"/sea/attachments/{a.Id}",
             Metadata = new Dictionary<string, object?>
             {
-                ["eventId"] = a.EventId
+                [SeaSearchIndexes.EventIdMetadata] = a.EventId,
+                [SeaSearchIndexes.ProjectIdMetadata] = a.ProjectId,
+                [SeaSearchIndexes.ProcedureIdMetadata] = a.ProcedureId
             }
         })];
     }

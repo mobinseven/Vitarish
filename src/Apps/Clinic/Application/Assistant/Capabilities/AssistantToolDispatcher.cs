@@ -161,12 +161,12 @@ public sealed class AssistantToolDispatcher(
         private static bool IsCorrelated(AgentExecutionContext execution, AssistantContext trusted, string expectedRunId) =>
             string.Equals(execution.ExecutionId, expectedRunId, StringComparison.Ordinal) &&
             execution.Metadata is not null &&
-            execution.Metadata.TryGetValue("practiceId", out string? practiceId) && practiceId == trusted.PracticeId &&
+            execution.Metadata.TryGetValue(AssistantRunMetadata.PracticeId, out string? practiceId) && practiceId == trusted.PracticeId &&
             execution.Metadata.TryGetValue("patientId", out string? patientId) && patientId == trusted.PatientId.ToString("D") &&
             (!execution.Metadata.TryGetValue("subjectKind", out string? subjectKind)
                 ? trusted.SubjectKind == "patient"
                 : subjectKind == trusted.SubjectKind) &&
-            execution.Metadata.TryGetValue("authenticatedUserId", out string? userId) && userId == trusted.AuthenticatedUserId;
+            execution.Metadata.TryGetValue(AssistantRunMetadata.AuthenticatedUserId, out string? userId) && userId == trusted.AuthenticatedUserId;
 
         private static AgentToolResult InvalidArguments(string callId, Exception exception) =>
             new(callId, JsonSerializer.Serialize(new AssistantToolArgumentError(

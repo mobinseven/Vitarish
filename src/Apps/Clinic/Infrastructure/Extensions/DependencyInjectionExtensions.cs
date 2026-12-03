@@ -29,6 +29,7 @@ using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Clinic.Domain.Surgery;
 using Vitarish.Sea.Application.Abstractions;
+using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.PracticeData;
 
 namespace Vitarish.Clinic.Infrastructure.Extensions
 {
@@ -111,6 +112,10 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddTransient<Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Setup.PrepareUpdateClinicProfileTool>();
             _ = services.AddTransient<IAssistantCapability, Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Setup.SetupAssistantCapability>();
             _ = services.AddTransient<IAssistantPatientSearch, AssistantSearch>();
+            _ = services.AddTransient<IPracticeDataAgentTool, PracticePrescriptionUsageTool>();
+            _ = services.AddTransient<IPracticeDataAgentTool, PracticePrescribedPatientsTool>();
+            _ = services.AddTransient<IPracticeDataAgentTool, PracticeNoteSearchTool>();
+            _ = services.AddTransient<IAssistantCapability, PracticeDataAgentCapability>();
             _ = services.AddTransient<IAssistantOperationsAccessVerifier, UserAssistantOperationsAccessVerifier>();
             _ = services.AddTransient<IClinicOperationsAgentTool, SearchPatientsTool>();
             _ = services.AddTransient<IClinicOperationsAgentTool, ListOperationsAppointmentsTool>();

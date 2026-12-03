@@ -37,7 +37,7 @@ public abstract class ClinicalEventTool : IClinicalEventsAssistantTool
                 : throw new InvalidOperationException($"The trusted clinical event scope is missing {key}.");
         IReadOnlySet<string> permissions = JsonSerializer.Deserialize<HashSet<string>>(Required("permissions"))
             ?? throw new InvalidOperationException("The trusted clinical event permissions are invalid.");
-        return new(Guid.Parse(Required("patientId")), Required("practiceId"), Required("authenticatedUserId"), permissions, context.ExecutionId, Required("locale"), Required("timeZone"));
+        return new(Guid.Parse(Required("patientId")), Required(AssistantRunMetadata.PracticeId), Required(AssistantRunMetadata.AuthenticatedUserId), permissions, context.ExecutionId, Required("locale"), Required(AssistantRunMetadata.TimeZone));
     }
 
     protected static AgentToolResult Result(AgentToolCall call, object? value) => new(call.Id, JsonSerializer.Serialize(value));

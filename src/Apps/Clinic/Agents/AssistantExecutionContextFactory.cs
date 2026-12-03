@@ -17,14 +17,14 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
         Dictionary<string, string> metadata = new(StringComparer.Ordinal)
         {
             ["tenantId"] = context.PracticeId,
-            ["practiceId"] = context.PracticeId,
+            [AssistantRunMetadata.PracticeId] = context.PracticeId,
             ["patientId"] = context.PatientId.ToString("D"),
-            ["authenticatedUserId"] = context.AuthenticatedUserId,
+            [AssistantRunMetadata.AuthenticatedUserId] = context.AuthenticatedUserId,
             ["permissions"] = JsonSerializer.Serialize(context.Permissions),
             ["role"] = context.Role,
             ["locale"] = context.Locale,
             ["calendar"] = context.Calendar,
-            ["timeZone"] = context.TimeZone,
+            [AssistantRunMetadata.TimeZone] = context.TimeZone,
             ["currentUtc"] = currentUtc.ToString("O"),
             ["currentLocal"] = currentLocal.ToString("O"),
             ["conversationId"] = context.ConversationId,
@@ -55,8 +55,8 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
         string subjectKind = Required("subjectKind");
         if (!string.Equals(subjectKind, expected.SubjectKind, StringComparison.Ordinal) ||
             !string.Equals(Required("tenantId"), expected.PracticeId, StringComparison.Ordinal) ||
-            !string.Equals(Required("practiceId"), expected.PracticeId, StringComparison.Ordinal) ||
-            !string.Equals(Required("authenticatedUserId"), expected.AuthenticatedUserId, StringComparison.Ordinal) ||
+            !string.Equals(Required(AssistantRunMetadata.PracticeId), expected.PracticeId, StringComparison.Ordinal) ||
+            !string.Equals(Required(AssistantRunMetadata.AuthenticatedUserId), expected.AuthenticatedUserId, StringComparison.Ordinal) ||
             !string.Equals(Required("agentKey"), AgentKey(expected), StringComparison.Ordinal) ||
             !string.Equals(Required("conversationId"), expected.ConversationId, StringComparison.Ordinal) ||
             !string.Equals(Required("subjectId"), SubjectId(expected), StringComparison.Ordinal))

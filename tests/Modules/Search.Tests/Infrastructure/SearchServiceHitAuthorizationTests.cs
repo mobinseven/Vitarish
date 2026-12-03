@@ -44,6 +44,22 @@ public sealed class SearchServiceHitAuthorizationTests
     }
 
     [Fact]
+    public async Task Owner_authorized_pages_count_readable_hits_and_say_whether_more_remain()
+    {
+        RecordingAuthorizer owner = new(ProtectedIndex, allowed: ["b", "c"]);
+        SearchService service = CreateService(ProtectedIndex, SearchIndexReadAccess.OwnerAuthorized, [owner]);
+
+        SearchResult first = await service.SearchAsync(ProtectedIndex, "appointment", new SearchOptions { Limit = 1 });
+        SearchResult second = await service.SearchAsync(ProtectedIndex, "appointment", new SearchOptions { Skip = 1, Limit = 1 });
+
+        first.Items.Select(item => item.Id).Should().Equal("b");
+        first.HasMore.Should().BeTrue("a readable hit follows the page, although the engine page held an unreadable one first");
+        first.TotalCount.Should().Be(2);
+        second.Items.Select(item => item.Id).Should().Equal("c");
+        second.HasMore.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Hits_are_withheld_when_more_than_one_owner_claims_the_index()
     {
         SearchService service = CreateService(ProtectedIndex, SearchIndexReadAccess.OwnerAuthorized,
@@ -63,6 +79,7 @@ public sealed class SearchServiceHitAuthorizationTests
 
         result.Items.Select(item => item.Id).Should().Equal("a", "b", "c");
         result.TotalCount.Should().Be(3);
+        result.HasMore.Should().BeFalse();
     }
 
     [Fact]

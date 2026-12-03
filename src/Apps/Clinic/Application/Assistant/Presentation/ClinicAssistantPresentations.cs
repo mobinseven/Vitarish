@@ -3,6 +3,7 @@ using System.Text.Json;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Enums;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.PracticeData;
 using Vitarish.Clinic.Application.Assistant.Staff;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
 
@@ -131,7 +132,9 @@ public static class ClinicAssistantPresentations
         ["contents_list_sites"] = "Contents catalog read owned by the Contents module.",
         ["contents_list_types"] = "Contents catalog read owned by the Contents module.",
         ["contents_list_entries"] = "Contents catalog read owned by the Contents module.",
-        ["contents_get_entry"] = "Contents entry body is free text owned by the Contents module."
+        ["contents_get_entry"] = "Contents entry body is free text owned by the Contents module.",
+        [PracticeDataAssistant.PrescriptionUsageToolName] = "Practice-wide counts that no screen lists; the assistant states them with their period.",
+        [PracticeDataAssistant.NoteSearchToolName] = "Clinical free text is never projected."
     };
 
     public static IEnumerable<AgentToolPresentation> All()
@@ -140,6 +143,7 @@ public static class ClinicAssistantPresentations
         IReadOnlyCollection<string> patient = AssistantSubjects.PatientAgentKeys;
 
         yield return new(operations, ClinicPresentableToolNames.SearchPatients, PatientCandidates);
+        yield return new(operations, PracticeDataAssistant.PrescribedPatientsToolName, PrescribedPatients);
         yield return new(operations, ClinicPresentableToolNames.ListOperationsAppointments, OperationsAppointmentList);
         yield return new(operations, ClinicPresentableToolNames.GetOperationsAppointment, OperationsAppointment);
         yield return new(operations, ClinicPresentableToolNames.CountOperationsAppointments, OperationsAppointmentCount);
@@ -174,6 +178,13 @@ public static class ClinicAssistantPresentations
         yield return new(patient, ClinicPresentableToolNames.ListPatientSurgeries, PatientSurgeryList);
         yield return new(patient, ClinicPresentableToolNames.FindSurgeryConflicts, SurgeryConflicts);
     }
+
+    /// <summary>
+    /// Patients issued one item: shown as patient candidates, and only when the question was answered, so a too-broad
+    /// or invalid question is never shown as an empty list.
+    /// </summary>
+    internal static PresentableResult? PrescribedPatients(JsonElement output) =>
+        Text(output, "outcome") == PracticeDataAssistant.AnsweredOutcome ? PatientCandidates(output) : null;
 
     /// <summary>Patient search: the reference is the run-scoped candidate token, never a patient ID.</summary>
     internal static PresentableResult? PatientCandidates(JsonElement output)

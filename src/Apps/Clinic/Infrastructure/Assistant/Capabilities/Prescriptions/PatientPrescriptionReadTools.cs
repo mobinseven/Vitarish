@@ -3,6 +3,7 @@ using MediatR;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Medical.Application.Queries.Prescriptions;
+using Vitarish.Clinic.Application.Assistant;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Prescriptions;
 
@@ -14,7 +15,7 @@ public abstract class PatientPrescriptionReadTool(ISender sender) : IPrescriptio
     {
         if (context.Metadata is null ||
             !context.Metadata.TryGetValue("patientId", out string? patient) || !Guid.TryParse(patient, out Guid patientId) ||
-            !context.Metadata.TryGetValue("practiceId", out string? practice) || !Guid.TryParse(practice, out Guid clinicId))
+            !context.Metadata.TryGetValue(AssistantRunMetadata.PracticeId, out string? practice) || !Guid.TryParse(practice, out Guid clinicId))
             throw new InvalidOperationException("The trusted patient prescription scope is incomplete.");
 
         return (patientId, clinicId);

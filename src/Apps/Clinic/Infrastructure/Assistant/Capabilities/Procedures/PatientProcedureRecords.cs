@@ -5,6 +5,7 @@ using Vitarish.Sea.Application.Abstractions;
 using Vitarish.Sea.Application.Agents;
 using Vitarish.Sea.Domain.Dto;
 using Vitarish.Sea.Domain.Enums;
+using Vitarish.Clinic.Application.Assistant;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Procedures;
 
@@ -48,7 +49,7 @@ public sealed class PatientProcedureRecords(
             ? text
             : throw new JsonException("candidateToken is required; search for the patient first.");
         AssistantCandidateReference? candidate = await patientSearch.ResolveAsync(
-            Required(context, "practiceId"), Required(context, "authenticatedUserId"), context.ExecutionId, token, ct);
+            Required(context, AssistantRunMetadata.PracticeId), Required(context, AssistantRunMetadata.AuthenticatedUserId), context.ExecutionId, token, ct);
         return candidate?.PatientId ?? throw new JsonException("The patient candidate is invalid or expired; search for the patient again in this conversation turn.");
     }
 
@@ -144,7 +145,7 @@ public sealed class PatientProcedureRecords(
     }
 
     public static SeaManagementAgentSubject Subject(AgentExecutionContext context) =>
-        new(Required(context, "practiceId"), Required(context, "authenticatedUserId"));
+        new(Required(context, AssistantRunMetadata.PracticeId), Required(context, AssistantRunMetadata.AuthenticatedUserId));
 
     private async Task<StepReference> ReferenceAsync(SeaManagementAgentSubject subject, EventReadDto step, int index, CancellationToken ct) =>
         await access.CanReadEventAsync(subject, step.Id, ct)

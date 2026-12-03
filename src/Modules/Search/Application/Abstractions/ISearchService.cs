@@ -26,8 +26,9 @@ public interface ISearchService
     /// When <paramref name="indexName"/> is <see langword="null"/>, all registered indexes are searched.
     /// Hits are returned only when the caller may read them: hits of an index whose provider declares
     /// <see cref="Vitarish.Search.Domain.Models.SearchIndexReadAccess.OwnerAuthorized"/> pass through that
-    /// index's single <see cref="ISearchHitAuthorizer"/> (none or several means no hits), and
-    /// <see cref="SearchResult.TotalCount"/> then counts only the returned, authorized hits.
+    /// index's single <see cref="ISearchHitAuthorizer"/> (none or several means no hits). For such a search, Skip and
+    /// Limit count readable hits among the top-ranked matches the service scans, <see cref="SearchResult.TotalCount"/>
+    /// counts readable matches found, and <see cref="SearchResult.HasMore"/> says whether a further page exists.
     /// </summary>
     Task<SearchResult> SearchAsync(string? indexName, string query, SearchOptions options, CancellationToken cancellationToken = default);
 

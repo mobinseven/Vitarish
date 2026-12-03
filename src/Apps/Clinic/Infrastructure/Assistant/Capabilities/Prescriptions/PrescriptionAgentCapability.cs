@@ -45,9 +45,9 @@ public abstract class PrescriptionTool(IPrescriptionAgentCapability capability) 
     protected static PrescriptionAgentScope Scope(AgentExecutionContext context)
     {
         Guid patientId = Guid.Parse(RequiredMetadata(context, "patientId"));
-        string practiceId = RequiredMetadata(context, "practiceId");
+        string practiceId = RequiredMetadata(context, AssistantRunMetadata.PracticeId);
         Guid clinicId = Guid.TryParse(practiceId, out Guid parsedClinic) ? parsedClinic : throw new InvalidOperationException("The trusted practice id is not a clinic identifier.");
-        string userId = RequiredMetadata(context, "authenticatedUserId");
+        string userId = RequiredMetadata(context, AssistantRunMetadata.AuthenticatedUserId);
         Guid doctorId = Guid.TryParse(userId, out Guid parsedDoctor) ? parsedDoctor : throw new InvalidOperationException("The authenticated clinician id is invalid.");
         string? patientNationalId = context.Metadata is not null && context.Metadata.TryGetValue("patientNationalId", out string? nationalId) ? nationalId : null;
         return new(practiceId, patientId, patientNationalId, doctorId, clinicId, userId);
@@ -58,14 +58,14 @@ public sealed class SearchPrescriptionTemplatesTool(IPrescriptionAgentCapability
 {
     public override AgentToolDefinition Definition { get; } = new("search_prescription_templates", "Resolve the clinician-requested active prescription template without choosing one on the clinician's behalf.", "{\"type\":\"object\",\"properties\":{\"templateName\":{\"type\":\"string\"}},\"required\":[\"templateName\"],\"additionalProperties\":false}");
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
-    { using JsonDocument args = JsonDocument.Parse(call.ArgumentsJson); return Result(call, await Capability.SearchAsync(RequiredMetadata(context, "practiceId"), args.RootElement.GetProperty("templateName").GetString()!, cancellationToken)); }
+    { using JsonDocument args = JsonDocument.Parse(call.ArgumentsJson); return Result(call, await Capability.SearchAsync(RequiredMetadata(context, AssistantRunMetadata.PracticeId), args.RootElement.GetProperty("templateName").GetString()!, cancellationToken)); }
 }
 
 public sealed class GetPrescriptionTemplateRequirementsTool(IPrescriptionAgentCapability capability) : PrescriptionTool(capability)
 {
     public override AgentToolDefinition Definition { get; } = new("get_prescription_template_requirements", "Return authoritative template items and identify missing material prescription fields.", "{\"type\":\"object\",\"properties\":{\"templateId\":{\"type\":\"string\"}},\"required\":[\"templateId\"],\"additionalProperties\":false}");
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
-    { using JsonDocument args = JsonDocument.Parse(call.ArgumentsJson); return Result(call, await Capability.GetRequirementsAsync(args.RootElement.GetProperty("templateId").GetGuid(), RequiredMetadata(context, "practiceId"), cancellationToken)); }
+    { using JsonDocument args = JsonDocument.Parse(call.ArgumentsJson); return Result(call, await Capability.GetRequirementsAsync(args.RootElement.GetProperty("templateId").GetGuid(), RequiredMetadata(context, AssistantRunMetadata.PracticeId), cancellationToken)); }
 }
 
 public sealed class PreparePrescriptionTool(IPrescriptionAgentCapability capability) : PrescriptionTool(capability), IAssistantPreparationTool

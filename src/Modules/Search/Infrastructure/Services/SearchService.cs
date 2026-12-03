@@ -146,33 +146,77 @@ internal sealed class SearchService : ISearchService
 
         Query esQuery = BuildQuery(query, normalizedOptions, ResolveTenantId(normalizedOptions), IsSemanticRetrievalAvailable());
 
-        SearchRequest<SearchDocument> request = new(indices)
+        async Task<(IReadOnlyList<SearchDocument> Hits, long Total, int Raw)> FetchAsync(int from, int size)
         {
-            Query = esQuery,
-            From = normalizedOptions.Skip,
-            Size = normalizedOptions.Limit,
-            MinScore = normalizedOptions.MinScore
-        };
+            SearchRequest<SearchDocument> request = new(indices)
+            {
+                Query = esQuery,
+                From = from,
+                Size = size,
+                MinScore = normalizedOptions.MinScore
+            };
+            SearchResponse<SearchDocument> response = await client.SearchAsync<SearchDocument>(request, cancellationToken);
+            int raw = response.Hits.Count;
+            return ([.. response.Hits
+                .Where(h => h.Source is not null)
+                .Select(h => h.Source! with { IndexName = ResolveLogicalIndexName(h.Index?.ToString(), fullToLogicalIndexNames), Score = h.Score })],
+                response.Total, raw);
+        }
 
-        SearchResponse<SearchDocument> response = await client.SearchAsync<SearchDocument>(request, cancellationToken);
-
-        IReadOnlyList<SearchDocument> hits = [.. response.Hits
-            .Where(h => h.Source is not null)
-            .Select(h => h.Source! with { IndexName = ResolveLogicalIndexName(h.Index?.ToString(), fullToLogicalIndexNames), Score = h.Score })];
-
-        IReadOnlyList<SearchDocument> items = await AuthorizeHitsAsync(hits, cancellationToken);
         bool ownerAuthorized = logicalIndexNames.Any(name =>
             FindRegisteredProvider(name)?.ReadAccess is not SearchIndexReadAccess.TenantMembers);
+        if (!ownerAuthorized)
+        {
+            (IReadOnlyList<SearchDocument> hits, long total, _) = await FetchAsync(normalizedOptions.Skip, normalizedOptions.Limit);
+            IReadOnlyList<SearchDocument> items = await AuthorizeHitsAsync(hits, cancellationToken);
+            return new SearchResult
+            {
+                Items = items,
+                TotalCount = total,
+                HasMore = normalizedOptions.Skip + hits.Count < total,
+                Query = query,
+                Diagnostics = BuildDiagnostics(normalizedOptions)
+            };
+        }
 
+        // Skip and Limit count readable hits. The engine cannot filter by the owner's rule, so the ranked hits are
+        // read in batches from the start and authorized until one hit beyond the page is readable, the matches run
+        // out, or the scan window is used up. The engine total includes documents the caller may not read and is
+        // never disclosed.
+        int wanted = normalizedOptions.Skip + normalizedOptions.Limit + 1;
+        int batch = Math.Clamp(wanted, MinimumAuthorizedBatch, SearchOptions.MaxLimit);
+        List<SearchDocument> readable = [];
+        int scanned = 0;
+        bool exhausted = false;
+        while (readable.Count < wanted && scanned < MaximumAuthorizedScan)
+        {
+            int size = Math.Min(batch, MaximumAuthorizedScan - scanned);
+            (IReadOnlyList<SearchDocument> hits, _, int raw) = await FetchAsync(scanned, size);
+            readable.AddRange(await AuthorizeHitsAsync(hits, cancellationToken));
+            scanned += raw;
+            if (raw < size)
+            {
+                exhausted = true;
+                break;
+            }
+        }
+
+        SearchDocument[] page = [.. readable.Skip(normalizedOptions.Skip).Take(normalizedOptions.Limit)];
         return new SearchResult
         {
-            Items = items,
-            // The engine total includes documents the caller may not read; never disclose it.
-            TotalCount = ownerAuthorized ? items.Count : response.Total,
+            Items = page,
+            TotalCount = readable.Count,
+            HasMore = readable.Count > normalizedOptions.Skip + page.Length || (!exhausted && scanned < MaximumAuthorizedScan),
             Query = query,
             Diagnostics = BuildDiagnostics(normalizedOptions)
         };
     }
+
+    /// <summary>The smallest batch read from the engine while filling a page of owner-authorized hits.</summary>
+    internal const int MinimumAuthorizedBatch = 20;
+
+    /// <summary>The most ranked hits one owner-authorized search reads and authorizes.</summary>
+    internal const int MaximumAuthorizedScan = 500;
 
     /// <summary>
     /// Returns, in their original ranking order, only the hits the caller may read: every hit of a
