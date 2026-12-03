@@ -16,6 +16,45 @@ public sealed class ResearchPublicationLedgerTests
     private const string MeasureKey = "fixture-measure";
 
     [Fact]
+    public async Task ConcurrentReadersKeepPublishedCitationsWithinTheirPractice()
+    {
+        const int requestCount = 10;
+        const string otherPractice = "practice-b";
+        var options = new DbContextOptionsBuilder<ClinicDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var candidate = Candidate();
+        var writer = Actor(Practice);
+        await using (var db = new ClinicDbContext(options, writer, new HttpContextAccessor()))
+        {
+            Assert.True(await new ResearchPublicationLedger(db, writer).TryPublishAsync(
+                candidate, 0, [new(MeasureKey, 100m)], Decision(candidate), default));
+        }
+
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = Enumerable.Range(0, requestCount).Select(async index =>
+        {
+            bool authorized = index % 2 == 0;
+            string practice = authorized ? Practice : otherPractice;
+            var context = new Mock<IRequestContext>();
+            context.SetupGet(x => x.TenantId).Returns(practice);
+            context.SetupGet(x => x.UserId).Returns(Guid.NewGuid().ToString());
+            var identity = new System.Security.Claims.ClaimsIdentity("fixture");
+            context.SetupGet(x => x.User).Returns(new System.Security.Claims.ClaimsPrincipal(identity));
+            var access = new Mock<IResearchPublicationReadAccess>();
+            access.Setup(x => x.GetAuthorizedPracticeAsync(default)).ReturnsAsync(practice);
+            access.Setup(x => x.IsCurrentAsync(It.IsAny<ResearchPublicationForRead>(), default)).ReturnsAsync(true);
+            await start.Task;
+            await using var db = new ClinicDbContext(options, context.Object, new HttpContextAccessor());
+            var query = new ReadPublishedResearchReport(access.Object, new PublishedResearchReports(db, context.Object), []);
+            var result = await query.ExecuteAsync(candidate.RevisionId, default);
+            Assert.Equal(authorized ? candidate.RevisionId : (Guid?)null, result?.CitationId);
+        }).ToArray();
+
+        start.SetResult();
+        await Task.WhenAll(requests);
+    }
+
+    [Fact]
     public async Task ReopenedLedgerKeepsHistoryAndRejectsAStaleHistoryVersion()
     {
         var options = new DbContextOptionsBuilder<ClinicDbContext>()
