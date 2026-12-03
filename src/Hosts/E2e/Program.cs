@@ -209,6 +209,7 @@ _ = app.MapE2eAuditEvidenceEndpoints();
 
 await E2eFixtureSeeder.SeedAsync(app.Services, password, CancellationToken.None);
 await E2eFixtureSeeder.RunResearchBackfillsAsync(app.Services, app.Lifetime.ApplicationStopping);
+await E2eResearchReports.PublishAsync(app.Services, app.Lifetime.ApplicationStopping);
 // Main initializes every app; the E2E host initializes only the landing app, which provisions the
 // landing tenant at its own host so landing sign-in can be tested.
 await app.Services.GetRequiredService<IReadOnlyList<Vitarish.Apps.Base.Core.IApp>>().OfType<Vitarish.Landing.App.LandingApp>().Single().Initialize(app);

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using Vitarish.Clinic.Application.Research;
 using Vitarish.Files.Application.Abstractions;
 using Vitarish.Modules.Base.Core.BackgroundJobs;
@@ -78,10 +80,18 @@ internal sealed class E2ePublicationDecisions
     private readonly ConcurrentDictionary<ResearchDecisionScope, ResearchDecision> decisions = new();
 
     public void Enroll(ResearchDecision decision) => decisions.AddOrUpdate(
-        decision.Scope, decision, (_, previous) =>
+        decision.Scope, decision with { CorrelationReference = InitialReference(decision) }, (_, previous) =>
             previous.Status == decision.Status && previous.SyntheticScenario == decision.SyntheticScenario
                 ? previous
                 : decision);
 
     public ResearchDecision? Find(ResearchDecisionScope scope) => decisions.GetValueOrDefault(scope);
+
+    private static string InitialReference(ResearchDecision decision)
+    {
+        var scope = decision.Scope;
+        string identity = FormattableString.Invariant(
+            $"{scope.PracticeId}/{scope.Operation}/{scope.SubjectId}/{scope.Revision}/{decision.Status}/{decision.SyntheticScenario}");
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+    }
 }

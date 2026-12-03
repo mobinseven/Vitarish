@@ -747,6 +747,7 @@ internal static class E2eFixtureSeeder
 
         await SeedTaminDrugCatalogAsync(scope.ServiceProvider.GetRequiredService<ISender>(), cancellationToken);
         await SeedAppointmentProofTenantAsync(services, password, cancellationToken);
+        await SeedResearchProofTenantAsync(services, password, cancellationToken);
     }
 
     internal static async Task RunResearchBackfillsAsync(IServiceProvider services, CancellationToken cancellationToken)
@@ -844,6 +845,75 @@ internal static class E2eFixtureSeeder
         {
             throw new InvalidOperationException("Expected one audited read of the verified synthetic file.");
         }
+    }
+
+    private static async Task SeedResearchProofTenantAsync(
+        IServiceProvider services, string password, CancellationToken cancellationToken)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var fixture = scope.ServiceProvider;
+        var users = fixture.GetRequiredService<UserManager<User>>();
+        const string ownerName = E2eResearchReports.OwnerName;
+        Guid ownerId = Guid.Parse("7f18b202-b197-418a-aa5e-28ae87015ede");
+        Guid practice = E2eResearchReports.PracticeId;
+        var owner = await EnsureUserAsync(users, ownerName, ownerId, $"{ownerName}@example.test",
+            "E2E", "Research Owner", password);
+        fixture.GetRequiredService<IRequestContextWriter>()
+            .SetContext("e2e", ClinicTenant.AppId, owner.Id, practice.ToString(), owner.Id);
+
+        var parties = fixture.GetRequiredService<PartiesDbContext>();
+        if (!await parties.Tenants.AnyAsync(tenant => tenant.Id == practice, cancellationToken))
+        {
+            const string displayName = "E2E Research Practice";
+            parties.Owners.Add(new Owner { Id = ownerId, Name = displayName });
+            parties.Tenants.Add(new Tenant
+            {
+                Id = practice, OwnerId = ownerId, Name = displayName, AppId = ClinicTenant.AppId
+            });
+            parties.TenantIndicators.Add(new TenantIndicator
+            {
+                Id = Guid.Parse("94554b6e-e30d-4e12-a4de-6fec33ed3a17"),
+                TenantId = practice,
+                Method = IndicatorMethod.Hostname,
+                Value = E2eResearchReports.Hostname,
+                Status = IndicatorStatus.Active,
+                IsPrimary = true
+            });
+            await parties.SaveChangesAsync(cancellationToken);
+        }
+
+        var roles = fixture.GetRequiredService<RoleManager<IdentityRole>>();
+        string tenantOwnerRole = Vitarish.Users.Application.Authorization.TenantRoleDefinitions.BuildRoleName(
+            practice, IdentityDefinitions.TenantOwner);
+        string readerRole = ResearchPublicationPermission.ForPractice(practice.ToString());
+        foreach (string role in new[] { tenantOwnerRole, readerRole })
+        {
+            if (!await roles.RoleExistsAsync(role) && !(await roles.CreateAsync(new IdentityRole(role))).Succeeded)
+            {
+                throw new InvalidOperationException("E2E research practice role creation failed.");
+            }
+
+            if (!await users.IsInRoleAsync(owner, role) && !(await users.AddToRoleAsync(owner, role)).Succeeded)
+            {
+                throw new InvalidOperationException("E2E research practice role assignment failed.");
+            }
+        }
+
+        var sea = fixture.GetRequiredService<SeaDbContext>();
+        var existing = await sea.Projects.Select(project => project.Id).ToHashSetAsync(cancellationToken);
+        foreach (var chart in E2eResearchReports.Charts().Where(chart => !existing.Contains(chart.Id)))
+        {
+            sea.Projects.Add(new Vitarish.Sea.Domain.Entities.Project
+            {
+                Id = chart.Id,
+                Name = chart.Name ?? string.Empty,
+                Template = chart.Template,
+                Metadata = new Dictionary<string, object?>(chart.Metadata)
+            });
+        }
+
+        await sea.SaveChangesAsync(cancellationToken);
+        await fixture.GetRequiredService<ISender>().Send(new PatientViewRefreshCommand(), cancellationToken);
     }
 
     private static async Task SeedAppointmentProofTenantAsync(
