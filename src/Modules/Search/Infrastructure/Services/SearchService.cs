@@ -215,8 +215,11 @@ internal sealed class SearchService : ISearchService
     /// <summary>The smallest batch read from the engine while filling a page of owner-authorized hits.</summary>
     internal const int MinimumAuthorizedBatch = 20;
 
-    /// <summary>The most ranked hits one owner-authorized search reads and authorizes.</summary>
-    internal const int MaximumAuthorizedScan = 500;
+    /// <summary>
+    /// The most ranked hits one owner-authorized search reads and authorizes. Each hit can cost the owner several store
+    /// reads, so a request authorizes no more hits than the largest page a caller may ask for.
+    /// </summary>
+    internal const int MaximumAuthorizedScan = SearchOptions.MaxLimit;
 
     /// <summary>
     /// Returns, in their original ranking order, only the hits the caller may read: every hit of a

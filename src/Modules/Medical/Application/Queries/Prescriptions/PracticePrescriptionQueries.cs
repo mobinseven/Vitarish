@@ -1,4 +1,5 @@
 using MediatR;
+using Vitarish.Medical.Domain.Entities.Prescriptions;
 using Vitarish.Medical.Domain.Enums.Prescriptions;
 
 namespace Vitarish.Medical.Application.Queries.Prescriptions;
@@ -20,8 +21,11 @@ public static class PracticePrescriptionQueryLimits
     /// <summary>The longest item search text.</summary>
     public const int MaxItemSearchLength = 100;
 
-    /// <summary>The longest item key: a reference code, or the display name of an uncoded item.</summary>
-    public const int MaxItemKeyLength = 512;
+    /// <summary>
+    /// The longest item key: a reference code, or the display name of an uncoded item, whose stored length bounds
+    /// every key.
+    /// </summary>
+    public const int MaxItemKeyLength = PrescriptionItem.MaxDisplayNameLength;
 }
 
 /// <summary>

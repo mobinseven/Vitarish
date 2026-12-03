@@ -133,7 +133,7 @@ public sealed class PrescriptionDbContext : DbContext, IMultiTenantDbContext
         ConfigureTenantEntity(entity, "PrescriptionItems");
         _ = entity.Property(e => e.Category).HasConversion<string>().HasMaxLength(64);
         _ = entity.Property(e => e.ReferenceCode).HasMaxLength(128);
-        _ = entity.Property(e => e.DisplayName).HasMaxLength(512);
+        _ = entity.Property(e => e.DisplayName).HasMaxLength(PrescriptionItem.MaxDisplayNameLength);
         _ = entity.Property(e => e.DosageJson).HasMaxLength(4096);
         _ = entity.Property(e => e.ProviderItemIdentifier).HasMaxLength(256);
         _ = entity.Property(e => e.MetadataJson).HasMaxLength(4096);

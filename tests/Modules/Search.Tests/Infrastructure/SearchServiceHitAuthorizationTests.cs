@@ -60,6 +60,21 @@ public sealed class SearchServiceHitAuthorizationTests
     }
 
     [Fact]
+    public async Task An_owner_authorized_search_authorizes_no_more_hits_than_the_largest_page()
+    {
+        RecordingAuthorizer owner = new(ProtectedIndex, allowed: []);
+        SearchService service = CreateService(ProtectedIndex, SearchIndexReadAccess.OwnerAuthorized, [owner],
+            hitIds: [.. Enumerable.Range(0, 20).Select(index => $"hit-{index}")]);
+
+        SearchResult result = await service.SearchAsync(ProtectedIndex, "appointment", new SearchOptions { Limit = 19 });
+
+        result.Items.Should().BeEmpty();
+        result.HasMore.Should().BeFalse("the scan window is spent, so the service cannot claim more readable hits");
+        owner.ReceivedIds.Should().HaveCount(SearchOptions.MaxLimit,
+            "every engine batch is full and unreadable, so only the scan bound stops the search");
+    }
+
+    [Fact]
     public async Task Hits_are_withheld_when_more_than_one_owner_claims_the_index()
     {
         SearchService service = CreateService(ProtectedIndex, SearchIndexReadAccess.OwnerAuthorized,
@@ -91,12 +106,14 @@ public sealed class SearchServiceHitAuthorizationTests
     }
 
     private static SearchService CreateService(
-        string indexName, SearchIndexReadAccess readAccess, IReadOnlyList<ISearchHitAuthorizer> authorizers)
+        string indexName, SearchIndexReadAccess readAccess, IReadOnlyList<ISearchHitAuthorizer> authorizers,
+        IReadOnlyList<string>? hitIds = null)
     {
-        string hits = string.Join(',', new[] { "a", "b", "c" }.Select(id =>
+        IReadOnlyList<string> ids = hitIds ?? ["a", "b", "c"];
+        string hits = string.Join(',', ids.Select(id =>
             $$$"""{"_index":"vitarish-{{{indexName}}}","_id":"{{{id}}}","_score":1.0,"_source":{"id":"{{{id}}}","title":"Item {{{id}}}","tenantId":"{{{Tenant}}}","type":"event"}}"""));
         byte[] response = Encoding.UTF8.GetBytes(
-            $$$"""{"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":3,"relation":"eq"},"hits":[{{{hits}}}]}}""");
+            $$$"""{"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":{{{ids.Count}}},"relation":"eq"},"hits":[{{{hits}}}]}}""");
 
         return new SearchService(
             new ElasticsearchClient(new ElasticsearchClientSettings(
