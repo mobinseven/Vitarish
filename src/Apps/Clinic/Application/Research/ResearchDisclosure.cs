@@ -86,7 +86,7 @@ public static class ResearchDisclosure
             .ToArray();
         var universe = releases.SelectMany(release => release.Select(unit => unit.Key)).Distinct().ToArray();
         if (releases.Any(release => release.Any(unit => unit.Count() != 1 ||
-            unit.Key == Guid.Empty || !definition.OutcomeCells.Contains(unit.Single(), StringComparer.Ordinal))))
+            unit.Key == Guid.Empty || string.IsNullOrWhiteSpace(unit.Single()))))
         {
             return false;
         }

@@ -68,7 +68,10 @@ public sealed class ResearchDisclosureTests
             new ResearchContribution(unit, ((index / 5) & bit) == 0 ? included : excluded)).ToArray();
 
         var current = Release(1);
-        var first = Release(2);
+        var first = Release(2).Select(row => row with
+        {
+            OutcomeCell = row.OutcomeCell == included ? "attended" : "missed"
+        }).ToArray();
         var second = Release(4);
 
         Assert.NotNull(ResearchDisclosure.Evaluate(definition, current, [first]));

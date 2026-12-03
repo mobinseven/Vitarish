@@ -1,0 +1,92 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+using Vitarish.Clinic.Application.Research;
+using Vitarish.Clinic.Infrastructure.Data;
+using Vitarish.Clinic.Infrastructure.Research;
+using Vitarish.Modules.Base.Core.BackgroundJobs;
+using Vitarish.Requests.Application.Abstractions;
+
+namespace Vitarish.Clinic.Tests.Infrastructure;
+
+public sealed class ResearchPublicationLedgerTests
+{
+    private const string Practice = "practice-a";
+    private const string Cell = "fixture-cell";
+    private const string MeasureKey = "fixture-measure";
+
+    [Fact]
+    public async Task ReopenedLedgerKeepsHistoryAndRejectsAStaleHistoryVersion()
+    {
+        var options = new DbContextOptionsBuilder<ClinicDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var actor = Actor(Practice);
+        var candidate = Candidate();
+        var decision = Decision(candidate);
+        ResearchComputedMeasure[] measures = [new(MeasureKey, 100m)];
+
+        await using (var db = new ClinicDbContext(options, actor, new HttpContextAccessor()))
+        {
+            var ledger = new ResearchPublicationLedger(db, actor);
+            Assert.True(await ledger.TryPublishAsync(candidate, 0, measures, decision, default));
+        }
+
+        await using var reopened = new ClinicDbContext(options, actor, new HttpContextAccessor());
+        var reopenedLedger = new ResearchPublicationLedger(reopened, actor);
+        var history = await reopenedLedger.ReadHistoryAsync(candidate, default);
+        Assert.Equal(1, history!.Version);
+        Assert.Equal(candidate.Contributions, Assert.Single(history.ComparableReleases));
+        Assert.True(await reopenedLedger.TryPublishAsync(candidate, 0, measures, decision, default));
+        Assert.False(await reopenedLedger.TryPublishAsync(candidate, 1, [new(MeasureKey, 20m)], decision, default));
+
+        var next = candidate with { RevisionId = Guid.NewGuid() };
+        Assert.False(await reopenedLedger.TryPublishAsync(next, 0, measures, Decision(next), default));
+        Assert.True(await reopenedLedger.TryPublishAsync(next, 1, measures, Decision(next), default));
+        Assert.Equal(2, (await reopenedLedger.ReadHistoryAsync(candidate, default))!.Version);
+    }
+
+    [Fact]
+    public async Task LedgerBindsEvidenceHistoryToTheWorkerPractice()
+    {
+        var options = new DbContextOptionsBuilder<ClinicDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var candidate = Candidate();
+        var actor = Actor(Practice);
+        await using (var db = new ClinicDbContext(options, actor, new HttpContextAccessor()))
+        {
+            Assert.True(await new ResearchPublicationLedger(db, actor).TryPublishAsync(
+                candidate, 0, [new(MeasureKey, 100m)], Decision(candidate), default));
+        }
+
+        const string otherPractice = "practice-b";
+        var otherActor = Actor(otherPractice);
+        await using var foreign = new ClinicDbContext(options, otherActor, new HttpContextAccessor());
+        var ledger = new ResearchPublicationLedger(foreign, otherActor);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ledger.ReadHistoryAsync(candidate, default));
+        var foreignCandidate = candidate with { SourceWatermark = candidate.SourceWatermark with { PracticeId = otherPractice } };
+        Assert.Empty((await ledger.ReadHistoryAsync(foreignCandidate, default))!.ComparableReleases);
+    }
+
+    private static ResearchPublicationCandidate Candidate()
+    {
+        HashSet<string> cells = [Cell];
+        var definition = new ReviewedResearchDefinition(new(Guid.NewGuid(), 1), cells,
+            [new(MeasureKey, cells, cells, 0)], 10, TimeSpan.Zero);
+        var cutoff = new DateTimeOffset(2026, 4, 2, 0, 0, 0, TimeSpan.Zero);
+        return new(Guid.NewGuid(), definition, new(new(2026, 1, 1), new(2026, 4, 1)),
+            new(Practice, 12, 11), cutoff, cutoff.AddDays(-1), true, [new(Guid.NewGuid(), Cell)]);
+    }
+
+    private static ResearchDecision Decision(ResearchPublicationCandidate candidate) =>
+        new(new(Practice, ResearchDecisionOperation.ConfirmPublication,
+            candidate.Definition.Identity.DefinitionId.ToString("N"), candidate.RevisionId.ToString("N")),
+            ResearchDecisionStatus.Approved, "fixture", "fixture-decision", null, "publication");
+
+    private static IRequestContext Actor(string practice)
+    {
+        var actor = new Mock<IRequestContext>();
+        actor.SetupGet(x => x.TenantId).Returns(practice);
+        actor.SetupGet(x => x.Authority).Returns(TenantBackgroundExecutor.BackgroundAuthority);
+        return actor.Object;
+    }
+}

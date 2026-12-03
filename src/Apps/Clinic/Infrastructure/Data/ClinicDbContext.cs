@@ -32,6 +32,7 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
     }
     internal DbSet<ResearchBackfillCheckpointRow> ResearchBackfillCheckpoints => Set<ResearchBackfillCheckpointRow>();
     internal DbSet<ResearchBackfillSourceRow> ResearchBackfillSources => Set<ResearchBackfillSourceRow>();
+    internal DbSet<ResearchPublicationRow> ResearchPublications => Set<ResearchPublicationRow>();
     internal DbSet<PatientView> PatientViews => Set<PatientView>();
     public DbSet<SurgeryView> SurgeryViews => Set<SurgeryView>();
     public DbSet<SurgerySuggestionView> SurgerySuggestionViews => Set<SurgerySuggestionView>();
@@ -61,6 +62,31 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
             _ = entity.HasKey(row => new { row.PracticeId, row.GenerationId, row.Kind, row.SourceId });
             _ = entity.HasOne<ResearchBackfillCheckpointRow>().WithMany()
                 .HasForeignKey(row => new { row.PracticeId, row.GenerationId, row.Kind });
+        });
+
+        _ = modelBuilder.Entity<ResearchPublicationRow>(entity =>
+        {
+            _ = entity.ToTable(nameof(ResearchPublications), nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.RevisionId })
+                .HasName(ResearchPublicationLedger.RevisionKey);
+            _ = entity.HasIndex(row => new { row.PracticeId, row.Sequence }).IsUnique()
+                .HasDatabaseName(ResearchPublicationLedger.SequenceIndex);
+            _ = entity.HasMany(row => row.Contributions).WithOne()
+                .HasForeignKey(row => new { row.PracticeId, row.RevisionId });
+            _ = entity.HasMany(row => row.Measures).WithOne()
+                .HasForeignKey(row => new { row.PracticeId, row.RevisionId });
+        });
+
+        _ = modelBuilder.Entity<ResearchPublicationContributionRow>(entity =>
+        {
+            _ = entity.ToTable("ResearchPublicationContributions", nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.RevisionId, row.UnitId });
+        });
+
+        _ = modelBuilder.Entity<ResearchPublicationMeasureRow>(entity =>
+        {
+            _ = entity.ToTable("ResearchPublicationMeasures", nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.RevisionId, row.Position });
         });
 
         _ = modelBuilder.Entity<PatientView>(eb =>

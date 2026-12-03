@@ -271,6 +271,95 @@ namespace Vitarish.Clinic.Infrastructure.Migrations.ClinicDb
                     b.ToTable("ResearchBackfillSources", "Clinic");
                 });
 
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationContributionRow", b =>
+                {
+                    b.Property<string>("PracticeId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OutcomeCell")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("PracticeId", "RevisionId", "UnitId");
+
+                    b.ToTable("ResearchPublicationContributions", "Clinic");
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationMeasureRow", b =>
+                {
+                    b.Property<string>("PracticeId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MeasureKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Percentage")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("PracticeId", "RevisionId", "Position");
+
+                    b.ToTable("ResearchPublicationMeasures", "Clinic");
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationRow", b =>
+                {
+                    b.Property<string>("PracticeId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("CommittedSourceChanges")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("DecisionReference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("DefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DefinitionVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("HighestSourceSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("PeriodEndExclusive")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("SourceCutoff")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PracticeId", "RevisionId")
+                        .HasName("PK_ResearchPublications");
+
+                    b.HasIndex("PracticeId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ResearchPublications_Practice_Sequence");
+
+                    b.ToTable("ResearchPublications", "Clinic");
+                });
+
             modelBuilder.Entity("Vitarish.Sea.Domain.Models.ProjectStats", b =>
                 {
                     b.Property<int>("CommittedEvents")
@@ -309,6 +398,31 @@ namespace Vitarish.Clinic.Infrastructure.Migrations.ClinicDb
                         .HasForeignKey("PracticeId", "GenerationId", "Kind")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationContributionRow", b =>
+                {
+                    b.HasOne("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationRow", null)
+                        .WithMany("Contributions")
+                        .HasForeignKey("PracticeId", "RevisionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationMeasureRow", b =>
+                {
+                    b.HasOne("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationRow", null)
+                        .WithMany("Measures")
+                        .HasForeignKey("PracticeId", "RevisionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationRow", b =>
+                {
+                    b.Navigation("Contributions");
+
+                    b.Navigation("Measures");
                 });
 #pragma warning restore 612, 618
         }
