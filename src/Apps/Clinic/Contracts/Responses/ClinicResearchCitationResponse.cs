@@ -10,3 +10,6 @@ public sealed record ClinicResearchCitationResponse(
     IReadOnlyList<ClinicResearchMeasureResponse> Measures);
 
 public sealed record ClinicResearchMeasureResponse(string Key, decimal Percentage);
+
+public sealed record ClinicResearchReportOptionResponse(
+    Guid DefinitionId, int DefinitionVersion, string Title, DateOnly PeriodStart, DateOnly PeriodEndExclusive);

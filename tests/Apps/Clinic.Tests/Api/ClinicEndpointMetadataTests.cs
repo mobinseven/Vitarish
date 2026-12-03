@@ -64,8 +64,10 @@ public sealed class ClinicEndpointMetadataTests
         endpoint.Metadata.GetMetadata<IRouteDiagnosticsMetadata>()!.Route.Should().Contain(route);
     }
 
-    [Fact]
-    public void Research_citations_are_protected_read_only_resources()
+    [Theory]
+    [InlineData(ClinicApiOperations.GetResearchCitation, ClinicApiRoutes.ResearchCitation)]
+    [InlineData(ClinicApiOperations.ListResearchReports, ClinicApiRoutes.ResearchReports)]
+    public void Research_endpoints_are_protected_read_only_resources(string operation, string route)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.Services.AddAuthorization();
@@ -76,12 +78,12 @@ public sealed class ClinicEndpointMetadataTests
         Endpoint endpoint = ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
             .Single(candidate => candidate.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName ==
-                ClinicApiOperations.GetResearchCitation);
+                operation);
 
         endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().ContainSingle().Which.Should().Be("GET");
         endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Should().NotBeEmpty();
         endpoint.Metadata.GetMetadata<IAllowAnonymous>().Should().BeNull();
-        endpoint.Metadata.GetMetadata<IRouteDiagnosticsMetadata>()!.Route.Should().Contain(ClinicApiRoutes.ResearchCitation);
+        endpoint.Metadata.GetMetadata<IRouteDiagnosticsMetadata>()!.Route.Should().Contain(route);
     }
 
     [Fact]

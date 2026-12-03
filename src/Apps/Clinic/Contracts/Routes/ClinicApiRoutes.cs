@@ -3,6 +3,7 @@ namespace Vitarish.Clinic.Contracts.Routes;
 public static class ClinicApiRoutes
 {
     public const string Base = "/api/modules/clinic";
+    public const string ResearchReports = "/research/reports";
     public const string ResearchCitation = "/research/citations/{citationId:guid}";
     public const string Patients = "/patients";
     public const string PatientCount = "/patients/count";

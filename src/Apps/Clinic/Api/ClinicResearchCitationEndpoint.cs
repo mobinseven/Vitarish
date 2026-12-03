@@ -8,6 +8,18 @@ namespace Vitarish.Clinic.Api;
 
 internal static class ClinicResearchCitationEndpoint
 {
+    public static async Task<IResult> ListAsync(
+        [FromServices] ReadPublishedResearchReport read,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue { NoStore = true };
+        var options = await read.ListAsync(cancellationToken);
+        return Results.Ok(options.Select(option => new ClinicResearchReportOptionResponse(
+            option.Definition.DefinitionId, option.Definition.Version, option.Title,
+            option.Period.Start, option.Period.EndExclusive)).ToArray());
+    }
+
     public static async Task<IResult> ReadAsync(
         Guid citationId,
         [FromServices] ReadPublishedResearchReport read,
