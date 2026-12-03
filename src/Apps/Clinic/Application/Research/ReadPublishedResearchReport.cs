@@ -19,6 +19,13 @@ public interface IPublishedResearchReports
         string practiceId, Guid citationId, CancellationToken cancellationToken);
 }
 
+public static class ResearchPublicationPermission
+{
+    private const string ReaderRole = "ResearchPublicationReader";
+
+    public static string ForPractice(string practiceId) => $"{practiceId}:{ReaderRole}";
+}
+
 public interface IResearchPublicationReadAccess
 {
     /// <summary>Obtains a practice ID from the authenticated actor and current publication-read permission.</summary>

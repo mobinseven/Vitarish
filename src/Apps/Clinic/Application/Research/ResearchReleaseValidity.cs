@@ -6,6 +6,8 @@ public sealed class ResearchReleaseValidity(
     IResearchDecisionProvider decisions,
     TimeProvider clock)
 {
+    public const string BackgroundResource = "clinic:research:validate-publication";
+
     public async Task<bool> IsCurrentAsync(ResearchPublicationForRead release, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

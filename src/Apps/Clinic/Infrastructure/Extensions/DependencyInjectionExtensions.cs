@@ -50,6 +50,8 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddScoped<IResearchSourceContent, SeaResearchSourceContent>();
             _ = services.AddScoped<IResearchPublicationLedger, ResearchPublicationLedger>();
             _ = services.AddScoped<IPublishedResearchReports, PublishedResearchReports>();
+            _ = services.AddScoped<IResearchPublicationReadAccess, ResearchPublicationReadAccess>();
+            _ = services.AddScoped<ReadPublishedResearchReport>();
             _ = services.AddScoped<IResearchDecisionAudit, ResearchDecisionAudit>();
             _ = services.AddTransient<ISurgeryToolchain, SurgeryToolchain>();
             _ = services.AddTransient<ISurgeryCatalogStore, SeaSurgeryCatalogStore>();
