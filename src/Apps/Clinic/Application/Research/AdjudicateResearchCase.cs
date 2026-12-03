@@ -49,6 +49,14 @@ public enum ResearchReviewOutcome
     Recorded
 }
 
+public static class ResearchReviewPermission
+{
+    public const string BackgroundResource = "clinic:research:review";
+    private const string ReviewerRole = "ResearchReviewer";
+
+    public static string ForPractice(string practiceId) => $"{practiceId}:{ReviewerRole}";
+}
+
 public interface IResearchReviewAccess
 {
     Task<ResearchReviewer?> GetReviewerAsync(CancellationToken cancellationToken);
@@ -132,6 +140,11 @@ public sealed class AdjudicateResearchCase(
         if (!await access.IsCurrentAsync(item.SourceWatermark, cancellationToken))
         {
             return ResearchReviewOutcome.Conflict;
+        }
+
+        if (!await access.MayOpenPatientAsync(reviewer, item.PatientId, cancellationToken))
+        {
+            return ResearchReviewOutcome.Unavailable;
         }
 
         return await queue.RecordAsync(reviewer, item, command, decision.CorrelationReference, cancellationToken);

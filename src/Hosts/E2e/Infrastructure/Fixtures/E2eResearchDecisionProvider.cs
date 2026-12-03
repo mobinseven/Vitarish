@@ -74,7 +74,8 @@ internal sealed class E2eResearchDecisionProvider(IRequestContext context, ITena
         cancellationToken.ThrowIfCancellationRequested();
         ResearchDecision? decision = null;
         if (IsPublicationDecision(scope.Operation) &&
-            (Owns(scope, RunResearchBackfill.BackgroundResource) || Owns(scope, ResearchReleaseValidity.BackgroundResource)))
+            (Owns(scope, RunResearchBackfill.BackgroundResource) || Owns(scope, ResearchReleaseValidity.BackgroundResource) ||
+             (scope.Operation == ResearchDecisionOperation.AdjudicateCase && Owns(scope, ResearchReviewPermission.BackgroundResource))))
         {
             var document = Decode(await approvalDocument.ReadAsync(Guid.Parse(scope.PracticeId), cancellationToken));
             decision = document.Decisions.SingleOrDefault(item => item.Scope == scope);

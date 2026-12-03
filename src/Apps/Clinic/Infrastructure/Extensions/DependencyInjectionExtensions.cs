@@ -55,9 +55,19 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddScoped<Assistant.Capabilities.Research.ListResearchReportsTool>();
             _ = services.AddScoped<Assistant.Capabilities.Research.ReadResearchReportTool>();
             _ = services.AddScoped<IAssistantCapability, Assistant.Capabilities.Research.ResearchAssistantCapability>();
+            _ = services.AddScoped<IResearchReviewAccess, ResearchReviewAccess>();
             _ = services.AddScoped<ResearchReviewQueue>();
             _ = services.AddScoped<IResearchReviewQueue>(provider => provider.GetRequiredService<ResearchReviewQueue>());
             _ = services.AddScoped<IResearchReviewStaging>(provider => provider.GetRequiredService<ResearchReviewQueue>());
+            _ = services.AddScoped<ResearchReviewDecisionBridge>();
+            _ = services.AddScoped<AdjudicateResearchCase>(provider =>
+            {
+                var bridge = provider.GetRequiredService<ResearchReviewDecisionBridge>();
+                return new(
+                    provider.GetRequiredService<IResearchReviewAccess>(),
+                    provider.GetRequiredService<IResearchReviewQueue>(),
+                    bridge, bridge, provider.GetRequiredService<TimeProvider>());
+            });
             _ = services.AddScoped<IResearchDecisionAudit, ResearchDecisionAudit>();
             _ = services.AddTransient<ISurgeryToolchain, SurgeryToolchain>();
             _ = services.AddTransient<ISurgeryCatalogStore, SeaSurgeryCatalogStore>();

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Vitarish.Clinic.Application.Research;
-using Vitarish.Modules.Base.Core.BackgroundJobs;
 using Vitarish.Requests.Application.Abstractions;
 using Vitarish.Users.Application.Abstractions;
 
@@ -34,36 +33,23 @@ internal sealed class ResearchPublicationReadAccess(
             return false;
         }
 
-        var background = new BackgroundRequestContext(
-            TenantBackgroundExecutor.BackgroundAuthority,
-            request.ClientId, request.OwnerId, practice, ResearchReleaseValidity.BackgroundResource,
-            request.RequestId ?? Guid.NewGuid().ToString("N"));
-        Task<bool> validation;
-        // A new DI scope alone still inherits the ambient HTTP principal.
-        using (ExecutionContext.SuppressFlow())
-        {
-            validation = Task.Run(() => ValidateInPracticeAsync(background, release, cancellationToken), cancellationToken);
-        }
-
-        return await validation && await GetAuthorizedPracticeAsync(cancellationToken) == practice;
+        bool current = await ResearchPracticeExecution.RunAsync(
+            scopes, request, practice, ResearchReleaseValidity.BackgroundResource,
+            (services, token) => ValidateInPracticeAsync(services, release, token), cancellationToken);
+        return current && await GetAuthorizedPracticeAsync(cancellationToken) == practice;
     }
 
-    private async Task<bool> ValidateInPracticeAsync(
-        BackgroundRequestContext background,
-        ResearchPublicationForRead release,
-        CancellationToken cancellationToken)
+    private static async Task<bool> ValidateInPracticeAsync(
+        IServiceProvider services, ResearchPublicationForRead release, CancellationToken cancellationToken)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var services = scope.ServiceProvider;
-        if (services.GetService<IServiceProviderIsService>()?.IsService(typeof(IResearchDecisionProvider)) != true)
+        if (services.GetService<IResearchDecisionProvider>() is not { } decisions)
         {
             return false;
         }
 
-        services.GetRequiredService<IBackgroundRequestContextWriter>().SetContext(background);
         var validator = new ResearchReleaseValidity(
             services.GetRequiredService<IResearchInventory>(),
-            services.GetRequiredService<IResearchDecisionProvider>(),
+            decisions,
             services.GetRequiredService<TimeProvider>());
         return await validator.IsCurrentAsync(release, cancellationToken);
     }
