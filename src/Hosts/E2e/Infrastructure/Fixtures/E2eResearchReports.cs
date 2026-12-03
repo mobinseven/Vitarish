@@ -103,11 +103,11 @@ internal static class E2eResearchReports
         {
             var identity = definition.Definition.Identity;
             var release = ResearchDecisionScope.ForPublication(practice, identity, revision);
-            decisions.Enroll(ResearchDecisionScope.ForRuleset(practice, identity),
-                ResearchDecisionStatus.Approved, "reviewed-fixture-rules");
-            decisions.Enroll(release with { Operation = ResearchDecisionOperation.ApproveDisclosurePolicy },
-                ResearchDecisionStatus.Approved, "approved-fixture-disclosure");
-            decisions.Enroll(release, ResearchDecisionStatus.Approved, "approved-fixture-release");
+            await decisions.EnrollApprovalAsync(ResearchDecisionScope.ForRuleset(practice, identity),
+                ResearchDecisionStatus.Approved, "reviewed-fixture-rules", cancellationToken);
+            await decisions.EnrollApprovalAsync(release with { Operation = ResearchDecisionOperation.ApproveDisclosurePolicy },
+                ResearchDecisionStatus.Approved, "approved-fixture-disclosure", cancellationToken);
+            await decisions.EnrollApprovalAsync(release, ResearchDecisionStatus.Approved, "approved-fixture-release", cancellationToken);
             var worker = fixture.GetRequiredService<RunResearchReport>();
             var outcome = await worker.ExecuteAsync(PracticeId, revision, definition, Period, PeriodClosed, Cutoff, cancellationToken);
             if (outcome != ResearchPublicationOutcome.Published)

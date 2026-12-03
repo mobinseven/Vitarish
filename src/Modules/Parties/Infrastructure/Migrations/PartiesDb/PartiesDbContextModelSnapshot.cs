@@ -103,6 +103,10 @@ namespace Vitarish.Parties.Infrastructure.Migrations.PartiesDb
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PrivateApprovals")
+                        .IsConcurrencyToken()
+                        .HasColumnType("jsonb");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -216,6 +220,7 @@ namespace Vitarish.Parties.Infrastructure.Migrations.PartiesDb
                         .HasColumnType("character varying(50)");
 
                     b.Property<string>("Details")
+                        .IsConcurrencyToken()
                         .HasColumnType("jsonb");
 
                     b.Property<DateTime?>("LogoPromptDismissedAt")

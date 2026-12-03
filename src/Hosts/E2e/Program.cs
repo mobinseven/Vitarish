@@ -164,7 +164,6 @@ builder.Services.Replace(ServiceDescriptor.Singleton<Vitarish.Intelligence.Appli
 builder.Services.Replace(ServiceDescriptor.Singleton<Vitarish.Intelligence.Application.Agents.IAgentConversationStore, E2eAgentConversationStore>());
 // The E2E host has no model provider; scenarios script the model's tool calls and result instead.
 _ = builder.Services.AddSingleton<E2eScriptedTurnState>();
-_ = builder.Services.AddSingleton<E2ePublicationDecisions>();
 _ = builder.Services.AddScoped<E2eResearchDecisionProvider>();
 _ = builder.Services.AddScoped<IResearchDecisionProvider>(services => services.GetRequiredService<E2eResearchDecisionProvider>());
 _ = builder.Services.AddScoped<IBoundedFileReadAuthority>(services => services.GetRequiredService<E2eResearchDecisionProvider>());

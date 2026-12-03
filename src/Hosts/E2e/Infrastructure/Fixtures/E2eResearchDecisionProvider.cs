@@ -1,6 +1,8 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Vitarish.Parties.Application.Abstractions;
 using Vitarish.Clinic.Application.Research;
 using Vitarish.Files.Application.Abstractions;
 using Vitarish.Modules.Base.Core.BackgroundJobs;
@@ -8,7 +10,7 @@ using Vitarish.Requests.Application.Abstractions;
 
 namespace Vitarish.E2e.Infrastructure.Fixtures;
 
-internal sealed class E2eResearchDecisionProvider(IRequestContext context, E2ePublicationDecisions publication) : IResearchDecisionProvider, IBoundedFileReadAuthority
+internal sealed class E2eResearchDecisionProvider(IRequestContext context, ITenantApprovalDocument approvalDocument) : IResearchDecisionProvider, IBoundedFileReadAuthority
 {
     private const string Source = "e2e-research-fixture";
     private const string UnconfiguredReference = "fixture-no-matching-decision";
@@ -22,37 +24,68 @@ internal sealed class E2eResearchDecisionProvider(IRequestContext context, E2ePu
             throw new UnauthorizedAccessException();
         }
 
-        if (IsPublicationDecision(scope.Operation) && fileId is not null)
+        if (IsPublicationDecision(scope.Operation))
         {
-            throw new ArgumentException(nameof(fileId));
+            throw new ArgumentException("Publication approvals must be written to the tenant document.", nameof(scope));
         }
 
         var decision = new ResearchDecision(scope, status, Source, Guid.NewGuid().ToString("N"), null, scenario);
-        if (IsPublicationDecision(scope.Operation))
-        {
-            publication.Enroll(decision);
-            return;
-        }
-
         enrolled[scope] = (decision, fileId);
     }
 
-    public Task<ResearchDecision> ResolveAsync(ResearchDecisionScope scope, CancellationToken cancellationToken)
+    public async Task EnrollApprovalAsync(
+        ResearchDecisionScope scope, ResearchDecisionStatus status, string scenario, CancellationToken cancellationToken)
+    {
+        if (!IsPublicationDecision(scope.Operation) || !Owns(scope, RunResearchBackfill.BackgroundResource))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        Guid practice = Guid.Parse(scope.PracticeId);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            string? before = await approvalDocument.ReadAsync(practice, cancellationToken);
+            var document = Decode(before);
+            var previous = document.Decisions.SingleOrDefault(decision => decision.Scope == scope);
+            if (previous?.Status == status && previous.SyntheticScenario == scenario)
+            {
+                return;
+            }
+
+            var decision = new ResearchDecision(scope, status, Source, Guid.NewGuid().ToString("N"), null, scenario);
+            if (previous is null)
+            {
+                decision = decision with { CorrelationReference = InitialReference(decision) };
+            }
+
+            var updated = new E2eTenantApprovals(1, [.. document.Decisions.Where(item => item.Scope != scope), decision]);
+            string json = JsonSerializer.Serialize(updated, E2eTenantApprovalsJsonContext.Default.E2eTenantApprovals);
+            if (await approvalDocument.TryReplaceAsync(practice, before, json, cancellationToken))
+            {
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("The fixture tenant approval document changed during enrollment.");
+    }
+
+    public async Task<ResearchDecision> ResolveAsync(ResearchDecisionScope scope, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ResearchDecision? decision = null;
         if (IsPublicationDecision(scope.Operation) &&
             (Owns(scope, RunResearchBackfill.BackgroundResource) || Owns(scope, ResearchReleaseValidity.BackgroundResource)))
         {
-            decision = publication.Find(scope);
+            var document = Decode(await approvalDocument.ReadAsync(Guid.Parse(scope.PracticeId), cancellationToken));
+            decision = document.Decisions.SingleOrDefault(item => item.Scope == scope);
         }
         else if (Owns(scope, RunResearchBackfill.BackgroundResource) && enrolled.TryGetValue(scope, out var grant))
         {
             decision = grant.Decision;
         }
 
-        return Task.FromResult(decision ??
-            new ResearchDecision(scope, ResearchDecisionStatus.Unavailable, Source, UnconfiguredReference, null, null));
+        return decision ??
+            new ResearchDecision(scope, ResearchDecisionStatus.Unavailable, Source, UnconfiguredReference, null, null);
     }
 
     public Task<bool> AllowsAsync(string tenantId, Guid fileId, CancellationToken cancellationToken)
@@ -72,20 +105,11 @@ internal sealed class E2eResearchDecisionProvider(IRequestContext context, E2ePu
     private static bool IsPublicationDecision(ResearchDecisionOperation operation) =>
         operation is ResearchDecisionOperation.ApproveRuleset or ResearchDecisionOperation.ApproveDisclosurePolicy
             or ResearchDecisionOperation.ConfirmPublication or ResearchDecisionOperation.AdjudicateCase;
-}
-
-/// <summary>Retains fixture publication decisions for the lifetime of the isolated test host.</summary>
-internal sealed class E2ePublicationDecisions
-{
-    private readonly ConcurrentDictionary<ResearchDecisionScope, ResearchDecision> decisions = new();
-
-    public void Enroll(ResearchDecision decision) => decisions.AddOrUpdate(
-        decision.Scope, decision with { CorrelationReference = InitialReference(decision) }, (_, previous) =>
-            previous.Status == decision.Status && previous.SyntheticScenario == decision.SyntheticScenario
-                ? previous
-                : decision);
-
-    public ResearchDecision? Find(ResearchDecisionScope scope) => decisions.GetValueOrDefault(scope);
+    private static E2eTenantApprovals Decode(string? json) => json is null
+        ? new(1, [])
+        : JsonSerializer.Deserialize(json, E2eTenantApprovalsJsonContext.Default.E2eTenantApprovals) is { Version: 1 } document
+            ? document
+            : throw new InvalidOperationException("The tenant approval document version is unsupported.");
 
     private static string InitialReference(ResearchDecision decision)
     {
@@ -95,3 +119,8 @@ internal sealed class E2ePublicationDecisions
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
     }
 }
+
+internal sealed record E2eTenantApprovals(int Version, ResearchDecision[] Decisions);
+
+[JsonSerializable(typeof(E2eTenantApprovals))]
+internal sealed partial class E2eTenantApprovalsJsonContext : JsonSerializerContext;

@@ -9,6 +9,7 @@ using Vitarish.Parties.Domain.Events;
 using Vitarish.Parties.Domain.Models;
 using Vitarish.Parties.Domain.Profiles;
 using Vitarish.Parties.Infrastructure.Extensions;
+using Vitarish.Parties.Infrastructure.Services;
 
 namespace Vitarish.Parties.Infrastructure.Data;
 /// <summary>
@@ -49,6 +50,7 @@ public class PartiesDbContext(DbContextOptions<PartiesDbContext> options, Mediat
         _ = modelBuilder.Entity<Tenant>(entity =>
         {
             _ = entity.HasIndex(t => t.AppId);
+            _ = entity.Property<string?>(TenantApprovalDocument.PropertyName).HasColumnType("jsonb").IsConcurrencyToken();
 
             _ = entity.Property(e => e.Metadata)
                         .HasConversion(

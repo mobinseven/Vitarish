@@ -94,6 +94,7 @@ public static class IdentityPartiesExtensions
         _ = builder.Services.AddTransient<Vitarish.Authentication.Application.Abstractions.IAuthenticationHostDirectory, AuthenticationHostDirectory>();
         _ = builder.Services.AddTransient<IAppTenantDirectory, AppTenantDirectory>();
         _ = builder.Services.AddTransient<ITenantBusinessProfileStore, TenantBusinessProfileStore>();
+        _ = builder.Services.AddScoped<ITenantApprovalDocument, TenantApprovalDocument>();
         _ = builder.Services.AddTransient<ITenantImageFiles, FilesTenantImageFiles>();
         _ = builder.Services.AddTransient<IAppTenantProvisioner, EfAppTenantProvisioner>();
         _ = builder.Services.AddTransient<IPartiesService, PartiesService>();
