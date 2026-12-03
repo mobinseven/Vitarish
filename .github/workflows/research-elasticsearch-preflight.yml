@@ -1,0 +1,38 @@
+name: Research Elasticsearch preflight
+
+on:
+  push:
+    branches: [proof/research-elasticsearch-preflight]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the disposable search node can start
+        env:
+          ELASTIC_PASSWORD: changeme
+        run: |
+          set -euo pipefail
+          docker run --detach --rm --name research-search-preflight \
+            -p 127.0.0.1:3997:9200 \
+            -e discovery.type=single-node \
+            -e ES_JAVA_OPTS="-Xms512m -Xmx512m" \
+            -e ELASTIC_PASSWORD elasticsearch:9.3.4
+          trap 'docker stop research-search-preflight >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..60}; do
+            if docker cp research-search-preflight:/usr/share/elasticsearch/config/certs/http_ca.crt "$RUNNER_TEMP/research-search-ca.crt" >/dev/null 2>&1 &&
+               curl --silent --fail --max-time 5 --cacert "$RUNNER_TEMP/research-search-ca.crt" \
+                 --user "elastic:$ELASTIC_PASSWORD" \
+                 'https://localhost:3997/_cluster/health?wait_for_status=yellow&timeout=2s' |
+               jq -e '(.timed_out == false) and (.status == "yellow" or .status == "green")' >/dev/null; then
+              echo 'Disposable Elasticsearch responded over authenticated HTTPS.'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Disposable Elasticsearch did not become ready.' >&2
+          exit 1
