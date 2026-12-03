@@ -65,12 +65,14 @@ networks:
     ipam:
       config:
         - subnet: ${VITARISH_TEST_PROXY_SUBNET:?VITARISH_TEST_PROXY_SUBNET is required}
+          ip_range: ${VITARISH_TEST_PROXY_DYNAMIC_RANGE:?VITARISH_TEST_PROXY_DYNAMIC_RANGE is required}
   production-proxy:
     name: vitarish-production-proxy
     internal: true
     ipam:
       config:
         - subnet: ${VITARISH_PRODUCTION_PROXY_SUBNET:?VITARISH_PRODUCTION_PROXY_SUBNET is required}
+          ip_range: ${VITARISH_PRODUCTION_PROXY_DYNAMIC_RANGE:?VITARISH_PRODUCTION_PROXY_DYNAMIC_RANGE is required}
   ingress-egress:
     name: vitarish-ingress-egress
 

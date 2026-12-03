@@ -123,6 +123,25 @@ proxy subnets that do not conflict with the host LAN, VPN, or other Docker
 networks. Main trusts only the fixed Caddy IPv4 address on its environment
 proxy network.
 
+Production containers use Docker's `unless-stopped` policy. Enable Docker at
+boot and keep the production containers created and running. A manually stopped
+container needs an explicit start. Repeated process failures can keep retrying,
+so monitor container and endpoint health.
+
+Set both proxy dynamic ranges in the protected shared environment using the
+shared environment example. Each range must sit inside its proxy subnet and
+exclude the fixed Caddy address. Docker sets the allocation range when creating
+the network. For existing networks with the old allocation, schedule an outage,
+record the currently running services and release configuration, and remove
+the proxy network endpoints before replacing the two proxy networks. Start
+Caddy with the updated ingress bundle to create the networks. Recreate affected
+containers from the current release or explicitly reconnect their endpoints,
+including stopped test containers. Preserve Compose aliases, fixed addresses,
+and named volumes. Resume the services that were running. Verify the public HTTPS endpoints
+and confirm the same services recover after a controlled reboot. Rollback uses
+the prior Compose configuration and network allocation and requires another
+network replacement.
+
 Self-service clinic onboarding uses the `*.darman.vitarish.com` host and is off
 until its settings are set; see the
 [clinic onboarding runbook](../runbooks/clinic-onboarding.md). The shared

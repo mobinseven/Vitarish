@@ -123,7 +123,7 @@ compose config --quiet
 docker compose --env-file "$deployment/.env.shared" --env-file "$deployment/.env.test" -f "$deployment/docker-compose.test.yml" config --quiet
 
 python3 - "$deployment" "$release" <<'PY'
-import json, re, subprocess, sys
+import ipaddress, json, re, subprocess, sys
 from pathlib import Path
 root = Path(sys.argv[1])
 for name in ('.env.shared', '.env.production', '.env.test'):
@@ -138,6 +138,22 @@ for bundle, envs in [('ingress', ['.env.shared', Path(sys.argv[2])]), ('producti
     for env in envs: command += ['--env-file', str(root / env) if isinstance(env, str) else str(env)]
     command += ['-f', str(root / ('docker-compose.' + bundle + '.yml')), 'config', '--format', 'json']
     config = json.loads(subprocess.check_output(command, text=True))
+    if bundle == 'ingress':
+        existing_networks = set(subprocess.check_output(['docker', 'network', 'ls', '--format', '{{.Name}}'], text=True).splitlines())
+        for key, attachment in config['services']['caddy']['networks'].items():
+            if 'ipv4_address' not in attachment:
+                continue
+            network = config['networks'][key]
+            allocation, = network['ipam']['config']
+            subnet = ipaddress.IPv4Network(allocation['subnet'])
+            dynamic_range = ipaddress.IPv4Network(allocation['ip_range'])
+            ingress_address = ipaddress.IPv4Address(attachment['ipv4_address'])
+            if not dynamic_range.subnet_of(subnet) or ingress_address not in subnet or ingress_address in dynamic_range:
+                raise SystemExit(f"{network['name']} must allocate dynamic addresses outside the fixed ingress address.")
+            if network['name'] in existing_networks:
+                existing, = json.loads(subprocess.check_output(['docker', 'network', 'inspect', network['name']], text=True))
+                if not any(item.get('Subnet') == str(subnet) and item.get('IPRange') == str(dynamic_range) for item in existing['IPAM']['Config']):
+                    raise SystemExit(f"{network['name']} needs a planned proxy network replacement before deployment.")
     for service in config['services'].values():
         image = service.get('image', '')
         if ('/vitarish/' in image or '/aistor/' in image) and not re.search(r'@sha256:(?!0{64}$)[0-9a-f]{64}$', image):
@@ -177,7 +193,7 @@ running=()
 if [[ -n $running_text ]]; then mapfile -t running <<< "$running_text"; fi
 mapfile -t declared < <(compose config --services)
 for service in "${declared[@]}"; do
-  if [[ ! " ${dependencies[*]} " =~ " $service " ]] && { selected "$service" || [[ ! " ${running[*]} " =~ " $service " ]]; }; then
+  if [[ ! " ${dependencies[*]} " =~ " $service " ]] && { [[ $production_compose_changed == true ]] || selected "$service" || [[ ! " ${running[*]} " =~ " $service " ]]; }; then
     attempted_apps+=("$service")
   fi
 done
