@@ -77,7 +77,11 @@ internal sealed class SearchService : ISearchService, IRestrictedSearchIndex
                 Index = fullIndexName
             })];
 
-        BulkRequest request = new(fullIndexName) { Operations = [.. operations] };
+        BulkRequest request = new(fullIndexName)
+        {
+            Operations = [.. operations],
+            Refresh = restrictedTenant is null ? null : Refresh.WaitFor
+        };
 
         BulkResponse response = await client.BulkAsync(request, cancellationToken);
 
