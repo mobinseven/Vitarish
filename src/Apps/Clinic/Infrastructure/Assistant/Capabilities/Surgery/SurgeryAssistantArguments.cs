@@ -46,11 +46,11 @@ internal static class SurgeryAssistantArguments
         Guid.TryParse(Text(arguments, name), out Guid value) ? value : throw new ArgumentException($"{name} must be an id.", name);
 
     public static Guid? OptionalGuid(JsonElement arguments, string name) =>
-        Text(arguments, name) is { } text ? Guid.TryParse(text, out Guid value) ? value : throw new ArgumentException($"{name} must be an id.", name) : null;
+        Text(arguments, name) is { } text ? Guid.TryParse(text, out Guid value) ? value : throw new FormatException($"{name} must be an id.") : null;
 
     public static DateTimeOffset? Instant(JsonElement arguments, string name) =>
         Text(arguments, name) is { } text
-            ? DateTimeOffset.TryParse(text, out DateTimeOffset value) ? value : throw new ArgumentException($"{name} must be an ISO 8601 date and time with an offset.", name)
+            ? DateTimeOffset.TryParse(text, out DateTimeOffset value) ? value : throw new FormatException($"{name} must be an ISO 8601 date and time with an offset.")
             : null;
 
     public static int? Integer(JsonElement arguments, string name) =>

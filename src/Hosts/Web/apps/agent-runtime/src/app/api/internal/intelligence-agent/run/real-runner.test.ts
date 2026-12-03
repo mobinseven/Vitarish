@@ -17,6 +17,7 @@ interface ScriptedRound {
 const scenario = vi.hoisted(() => ({
   rounds: [] as unknown[],
   calls: 0,
+  inputs: [] as unknown[],
 }));
 
 vi.mock("@openai/agents", async (importOriginal) => {
@@ -30,11 +31,13 @@ vi.mock("@openai/agents", async (importOriginal) => {
       return { round, usage: { inputTokens: total, outputTokens: 0, totalTokens: total, inputTokensDetails: {}, outputTokensDetails: {} } };
     };
     return {
-      getResponse: async () => {
+      getResponse: async (request: { input: unknown }) => {
+        scenario.inputs.push(request.input);
         const { round, usage } = next();
         return { usage: new actual.Usage(usage), output: round.output, responseId: "r" };
       },
-      getStreamedResponse: async function* () {
+      getStreamedResponse: async function* (request: { input: unknown }) {
+        scenario.inputs.push(request.input);
         const { round, usage } = next();
         for (const delta of round.chunks ?? []) yield { type: "output_text_delta", delta };
         yield { type: "response_done", response: { id: "r", usage, output: round.output } };
@@ -107,20 +110,21 @@ const transports: Transport[] = ["buffered", "streamed"];
 
 interface Outcome {
   isSuccess: boolean;
+  output?: string;
   code?: number;
   stages: Array<{ stage: string; ordinal: number }>;
 }
 async function run(transport: Transport, options: RunOptions = {}): Promise<Outcome> {
   if (transport === "buffered") {
     const body = await (await bufferedPost(runRequest("run", options))).json();
-    return { isSuccess: body.isSuccess, code: body.error?.code, stages: [] };
+    return { isSuccess: body.isSuccess, code: body.error?.code, output: body.output, stages: [] };
   }
   const text = await (await streamedPost(runRequest("run/stream", options))).text();
   const frames = text.split("\n").filter((line) => line.length > 0).map((line) => JSON.parse(line) as AgentRunFrame);
-  const result = frames[frames.length - 1] as { kind: string; isSuccess: boolean; error?: { code: number } };
+  const result = frames[frames.length - 1] as { kind: string; isSuccess: boolean; output?: string; error?: { code: number } };
   expect(result.kind).toBe(AgentRunFrameKind.Result);
   const stages = frames.filter((frame) => frame.kind === AgentRunFrameKind.Stage) as Array<{ stage: string; ordinal: number }>;
-  return { isSuccess: result.isSuccess, code: result.error?.code, stages };
+  return { isSuccess: result.isSuccess, code: result.error?.code, output: result.output, stages };
 }
 
 describe("agent runtime against the real Agents SDK Runner", () => {
@@ -134,6 +138,7 @@ describe("agent runtime against the real Agents SDK Runner", () => {
     modelCalls = () => info.mock.calls.filter(([entry]) => entry === modelCallLog).map(([, fields]) => fields as Record<string, unknown>);
     scenario.calls = 0;
     scenario.rounds = [];
+    scenario.inputs = [];
     callbacks = 0;
     callbackResponse = () => Response.json({ callId: "call", output: "tool-output", isError: false });
     vi.stubGlobal("fetch", vi.fn(async () => {
@@ -186,6 +191,27 @@ describe("agent runtime against the real Agents SDK Runner", () => {
 
       expect(await run(transport)).toMatchObject({ isSuccess: true });
       expect(scenario.calls).toBe(2);
+    });
+
+    it.each([false, true])("reports a recoverable validation rejection when corrected=%s", async (corrected) => {
+      callbackResponse = () => Response.json(callbacks === 1
+        ? { callId: "c1", output: "Invalid lookup arguments.", isError: true }
+        : { callId: "c2", output: "Lookup verified.", isError: false });
+      const reply = corrected ? "Lookup verified." : "I could not complete the lookup.";
+      scenario.rounds = [
+        { output: [toolCall("c1")], totalTokens: 10 },
+        ...(corrected ? [{ output: [toolCall("c2")], totalTokens: 10 }] : []),
+        { output: [message(reply)], totalTokens: 10 },
+      ];
+
+      expect(await run(transport)).toMatchObject({ isSuccess: true, output: reply });
+      expect(callbacks).toBe(corrected ? 2 : 1);
+      expect(JSON.stringify(scenario.inputs[1])).toContain("Invalid lookup arguments.");
+      if (corrected) expect(JSON.stringify(scenario.inputs[2])).toContain("Lookup verified.");
+      expect(console.info).toHaveBeenCalledWith("Agent run completed", expect.objectContaining({
+        executionId: "execution-1",
+        toolFailures: 1,
+      }));
     });
 
     it("keeps an unreachable tool callback recoverable by the model", async () => {

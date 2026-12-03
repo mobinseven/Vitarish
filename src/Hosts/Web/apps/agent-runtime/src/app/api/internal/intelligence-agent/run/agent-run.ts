@@ -514,6 +514,7 @@ export async function executeAgentRun(
 ): Promise<AgentRunResponseBody> {
   const executions: ToolExecution[] = [];
   let toolCallsUsed = 0;
+  let callbackTransportFailures = 0;
   const usedTokens = { value: 0 };
   let terminalLimit: AgentRuntimeLimitError | undefined;
   const rounds: ModelRounds = { attempt: input.attempt ?? 1, completed: 0 };
@@ -542,7 +543,7 @@ export async function executeAgentRun(
           terminalLimit ??= error;
           throw error;
         }
-        return `An error occurred while running the tool. Please try again. Error: ${String(error)}`;
+        return "The tool did not complete. Explain which check remains incomplete or ask for the information needed to complete it.";
       },
       execute: async (argumentsValue: unknown, _context: unknown, details: unknown) => {
         argumentsValue = parameters.decodeArguments(argumentsValue);
@@ -594,6 +595,7 @@ export async function executeAgentRun(
             });
           } catch (error) {
             const detail = error instanceof Error ? error : new Error(String(error));
+            if (!runSignal.aborted) callbackTransportFailures += 1;
             console.error("Supplied agent tool callback fetch failed", {
               executionId: input.executionEnvelope.executionId,
               toolName: definition.name,
@@ -696,6 +698,7 @@ export async function executeAgentRun(
       durationMs: Math.round(performance.now() - runStartedAt),
       modelCalls: result.rawResponses?.length ?? 1,
       toolCalls: toolCallsUsed,
+      toolFailures: callbackTransportFailures + executions.filter((execution) => execution.isError).length,
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0,
     });

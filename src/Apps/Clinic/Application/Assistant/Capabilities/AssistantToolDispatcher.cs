@@ -55,7 +55,7 @@ public sealed class AssistantToolDispatcher(
         AssistantCapabilityRegistry capabilityRegistry,
         ILogger? logger) : IAgentTool, IAssistantPreparationTool
     {
-        private const string MissingArgumentMessage = "A required argument is missing, or a record it names was not found.";
+        private const string InvalidArgumentsMessage = "Check the tool arguments against the tool definition, including required values and their formats.";
 
         public AgentToolDefinition Definition => handler.Definition;
 
@@ -105,14 +105,16 @@ public sealed class AssistantToolDispatcher(
                 throw new InvalidOperationException("The clinic assistant action is not directly executable.");
             }
 
+            using JsonDocument schema = JsonDocument.Parse(Definition.ParametersJsonSchema);
             try
             {
-                ValidateArguments(call.ArgumentsJson, Definition.ParametersJsonSchema);
+                using JsonDocument arguments = JsonDocument.Parse(call.ArgumentsJson);
+                ValidateValue(arguments.RootElement, schema.RootElement);
             }
-            catch
+            catch (JsonException)
             {
                 if (logger is not null) AssistantTelemetry.ToolRejected(logger, call.Name, capability, "arguments_invalid", context.ExecutionId, call.Id);
-                throw;
+                return InvalidArguments(call.Id);
             }
             Stopwatch stopwatch = Stopwatch.StartNew();
             try
@@ -136,9 +138,7 @@ public sealed class AssistantToolDispatcher(
                 {
                     AssistantTelemetry.ToolFailed(logger, call.Name, capability, exception.GetType().Name, stopwatch.ElapsedMilliseconds, context.ExecutionId, call.Id);
                 }
-                return new(call.Id, JsonSerializer.Serialize(
-                    new AssistantToolArgumentError(exception is KeyNotFoundException ? MissingArgumentMessage : exception.Message),
-                    AssistantToolErrorJsonSerializerContext.Default.AssistantToolArgumentError), true);
+                return InvalidArguments(call.Id);
             }
             catch (Exception exception)
             {
@@ -160,17 +160,9 @@ public sealed class AssistantToolDispatcher(
                 : subjectKind == trusted.SubjectKind) &&
             execution.Metadata.TryGetValue("authenticatedUserId", out string? userId) && userId == trusted.AuthenticatedUserId;
 
-        private static void ValidateArguments(string argumentsJson, string schemaJson)
-        {
-            using JsonDocument arguments = JsonDocument.Parse(argumentsJson);
-            using JsonDocument schema = JsonDocument.Parse(schemaJson);
-            if (schema.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                throw new JsonException("The clinic assistant tool schema must be an object.");
-            }
-
-            ValidateValue(arguments.RootElement, schema.RootElement);
-        }
+        private static AgentToolResult InvalidArguments(string callId) =>
+            new(callId, JsonSerializer.Serialize(new AssistantToolArgumentError(InvalidArgumentsMessage),
+                AssistantToolErrorJsonSerializerContext.Default.AssistantToolArgumentError), true);
 
         private static void ValidateValue(JsonElement value, JsonElement schema)
         {
@@ -245,7 +237,7 @@ public sealed class AssistantToolDispatcher(
             "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
             "null" => value.ValueKind == JsonValueKind.Null,
             null => true,
-            _ => throw new JsonException("The clinic assistant tool schema declares an unsupported type.")
+            _ => throw new InvalidOperationException("The clinic assistant tool schema declares an unsupported type.")
         };
     }
 }
