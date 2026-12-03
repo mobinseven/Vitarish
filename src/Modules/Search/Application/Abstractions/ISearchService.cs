@@ -4,6 +4,10 @@ namespace Vitarish.Search.Application.Abstractions;
 
 /// <summary>
 /// Shared search capability exposed to all modules and apps.
+/// Every operation that names an index accepts only an index declared by a registered
+/// <see cref="ISearchIndexProvider"/> (case-insensitive); any other name, including wildcard or
+/// comma-separated expressions, is rejected with <see cref="InvalidOperationException"/> before
+/// Elasticsearch is contacted. Transports validate the same rule through <see cref="GetIndexPolicyReports"/>.
 /// </summary>
 public interface ISearchService
 {

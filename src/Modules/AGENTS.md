@@ -52,6 +52,13 @@ unrelated legacy violations without expanding the change into cleanup.
   tenant, subject, resource, purpose, and capability before accessing user
   data. Hosting filters, endpoint metadata, Files verification, audit success,
   and UI visibility never grant resource access.
+- **[MUST] Derived read models** — A search index, cache, projection, export,
+  or other derived copy of data protected by object-level authorization is
+  served only through a path that applies the owning module's object-level
+  decision, unless every member of the tenant may read every item in it.
+  Tenant filtering alone is not object authorization. Source deletions,
+  replacements, and revocations reach every derived copy through an explicit,
+  tested synchronization path; a periodic upsert-only rebuild is not one.
 - **[MUST] Transfer classification** — Changed import, export, upload,
   download, multipart, binary, or provider-transfer paths declare owner,
   direction, data category/sensitivity, size ceiling, permitted media

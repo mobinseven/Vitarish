@@ -1,3 +1,3 @@
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("Vitarish.Search.Tests")]
+[assembly: InternalsVisibleTo("Search.Tests")]

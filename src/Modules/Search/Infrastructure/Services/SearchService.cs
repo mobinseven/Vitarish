@@ -47,7 +47,7 @@ internal sealed class SearchService : ISearchService
         IEnumerable<SearchDocument> documents,
         CancellationToken cancellationToken = default)
     {
-        string fullIndexName = BuildIndexName(indexName);
+        string fullIndexName = BuildIndexName(RequireRegisteredIndex(indexName));
         bool semanticRetrievalAvailable = IsSemanticRetrievalAvailable();
         SearchDocument[] preparedDocuments = [.. documents.Select(document => PrepareDocumentForIndexing(document, semanticRetrievalAvailable))];
 
@@ -87,11 +87,10 @@ internal sealed class SearchService : ISearchService
         SearchDeleteOptions deleteOptions,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
         ArgumentNullException.ThrowIfNull(deleteOptions);
         ArgumentException.ThrowIfNullOrWhiteSpace(deleteOptions.TenantId);
 
-        string fullIndexName = BuildIndexName(indexName);
+        string fullIndexName = BuildIndexName(RequireRegisteredIndex(indexName));
         Query deleteQuery = BuildDeleteQuery(deleteOptions);
 
         DeleteByQueryResponse response = await client.DeleteByQueryAsync<SearchDocument>(
@@ -169,18 +168,12 @@ internal sealed class SearchService : ISearchService
 
     public async Task RebuildIndexAsync(string indexName, CancellationToken cancellationToken = default)
     {
-        ISearchIndexProvider? provider = providers.FirstOrDefault(p =>
-            string.Equals(p.IndexName, indexName, StringComparison.OrdinalIgnoreCase));
-
-        if (provider is null)
-        {
-            throw new InvalidOperationException(
-                $"No ISearchIndexProvider registered for index '{indexName}'.");
-        }
+        ISearchIndexProvider provider = FindRegisteredProvider(indexName)
+            ?? throw new InvalidOperationException("No ISearchIndexProvider is registered for the requested index.");
 
         IReadOnlyList<SearchDocument> documents = await provider.GetDocumentsAsync(cancellationToken);
 
-        await IndexAsync(indexName, documents, cancellationToken);
+        await IndexAsync(provider.IndexName, documents, cancellationToken);
     }
 
     public IReadOnlyList<SearchIndexPolicyReport> GetIndexPolicyReports() =>
@@ -263,8 +256,23 @@ internal sealed class SearchService : ISearchService
             ? requestContext.TenantId
             : throw new InvalidOperationException("Tenant ID must be set before performing search operations.");
 
+    /// <summary>
+    /// Generic operations address only indexes declared by a registered <see cref="ISearchIndexProvider"/>.
+    /// A caller-supplied name never reaches Elasticsearch verbatim, so wildcard, comma-separated, or
+    /// unregistered names cannot widen an operation beyond the registered set.
+    /// </summary>
+    private string RequireRegisteredIndex(string indexName) =>
+        FindRegisteredProvider(indexName)?.IndexName
+            ?? throw new InvalidOperationException("The requested search index is not registered.");
+
+    private ISearchIndexProvider? FindRegisteredProvider(string? indexName) =>
+        string.IsNullOrWhiteSpace(indexName)
+            ? null
+            : providers.FirstOrDefault(provider =>
+                string.Equals(provider.IndexName, indexName.Trim(), StringComparison.OrdinalIgnoreCase));
+
     private string[] ResolveLogicalIndexNames(string? indexName) => !string.IsNullOrWhiteSpace(indexName)
-            ? [indexName.Trim()]
+            ? [RequireRegisteredIndex(indexName)]
             : [.. providers
             .Select(p => p.IndexName)
             .Where(name => !string.IsNullOrWhiteSpace(name))
