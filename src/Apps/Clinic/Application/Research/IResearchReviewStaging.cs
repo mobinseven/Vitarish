@@ -1,5 +1,10 @@
 namespace Vitarish.Clinic.Application.Research;
 
+public sealed record ResearchReviewResolution(
+    ResearchReviewer Reviewer,
+    ResearchReviewDecision Command,
+    string DecisionReference);
+
 public interface IResearchReviewStaging
 {
     /// <summary>Idempotently queues an ambiguity and returns its current case revision.</summary>
@@ -9,4 +14,6 @@ public interface IResearchReviewStaging
         ResearchReportPeriod period,
         Guid patientId,
         CancellationToken cancellationToken);
+
+    Task<ResearchReviewResolution?> ReadResolutionAsync(ResearchReviewCase item, CancellationToken cancellationToken);
 }

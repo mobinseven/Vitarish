@@ -20,9 +20,7 @@ internal sealed class ResearchReviewQueue(ClinicDbContext db, IRequestContext re
         Guid patientId,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(watermark.PracticeId) || request.TenantId != watermark.PracticeId ||
-            request.Authority != TenantBackgroundExecutor.BackgroundAuthority || request.UserId is not null ||
-            request.User is not null)
+        if (!IsPracticeWorker(watermark.PracticeId))
         {
             throw new UnauthorizedAccessException();
         }
@@ -63,6 +61,29 @@ internal sealed class ResearchReviewQueue(ClinicDbContext db, IRequestContext re
             db.Entry(item).State = EntityState.Detached;
             return (await matching.SingleAsync(cancellationToken)).ToCase();
         }
+    }
+
+    public async Task<ResearchReviewResolution?> ReadResolutionAsync(
+        ResearchReviewCase item, CancellationToken cancellationToken)
+    {
+        var practiceId = item.SourceWatermark.PracticeId;
+        if (!IsPracticeWorker(practiceId))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var resolution = await (
+            from row in db.ResearchReviewCases.AsNoTracking()
+            join decision in db.ResearchReviewDecisions.AsNoTracking()
+                on new { row.PracticeId, row.CaseId } equals new { decision.PracticeId, decision.CaseId }
+            where row.PracticeId == practiceId && row.CaseId == item.CaseId && row.Version == item.Version &&
+                row.FinalChoice != null && decision.ExpectedVersion == row.Version - 1 && decision.Choice == row.FinalChoice
+            select decision).SingleOrDefaultAsync(cancellationToken);
+        return resolution is null ? null : new(
+            new(practiceId, resolution.ReviewerId),
+            new(resolution.CommandId, resolution.CaseId, resolution.ExpectedVersion,
+                resolution.Choice, resolution.Reason, resolution.OutcomeCell),
+            resolution.DecisionReference);
     }
 
     public async Task<ResearchReviewCase?> FindAsync(string practiceId, Guid caseId, CancellationToken cancellationToken)
@@ -139,6 +160,10 @@ internal sealed class ResearchReviewQueue(ClinicDbContext db, IRequestContext re
 
     private IQueryable<ResearchReviewCaseRow> Case(string practiceId, Guid caseId) =>
         db.ResearchReviewCases.Where(row => row.PracticeId == practiceId && row.CaseId == caseId);
+
+    private bool IsPracticeWorker(string practiceId) =>
+        !string.IsNullOrWhiteSpace(practiceId) && request.TenantId == practiceId &&
+        request.Authority == TenantBackgroundExecutor.BackgroundAuthority && request.UserId is null && request.User is null;
 
     private bool IsAuthenticatedPractice(string practiceId) =>
         !string.IsNullOrWhiteSpace(practiceId) && request.TenantId == practiceId &&

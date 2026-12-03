@@ -58,6 +58,12 @@ public sealed class ResearchReviewQueueTests
             reviewer, item, command with { Reason = ResearchReviewReason.EligibilityEstablished }, DecisionReference, default));
         Assert.Null(await reopenedQueue.FindAsync("other-practice", item.CaseId, default));
         Assert.Equal(DecisionReference, (await reopened.ResearchReviewDecisions.SingleAsync()).DecisionReference);
+        await using var workerDb = new ClinicDbContext(options, worker, new HttpContextAccessor());
+        var workerQueue = new ResearchReviewQueue(workerDb, worker);
+        Assert.Null(await workerQueue.ReadResolutionAsync(item, default));
+        var current = item with { Version = item.Version + 1 };
+        Assert.Equal(new ResearchReviewResolution(reviewer, command, DecisionReference),
+            await workerQueue.ReadResolutionAsync(current, default));
     }
 
     private static IRequestContext Actor(string practice, string? userId = null)

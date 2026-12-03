@@ -171,6 +171,7 @@ _ = builder.Services.AddScoped<IBoundedFileReadAuthority>(services => services.G
 _ = builder.Services.AddScoped<ReadResearchSource>();
 _ = builder.Services.AddScoped<PublishResearchReport>();
 _ = builder.Services.AddScoped<AssessResearchPatient>();
+_ = builder.Services.AddScoped<ResolveStagedResearchCase>();
 _ = builder.Services.AddScoped<RunResearchReport>();
 foreach (var report in E2eResearchReports.Catalog)
 {

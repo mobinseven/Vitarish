@@ -6,7 +6,7 @@ public sealed class RunResearchReport(
     IResearchBackfillStore backfill,
     StageResearchInventory staging,
     AssessResearchPatient assessment,
-    IResearchReviewStaging review,
+    ResolveStagedResearchCase review,
     PublishResearchReport publication)
 {
     private const int ChartPageSize = 100;
@@ -71,16 +71,17 @@ public sealed class RunResearchReport(
 
                 var result = await assessment.ExecuteAsync(
                     rules, period, watermark, chart.PatientId, patientEvidence, cancellationToken);
+                if (result.Status == ResearchAssessmentStatus.NeedsReview)
+                {
+                    result = await review.ExecuteAsync(watermark, rules.Definition, period, chart.PatientId, cancellationToken);
+                }
+
                 switch (result.Status)
                 {
                     case ResearchAssessmentStatus.Classified:
                         contributions.Add(new(chart.PatientId, result.OutcomeCell!));
                         break;
                     case ResearchAssessmentStatus.Excluded:
-                        break;
-                    case ResearchAssessmentStatus.NeedsReview:
-                        await review.StageAsync(watermark, rules.Definition, period, chart.PatientId, cancellationToken);
-                        complete = false;
                         break;
                     default:
                         complete = false;
