@@ -2,6 +2,8 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using Vitarish.Files.Application.Abstractions;
 using Vitarish.Files.Domain.Models;
 using System.Text.Json;
@@ -58,7 +60,7 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
         SeaSourceBody.StoredAttachment attachment, CancellationToken cancellationToken)
     {
         if (!FileTransferPolicy.TryNormalizeContentType(attachment.ContentType, out string mediaType) ||
-            mediaType is not (PlainText or Csv or FileTransferPolicy.WordDocumentContentType))
+            mediaType is not (PlainText or Csv or FileTransferPolicy.WordDocumentContentType or FileTransferPolicy.PdfContentType))
         {
             return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.Unsupported);
         }
@@ -84,6 +86,11 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
                 return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.IntegrityFailed);
             }
 
+            if (mediaType == FileTransferPolicy.PdfContentType)
+            {
+                return ReadPdf(verified, cancellationToken);
+            }
+
             if (mediaType == FileTransferPolicy.WordDocumentContentType)
             {
                 return ReadDocx(verified, cancellationToken);
@@ -102,6 +109,57 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
             {
                 return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.Corrupt);
             }
+        }
+    }
+
+    private static ResearchSourceReadResult ReadPdf(
+        BoundedFileReadResult.Content verified, CancellationToken cancellationToken)
+    {
+        const int maximumPages = 128;
+        try
+        {
+            using Stream bytes = verified.OpenRead();
+            using var document = PdfDocument.Open(bytes);
+            if (document.NumberOfPages > maximumPages)
+            {
+                return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.TooLarge);
+            }
+
+            var text = new StringBuilder();
+            var pages = new List<string>(document.NumberOfPages);
+            for (int pageNumber = 1; pageNumber <= document.NumberOfPages; pageNumber++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string pageText = ContentOrderTextExtractor.GetText(document.GetPage(pageNumber));
+                if (string.IsNullOrWhiteSpace(pageText))
+                {
+                    return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.Unsupported);
+                }
+
+                pages.Add(pageText);
+                if (text.Length != 0)
+                {
+                    text.AppendLine();
+                }
+                text.Append(pageText);
+                if (text.Length > ClinicalEventPayload.MaximumBytes)
+                {
+                    return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.TooLarge);
+                }
+            }
+
+            var result = ReadText(text.ToString());
+            return result is ResearchSourceReadResult.Content content
+                ? content with { Passages = pages.AsReadOnly() }
+                : result;
+        }
+        catch (UglyToad.PdfPig.Exceptions.PdfDocumentEncryptedException)
+        {
+            return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.Unsupported);
+        }
+        catch (UglyToad.PdfPig.Core.PdfDocumentFormatException)
+        {
+            return new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.Corrupt);
         }
     }
 
@@ -157,7 +215,7 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
 
             var result = ReadText(text.ToString());
             return result is ResearchSourceReadResult.Content content
-                ? content with { Paragraphs = paragraphs.AsReadOnly() }
+                ? content with { Passages = paragraphs.AsReadOnly() }
                 : result;
         }
         catch (InvalidDataException)

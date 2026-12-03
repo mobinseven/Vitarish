@@ -1,3 +1,6 @@
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 using System.IO.Compression;
 using Vitarish.Files.Domain.Models;
 using Moq;
@@ -98,7 +101,7 @@ public sealed class SeaResearchSourceContentTests
 
         var content = Assert.IsType<ResearchSourceReadResult.Content>(result);
         Assert.Equal($"First paragraph{Environment.NewLine}Second paragraph", content.Text);
-        Assert.Equal(new[] { "First paragraph", "Second paragraph" }, content.Paragraphs);
+        Assert.Equal(new[] { "First paragraph", "Second paragraph" }, content.Passages);
         Assert.All(archive, value => Assert.Equal(0, value));
     }
 
@@ -117,9 +120,38 @@ public sealed class SeaResearchSourceContentTests
         Assert.All(archive, value => Assert.Equal(0, value));
     }
 
-    private async Task<ResearchSourceReadResult> ReadStoredDocumentAsync(byte[] archive)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoredPdfPreservesPageLocationsOrRejectsPartialText(bool secondPageHasText)
     {
-        const string mediaType = FileTransferPolicy.WordDocumentContentType;
+        var document = new PdfDocumentBuilder();
+        var font = document.AddStandard14Font(Standard14Font.Helvetica);
+        document.AddPage(PageSize.A4).AddText("First page", 12, new(20, 20), font);
+        var second = document.AddPage(PageSize.A4);
+        if (secondPageHasText)
+        {
+            second.AddText("Second page", 12, new(20, 20), font);
+        }
+
+        byte[] bytes = document.Build();
+        var result = await ReadStoredDocumentAsync(bytes, FileTransferPolicy.PdfContentType);
+        if (secondPageHasText)
+        {
+            var content = Assert.IsType<ResearchSourceReadResult.Content>(result);
+            Assert.Equal(new[] { "First page", "Second page" }, content.Passages.Select(page => page.Trim()));
+        }
+        else
+        {
+            Assert.Equal(new ResearchSourceReadResult.Blocked(ResearchSourceReadStatus.Unsupported), result);
+        }
+
+        Assert.All(bytes, value => Assert.Equal(0, value));
+    }
+
+    private async Task<ResearchSourceReadResult> ReadStoredDocumentAsync(
+        byte[] archive, string mediaType = FileTransferPolicy.WordDocumentContentType)
+    {
         Guid fileId = Guid.NewGuid();
         sea.Setup(port => port.ReadApprovedSourceAsync(
             new(SeaSourceKind.Attachment, EventId, PatientId), SeaWatermark, CancellationToken.None))

@@ -49,9 +49,9 @@ internal sealed class ResearchEvidenceIndex(
                 Title = source.Kind.ToString(),
                 Text = verified.Content.Text
             };
-            var chunks = verified.Content.Paragraphs.Count == 0
+            var chunks = verified.Content.Passages.Count == 0
                 ? chunker.Chunk(document).Select(chunk => (Passage: chunk.Order, chunk.Text))
-                : verified.Content.Paragraphs.Select((paragraph, ordinal) => (Passage: ordinal, Text: paragraph))
+                : verified.Content.Passages.Select((paragraph, ordinal) => (Passage: ordinal, Text: paragraph))
                     .Where(paragraph => !string.IsNullOrWhiteSpace(paragraph.Text));
             foreach (var chunk in chunks)
             {
