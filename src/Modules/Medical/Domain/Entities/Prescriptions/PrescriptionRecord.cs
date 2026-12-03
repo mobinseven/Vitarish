@@ -48,19 +48,22 @@ public sealed class PrescriptionRecord : Entity
     public List<PrescriptionItem> Items { get; set; } = [];
 
     /// <summary>
-    /// Whether the prescription was issued to the patient and still stands: accepted by the provider, issued on
-    /// paper or reconciled by hand, including while an edit or cancellation is pending. Drafts, rejected, cancelled
-    /// and unresolved submissions are not issued. Practice-level counts use this rule; it is a query expression so
-    /// that the store evaluates it.
+    /// Whether the prescription was issued to the patient and still stands. A prescription is issued once the provider
+    /// accepted it, it was issued on paper or it was reconciled by hand; it stays issued while an edit or cancellation
+    /// is pending, including while that change is being resubmitted (<see cref="PrescriptionStatus.Submitting"/> after
+    /// an accepted submission). Drafts, pending, rejected, cancelled and unresolved submissions are not issued.
+    /// Practice-level counts use this rule; it is a query expression so that the store evaluates it.
     /// </summary>
-    public static Expression<Func<PrescriptionRecord, bool>> IsIssued { get; } = record =>
-        record.Status == PrescriptionStatus.Submitted ||
+    public static Expression<Func<PrescriptionRecord, bool>> IsIssued(IQueryable<PrescriptionProviderSubmission> submissions) => record =>
         record.Status == PrescriptionStatus.AcceptedByProvider ||
         record.Status == PrescriptionStatus.EditRequested ||
         record.Status == PrescriptionStatus.Edited ||
         record.Status == PrescriptionStatus.CancelRequested ||
         record.Status == PrescriptionStatus.PaperFallback ||
-        record.Status == PrescriptionStatus.ManuallyReconciled;
+        record.Status == PrescriptionStatus.ManuallyReconciled ||
+        (record.Status == PrescriptionStatus.Submitting &&
+            submissions.Any(submission => submission.PrescriptionRecordId == record.Id &&
+                submission.CanonicalStatus == PrescriptionStatus.AcceptedByProvider));
 
     /// <summary>
     /// Validates and applies a state transition. Throws if transition is illegal.

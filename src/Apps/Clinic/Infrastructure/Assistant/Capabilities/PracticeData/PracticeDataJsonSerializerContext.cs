@@ -39,6 +39,7 @@ internal sealed record PracticePrescribedPatientsResponse(
     string ItemKey,
     int PatientCount,
     IReadOnlyList<PracticePrescribedPatient> Candidates,
+    int NotListedCount,
     bool HasMore);
 
 internal sealed record PracticePrescribedPatient(

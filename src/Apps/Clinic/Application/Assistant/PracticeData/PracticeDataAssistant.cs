@@ -11,4 +11,9 @@ public static class PracticeDataAssistant
     public const string PrescriptionUsageToolName = "practice_prescription_usage";
     public const string PrescribedPatientsToolName = "practice_prescribed_patients";
     public const string NoteSearchToolName = "practice_search_notes";
+
+    /// <summary>The <c>outcome</c> values of the prescription tools' results.</summary>
+    public const string AnsweredOutcome = "answered";
+    public const string TooBroadOutcome = "tooBroad";
+    public const string InvalidOutcome = "invalid";
 }

@@ -54,7 +54,7 @@ public abstract class OperationsTool(IAppointmentSchedulingAgentCapability sched
     public abstract AgentToolDefinition Definition { get; }
     public abstract Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default);
     protected static AgentSchedulingContext Scope(AgentToolCall call, AgentExecutionContext context) =>
-        new(Required(context, "practiceId"), context.ExecutionId, call.Id, call.Name, Required(context, "authenticatedUserId"));
+        new(Required(context, AssistantRunMetadata.PracticeId), context.ExecutionId, call.Id, call.Name, Required(context, AssistantRunMetadata.AuthenticatedUserId));
     protected static string Required(AgentExecutionContext context, string key) =>
         context.Metadata is not null && context.Metadata.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value)
             ? value : throw new InvalidOperationException($"The operations scope is missing {key}.");
@@ -113,7 +113,7 @@ public sealed class SearchPatientsTool(IAssistantPatientSearch search, IAppointm
         string query = doc.RootElement.GetProperty("search").GetString() ?? string.Empty;
         if (query.Length > 100) throw new JsonException("Search is too long.");
         DateOnly? birthDate = doc.RootElement.TryGetProperty("birthDate", out JsonElement value) && DateOnly.TryParse(value.GetString(), out DateOnly parsed) ? parsed : null;
-        return Result(call, await search.SearchAsync(Required(context, "practiceId"), Required(context, "authenticatedUserId"), context.ExecutionId, query, birthDate, cancellationToken));
+        return Result(call, await search.SearchAsync(Required(context, AssistantRunMetadata.PracticeId), Required(context, AssistantRunMetadata.AuthenticatedUserId), context.ExecutionId, query, birthDate, cancellationToken));
     }
 }
 
@@ -262,7 +262,7 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
                 OperationsAgentToolJsonSerializerContext.Default.OperationsPreparedActionResult));
     }
     private async Task<AssistantCandidateReference> ResolveCandidate(JsonElement args, AgentExecutionContext context, CancellationToken ct)
-    { if (!args.TryGetProperty("candidateToken", out _)) throw new JsonException("An opaque candidate token is required."); return await _search.ResolveAsync(Required(context,"practiceId"),Required(context,"authenticatedUserId"),context.ExecutionId,Candidate(args),ct) ?? throw new JsonException("The patient candidate is invalid or expired."); }
+    { if (!args.TryGetProperty("candidateToken", out _)) throw new JsonException("An opaque candidate token is required."); return await _search.ResolveAsync(Required(context,AssistantRunMetadata.PracticeId),Required(context,AssistantRunMetadata.AuthenticatedUserId),context.ExecutionId,Candidate(args),ct) ?? throw new JsonException("The patient candidate is invalid or expired."); }
     public AssistantPreparedAction? GetPreparedAction(AgentToolResult result)
     {
         OperationsPreparedActionResult? prepared = JsonSerializer.Deserialize(

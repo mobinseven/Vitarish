@@ -10,13 +10,11 @@ namespace Vitarish.Medical.Infrastructure.Handlers.Prescriptions;
 public sealed class GetPracticePrescribedItemUsageHandler(PrescriptionDbContext dbContext)
     : IRequestHandler<GetPracticePrescribedItemUsageQuery, PracticePrescribedItemUsageDto>
 {
-    public const int MaxItemSearchLength = 100;
-
     public async Task<PracticePrescribedItemUsageDto> Handle(GetPracticePrescribedItemUsageQuery request, CancellationToken cancellationToken)
     {
         string? search = string.IsNullOrWhiteSpace(request.ItemSearch) ? null : request.ItemSearch.Trim();
         if (!PracticePrescriptionRows.IsValid(request.ClinicId, request.FromUtc, request.ToUtc) ||
-            search is { Length: > MaxItemSearchLength } ||
+            search is { Length: > PracticePrescriptionQueryLimits.MaxItemSearchLength } ||
             request.Category is { } category && !Enum.IsDefined(category))
         {
             return new() { Outcome = PracticePrescriptionQueryOutcome.Invalid };
@@ -31,7 +29,7 @@ public sealed class GetPracticePrescribedItemUsageHandler(PrescriptionDbContext 
         if (search is not null)
         {
             string term = search.ToLowerInvariant();
-            items = items.Where(item => item.ReferenceCode == search ||
+            items = items.Where(item => (item.ReferenceCode != null && item.ReferenceCode.ToLower() == term) ||
                 (item.DisplayName != null && item.DisplayName.ToLower().Contains(term)));
         }
 
@@ -44,12 +42,12 @@ public sealed class GetPracticePrescribedItemUsageHandler(PrescriptionDbContext 
 
         int take = Math.Clamp(request.Take, 1, PracticePrescriptionQueryLimits.MaxTake);
         PracticePrescribedItemUsage[] usage = [.. rows
-            .GroupBy(row => (row.ItemKey, row.Category))
+            .GroupBy(row => row.ItemKey, StringComparer.Ordinal)
             .Select(group => new PracticePrescribedItemUsage(
-                group.Key.ItemKey,
+                group.Key,
                 group.Select(row => row.ReferenceCode).FirstOrDefault(code => !string.IsNullOrWhiteSpace(code)),
                 group.OrderByDescending(row => row.IssuedAt).Select(row => row.DisplayName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)),
-                group.Key.Category,
+                group.OrderByDescending(row => row.IssuedAt).First().Category,
                 group.Select(row => row.PrescriptionId).Distinct().Count(),
                 group.Select(row => row.PatientId).Distinct().Count(),
                 group.Min(row => row.IssuedAt),
@@ -76,15 +74,15 @@ public sealed class GetPracticePrescribedItemPatientsHandler(PrescriptionDbConte
     {
         string? key = string.IsNullOrWhiteSpace(request.ItemKey) ? null : request.ItemKey.Trim();
         if (!PracticePrescriptionRows.IsValid(request.ClinicId, request.FromUtc, request.ToUtc) ||
-            key is null or { Length: > GetPracticePrescribedItemUsageHandler.MaxItemSearchLength })
+            key is null or { Length: > PracticePrescriptionQueryLimits.MaxItemKeyLength })
         {
             return new() { Outcome = PracticePrescriptionQueryOutcome.Invalid };
         }
 
-        // The same key the usage query reports: the reference code, or the display name of an uncoded item.
+        // The same key the usage query reports: the reference code, or the trimmed display name of an uncoded item.
         IQueryable<PrescriptionItem> items = dbContext.PrescriptionItems.AsNoTracking().Where(item =>
             item.ReferenceCode == key ||
-            ((item.ReferenceCode == null || item.ReferenceCode == "") && item.DisplayName == key));
+            ((item.ReferenceCode == null || item.ReferenceCode == "") && item.DisplayName != null && item.DisplayName.Trim() == key));
         IReadOnlyList<PracticePrescriptionRows.Row>? rows = await PracticePrescriptionRows.ReadAsync(
             dbContext, items, request.ClinicId, request.FromUtc, request.ToUtc, cancellationToken);
         if (rows is null)
@@ -124,10 +122,14 @@ internal static class PracticePrescriptionRows
         Guid PatientId,
         DateTime IssuedAt);
 
+    /// <summary>
+    /// The period limit is in practice-local days; one day of slack absorbs daylight-saving shifts in the UTC span of a
+    /// period the caller already limited.
+    /// </summary>
     internal static bool IsValid(Guid clinicId, DateTime fromUtc, DateTime toUtc) =>
         clinicId != Guid.Empty &&
         fromUtc < toUtc &&
-        (toUtc - fromUtc).TotalDays <= PracticePrescriptionQueryLimits.MaxPeriodDays;
+        (toUtc - fromUtc).TotalDays <= PracticePrescriptionQueryLimits.MaxPeriodDays + 1;
 
     /// <summary>Returns null when more rows match than one question may read.</summary>
     internal static async Task<IReadOnlyList<Row>?> ReadAsync(
@@ -139,7 +141,7 @@ internal static class PracticePrescriptionRows
         CancellationToken cancellationToken)
     {
         IQueryable<PrescriptionRecord> issued = dbContext.Prescriptions.AsNoTracking()
-            .Where(PrescriptionRecord.IsIssued)
+            .Where(PrescriptionRecord.IsIssued(dbContext.PrescriptionSubmissions.AsNoTracking()))
             .Where(record => record.ClinicId == clinicId &&
                 (record.SubmittedAt ?? record.CreatedAt) >= fromUtc &&
                 (record.SubmittedAt ?? record.CreatedAt) < toUtc);
@@ -147,7 +149,7 @@ internal static class PracticePrescriptionRows
         var rows = await (
                 from item in items
                 join record in issued on item.PrescriptionRecordId equals record.Id
-                where (item.ReferenceCode != null && item.ReferenceCode != "") || (item.DisplayName != null && item.DisplayName != "")
+                where (item.ReferenceCode != null && item.ReferenceCode != "") || (item.DisplayName != null && item.DisplayName.Trim() != "")
                 select new
                 {
                     item.ReferenceCode,
@@ -166,7 +168,7 @@ internal static class PracticePrescriptionRows
         }
 
         return [.. rows.Select(row => new Row(
-            string.IsNullOrEmpty(row.ReferenceCode) ? row.DisplayName! : row.ReferenceCode,
+            string.IsNullOrEmpty(row.ReferenceCode) ? row.DisplayName!.Trim() : row.ReferenceCode,
             row.ReferenceCode,
             row.DisplayName,
             row.Category,

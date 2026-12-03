@@ -14,14 +14,20 @@ public static class PracticePrescriptionQueryLimits
     /// </summary>
     public const int MaxItemsRead = 100_000;
 
-    /// <summary>The longest period one question may cover.</summary>
+    /// <summary>The longest period one question may cover, in practice-local days.</summary>
     public const int MaxPeriodDays = 3_660;
+
+    /// <summary>The longest item search text.</summary>
+    public const int MaxItemSearchLength = 100;
+
+    /// <summary>The longest item key: a reference code, or the display name of an uncoded item.</summary>
+    public const int MaxItemKeyLength = 512;
 }
 
 /// <summary>
 /// How often each item was prescribed in one clinic over a period. Only issued prescriptions count
 /// (<see cref="Vitarish.Medical.Domain.Entities.Prescriptions.PrescriptionRecord.IsIssued"/>), dated by submission, or by creation
-/// when no submission time is recorded.
+/// when no submission time is recorded. Items are grouped by <see cref="PracticePrescribedItemUsage.ItemKey"/>.
 /// </summary>
 public sealed record GetPracticePrescribedItemUsageQuery : IRequest<PracticePrescribedItemUsageDto>
 {
@@ -79,8 +85,9 @@ public sealed record PracticePrescribedItemUsageDto
 }
 
 /// <summary>
-/// One item's usage. <see cref="ItemKey"/> is the reference code, or the display name for an item recorded
-/// without a code.
+/// One item's usage. <see cref="ItemKey"/> is the reference code, or the trimmed display name for an item recorded
+/// without a code; <see cref="GetPracticePrescribedItemPatientsQuery"/> accepts it unchanged. <see cref="Category"/> is
+/// the item's most recent category.
 /// </summary>
 public sealed record PracticePrescribedItemUsage(
     string ItemKey,

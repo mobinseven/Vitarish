@@ -55,15 +55,24 @@ No patient ID reaches the model. Patients are named through the existing candida
 
 ### 2. Data rules stay with their owners
 
-- **Issued prescriptions are defined by Medical**, in `PrescriptionRecord.IsIssued`. A prescription is issued if it
-  was accepted by the provider, submitted, issued on paper or reconciled by hand, including while an edit or
-  cancellation is pending. Drafts, rejected and cancelled prescriptions, and submissions that are still unresolved,
-  are not issued.
+- **Issued prescriptions are defined by Medical**, in `PrescriptionRecord.IsIssued`. A prescription counts once it
+  stands:
+  - accepted by the provider, issued on paper, or reconciled by hand;
+  - including while an edit or cancellation is pending, and while that change is resubmitted (`Submitting` after an
+    accepted submission).
+
+  Drafts, pending (`Submitted`), rejected, cancelled and unresolved submissions do not count.
   - This is a data-lifecycle fact, not a clinical judgment.
   - Figures are "prescribed", never "taken"; the assistant instructions say so.
+- **Items are keyed** by reference code, or by the trimmed name of an uncoded item. The patients tool accepts the
+  key the usage tool returns, unchanged. Code search ignores case.
+- **The patients tool reports `patientCount`** from Medical. Patients who are no longer current patients of the
+  practice cannot be listed, and the result reports how many of them were on the page (`notListedCount`).
 - **A prescription is dated** by its submission time, or by its creation time when no submission time is recorded.
   Periods are practice-local days, converted with the practice time zone.
-- **Note visibility belongs to Sea.** Search serves a hit only after Sea's Read check.
+- **Note visibility belongs to Sea.** Search serves a hit only after Sea's Read check, and pages over the readable
+  hits (Search ADR-0001). Step notes and step descriptions are interleaved by rank, because relevance scores of
+  different indexes are not comparable.
   - The Sea index documents carry the event, procedure and project IDs; a Clinic patient's project ID is the
     patient ID.
   - Sea owns those index names and metadata keys (`SeaSearchIndexes`).

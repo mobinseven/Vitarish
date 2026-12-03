@@ -86,7 +86,7 @@ public sealed class ClinicRuntimeToolEndpoint(
             throw new InvalidOperationException("Agent execution subject scope is invalid.");
         }
 
-        return new(Required("practiceId"), patientId, Required("authenticatedUserId"), JsonSerializer.Deserialize<HashSet<string>>(Required("permissions")) ?? [], role, Required("locale"), Required("timeZone"), Required("conversationId"), metadata.TryGetValue("patientNationalId", out string? nationalId) ? nationalId : null, Calendar: metadata.TryGetValue("calendar", out string? calendar) ? calendar : "gregory", SubjectKind: subjectKind, AgentKey: Required("agentKey"));
+        return new(Required(AssistantRunMetadata.PracticeId), patientId, Required(AssistantRunMetadata.AuthenticatedUserId), JsonSerializer.Deserialize<HashSet<string>>(Required("permissions")) ?? [], role, Required("locale"), Required(AssistantRunMetadata.TimeZone), Required("conversationId"), metadata.TryGetValue("patientNationalId", out string? nationalId) ? nationalId : null, Calendar: metadata.TryGetValue("calendar", out string? calendar) ? calendar : "gregory", SubjectKind: subjectKind, AgentKey: Required("agentKey"));
     }
 
     private static ClaimsPrincipal CreateOperationsRuntimePrincipal(AssistantContext context)

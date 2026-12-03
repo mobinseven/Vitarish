@@ -31,7 +31,7 @@ public sealed class PracticeDataAgentCapability(IEnumerable<IPracticeDataAgentTo
         $"Use {PracticeDataAssistant.PrescriptionUsageToolName} to count what the practice prescribed and to find an item's itemKey, then " +
         $"{PracticeDataAssistant.PrescribedPatientsToolName} to list the patients who were issued it. " +
         "Prescription figures count only issued prescriptions, not drafts, rejected or cancelled ones; they show what was prescribed, not what patients took. " +
-        "State the period and report figures exactly as returned. Do not compute rates or trends the tools did not return; when an outcome is tooBroad, ask for a narrower period or item. " +
+        $"State the period and report figures exactly as returned; patientCount includes patients who are no longer in the practice and so cannot be listed. Do not compute rates or trends the tools did not return; when the outcome is {PracticeDataAssistant.TooBroadOutcome}, ask for a narrower period or item. " +
         $"Use {PracticeDataAssistant.NoteSearchToolName} to find what clinical notes say. It returns excerpts of the notes the user may open: quote or summarize them, " +
         "and never present a count of excerpts as a measure of how many patients had something.";
 }
@@ -42,6 +42,17 @@ public abstract class PracticeDataTool : IPracticeDataAgentTool
 {
     public const int MaxLimit = 50;
     public const int DefaultLimit = 20;
+    public const string FromArgument = "from";
+    public const string ToArgument = "to";
+    public const string LimitArgument = "limit";
+    public const string CategoryArgument = "category";
+    public const string SearchArgument = "search";
+    public const string ItemKeyArgument = "itemKey";
+    public const string QueryArgument = "query";
+
+    /// <summary>The schema of the practice-local period, both days inclusive.</summary>
+    protected const string PeriodProperties =
+        $"\"{FromArgument}\":{{\"type\":\"string\",\"format\":\"date\"}},\"{ToArgument}\":{{\"type\":\"string\",\"format\":\"date\"}}";
 
     public abstract AgentToolDefinition Definition { get; }
     public abstract Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default);
@@ -57,7 +68,7 @@ public abstract class PracticeDataTool : IPracticeDataAgentTool
             : throw new InvalidOperationException("The practice data scope has an invalid practiceId.");
 
     protected static int Limit(JsonElement arguments, int max) =>
-        arguments.TryGetProperty("limit", out JsonElement value) && value.TryGetInt32(out int limit)
+        arguments.TryGetProperty(LimitArgument, out JsonElement value) && value.TryGetInt32(out int limit)
             ? Math.Clamp(limit, 1, max)
             : Math.Min(DefaultLimit, max);
 
@@ -69,10 +80,10 @@ public abstract class PracticeDataTool : IPracticeDataAgentTool
     /// <summary>The practice-local Gregorian period [from, to], both days inclusive, as UTC [start, end).</summary>
     protected static PracticePeriod Period(JsonElement arguments, AgentExecutionContext context)
     {
-        DateOnly from = Date(arguments, "from");
-        DateOnly to = Date(arguments, "to");
+        DateOnly from = Date(arguments, FromArgument);
+        DateOnly to = Date(arguments, ToArgument);
         if (to < from)
-            throw new AssistantToolInputException("to must be on or after from.");
+            throw new AssistantToolInputException($"{ToArgument} must be on or after {FromArgument}.");
         if (to.DayNumber - from.DayNumber >= PracticePrescriptionQueryLimits.MaxPeriodDays)
             throw new AssistantToolInputException($"The period may cover at most {PracticePrescriptionQueryLimits.MaxPeriodDays} days.");
 
@@ -91,9 +102,9 @@ public abstract class PracticeDataTool : IPracticeDataAgentTool
 
     protected static string Outcome(PracticePrescriptionQueryOutcome outcome) => outcome switch
     {
-        PracticePrescriptionQueryOutcome.Answered => "answered",
-        PracticePrescriptionQueryOutcome.TooBroad => "tooBroad",
-        _ => "invalid"
+        PracticePrescriptionQueryOutcome.Answered => PracticeDataAssistant.AnsweredOutcome,
+        PracticePrescriptionQueryOutcome.TooBroad => PracticeDataAssistant.TooBroadOutcome,
+        _ => PracticeDataAssistant.InvalidOutcome
     };
 
     protected static DateOnly LocalDate(DateTime utc, string? timeZoneId) =>
@@ -129,17 +140,17 @@ public sealed class PracticePrescriptionUsageTool(ISender sender) : PracticeData
     public override AgentToolDefinition Definition { get; } = new(
         PracticeDataAssistant.PrescriptionUsageToolName,
         "Count the items the practice prescribed over a practice-local period (both days inclusive): per item, the issued prescriptions and distinct patients, most-used first. Optional category and search (reference code, or part of the name) narrow it.",
-        $"{{\"type\":\"object\",\"properties\":{{\"from\":{{\"type\":\"string\",\"format\":\"date\"}},\"to\":{{\"type\":\"string\",\"format\":\"date\"}},\"category\":{{\"type\":\"string\",\"enum\":[{Categories}]}},\"search\":{{\"type\":\"string\",\"maxLength\":100}},\"limit\":{{\"type\":\"integer\",\"minimum\":1,\"maximum\":{MaxLimit}}}}},\"required\":[\"from\",\"to\"],\"additionalProperties\":false}}");
+        $"{{\"type\":\"object\",\"properties\":{{{PeriodProperties},\"{CategoryArgument}\":{{\"type\":\"string\",\"enum\":[{Categories}]}},\"{SearchArgument}\":{{\"type\":\"string\",\"maxLength\":{PracticePrescriptionQueryLimits.MaxItemSearchLength}}},\"{LimitArgument}\":{{\"type\":\"integer\",\"minimum\":1,\"maximum\":{MaxLimit}}}}},\"required\":[\"{FromArgument}\",\"{ToArgument}\"],\"additionalProperties\":false}}");
 
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
     {
         using JsonDocument document = JsonDocument.Parse(call.ArgumentsJson);
         JsonElement arguments = document.RootElement;
         PracticePeriod period = Period(arguments, context);
-        PrescriptionItemCategory? category = OptionalText(arguments, "category") is { } name
+        PrescriptionItemCategory? category = OptionalText(arguments, CategoryArgument) is { } name
             ? Enum.TryParse(name, ignoreCase: true, out PrescriptionItemCategory parsed) && Enum.IsDefined(parsed)
                 ? parsed
-                : throw new AssistantToolInputException("category is not a prescription item category.")
+                : throw new AssistantToolInputException($"{CategoryArgument} is not a prescription item category.")
             : null;
 
         PracticePrescribedItemUsageDto usage = await sender.Send(new GetPracticePrescribedItemUsageQuery
@@ -148,7 +159,7 @@ public sealed class PracticePrescriptionUsageTool(ISender sender) : PracticeData
             FromUtc = period.StartUtc,
             ToUtc = period.EndUtc,
             Category = category,
-            ItemSearch = OptionalText(arguments, "search"),
+            ItemSearch = OptionalText(arguments, SearchArgument),
             Take = Limit(arguments, MaxLimit)
         }, cancellationToken);
 
@@ -176,15 +187,15 @@ public sealed class PracticePrescribedPatientsTool(ISender sender, IAssistantPat
 {
     public override AgentToolDefinition Definition { get; } = new(
         PracticeDataAssistant.PrescribedPatientsToolName,
-        $"List the patients who were issued one item over a practice-local period (both days inclusive), most recent first, with how often and when. itemKey comes from {PracticeDataAssistant.PrescriptionUsageToolName}. Returns patient candidate tokens for the other patient tools.",
-        $"{{\"type\":\"object\",\"properties\":{{\"itemKey\":{{\"type\":\"string\",\"minLength\":1,\"maxLength\":100}},\"from\":{{\"type\":\"string\",\"format\":\"date\"}},\"to\":{{\"type\":\"string\",\"format\":\"date\"}},\"limit\":{{\"type\":\"integer\",\"minimum\":1,\"maximum\":{MaxLimit}}}}},\"required\":[\"itemKey\",\"from\",\"to\"],\"additionalProperties\":false}}");
+        $"List the patients who were issued one item over a practice-local period (both days inclusive), most recent first, with how often and when. {ItemKeyArgument} comes from {PracticeDataAssistant.PrescriptionUsageToolName}. Returns patient candidate tokens for the other patient tools.",
+        $"{{\"type\":\"object\",\"properties\":{{\"{ItemKeyArgument}\":{{\"type\":\"string\",\"minLength\":1,\"maxLength\":{PracticePrescriptionQueryLimits.MaxItemKeyLength}}},{PeriodProperties},\"{LimitArgument}\":{{\"type\":\"integer\",\"minimum\":1,\"maximum\":{MaxLimit}}}}},\"required\":[\"{ItemKeyArgument}\",\"{FromArgument}\",\"{ToArgument}\"],\"additionalProperties\":false}}");
 
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
     {
         using JsonDocument document = JsonDocument.Parse(call.ArgumentsJson);
         JsonElement arguments = document.RootElement;
         PracticePeriod period = Period(arguments, context);
-        string itemKey = OptionalText(arguments, "itemKey") ?? throw new AssistantToolInputException("itemKey is required.");
+        string itemKey = OptionalText(arguments, ItemKeyArgument) ?? throw new AssistantToolInputException($"{ItemKeyArgument} is required.");
 
         PracticePrescribedItemPatientsDto result = await sender.Send(new GetPracticePrescribedItemPatientsQuery
         {
@@ -222,6 +233,8 @@ public sealed class PracticePrescribedPatientsTool(ISender sender, IAssistantPat
             itemKey,
             result.PatientCount,
             candidates,
+            // Patients on this page who are no longer current patients of the practice, so cannot be listed.
+            result.Patients.Count - candidates.Length,
             result.PatientCount > result.Patients.Count));
     }
 }
@@ -244,27 +257,32 @@ public sealed class PracticeNoteSearchTool(ISearchService search, IAssistantPati
     public override AgentToolDefinition Definition { get; } = new(
         PracticeDataAssistant.NoteSearchToolName,
         "Search the practice's clinical notes and step descriptions that the user may open, across all patients. Returns the best-matching excerpts with their patient.",
-        $"{{\"type\":\"object\",\"properties\":{{\"query\":{{\"type\":\"string\",\"minLength\":1,\"maxLength\":{MaxQueryLength}}},\"limit\":{{\"type\":\"integer\",\"minimum\":1,\"maximum\":{MaxNotes}}}}},\"required\":[\"query\"],\"additionalProperties\":false}}");
+        $"{{\"type\":\"object\",\"properties\":{{\"{QueryArgument}\":{{\"type\":\"string\",\"minLength\":1,\"maxLength\":{MaxQueryLength}}},\"{LimitArgument}\":{{\"type\":\"integer\",\"minimum\":1,\"maximum\":{MaxNotes}}}}},\"required\":[\"{QueryArgument}\"],\"additionalProperties\":false}}");
 
     public override async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
     {
         using JsonDocument document = JsonDocument.Parse(call.ArgumentsJson);
         JsonElement arguments = document.RootElement;
-        string query = OptionalText(arguments, "query") ?? throw new AssistantToolInputException("query is required.");
+        string query = OptionalText(arguments, QueryArgument) ?? throw new AssistantToolInputException($"{QueryArgument} is required.");
         if (query.Length > MaxQueryLength)
-            throw new AssistantToolInputException($"query may be at most {MaxQueryLength} characters.");
+            throw new AssistantToolInputException($"{QueryArgument} may be at most {MaxQueryLength} characters.");
         int limit = Limit(arguments, MaxNotes);
 
-        // Each source is searched separately because hits of every Sea index are authorized by Sea, then merged by
-        // relevance. Asking each for one more than the limit tells whether more remain.
-        List<(SearchDocument Hit, string Kind)> hits = [];
+        // Each source is searched on its own; Search pages over the hits Sea lets the user read. Relevance scores of
+        // different indexes are not comparable, so the sources are interleaved by rank instead of merged by score.
+        List<(SearchDocument Hit, string Kind)[]> ranked = [];
+        bool hasMore = false;
         foreach ((string index, string kind) in Sources)
         {
-            SearchResult result = await search.SearchAsync(index, query, new SearchOptions { Limit = limit + 1 }, cancellationToken);
-            hits.AddRange(result.Items.Select(hit => (hit, kind)));
+            SearchResult result = await search.SearchAsync(index, query, new SearchOptions { Limit = limit }, cancellationToken);
+            ranked.Add([.. result.Items.Select(hit => (hit, kind))]);
+            hasMore |= result.HasMore;
         }
 
-        (SearchDocument Hit, string Kind)[] selected = [.. hits.OrderByDescending(hit => hit.Hit.Score ?? 0).Take(limit)];
+        (SearchDocument Hit, string Kind)[] interleaved = [.. Enumerable.Range(0, ranked.Max(source => source.Length))
+            .SelectMany(rank => ranked.Where(source => rank < source.Length).Select(source => source[rank]))];
+        (SearchDocument Hit, string Kind)[] selected = [.. interleaved.Take(limit)];
+        hasMore |= interleaved.Length > limit;
         Guid[] patientIds = [.. selected.Select(hit => MetadataGuid(hit.Hit, SeaSearchIndexes.ProjectIdMetadata)).OfType<Guid>().Distinct()];
         IReadOnlyDictionary<Guid, AssistantSearchCandidate> described = await patients.DescribeAsync(
             Required(context, AssistantRunMetadata.PracticeId), Required(context, AssistantRunMetadata.AuthenticatedUserId), context.ExecutionId, patientIds, cancellationToken);
@@ -287,7 +305,7 @@ public sealed class PracticeNoteSearchTool(ISearchService search, IAssistantPati
                     patient?.CandidateToken,
                     patient?.DisplayName);
             })],
-            hits.Count > limit));
+            hasMore));
     }
 
     /// <summary>A window of the text around the first query word it contains, or its start.</summary>

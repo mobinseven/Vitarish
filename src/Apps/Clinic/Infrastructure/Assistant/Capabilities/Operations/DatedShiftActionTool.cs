@@ -39,8 +39,8 @@ public sealed class DatedShiftActionTool(ShiftOccurrenceChanges changes) : IClin
             !DateOnly.TryParseExact(rawDate, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly originalDate) ||
             !metadata.TryGetValue("conversationId", out string? rawConversation) ||
             !Guid.TryParse(rawConversation, out Guid conversationId) ||
-            !metadata.TryGetValue("practiceId", out string? practice) ||
-            !metadata.TryGetValue("authenticatedUserId", out string? actor))
+            !metadata.TryGetValue(AssistantRunMetadata.PracticeId, out string? practice) ||
+            !metadata.TryGetValue(AssistantRunMetadata.AuthenticatedUserId, out string? actor))
         {
             return Result(call.Id, new(nameof(AgentSchedulingStatus.Forbidden), null, "Select a dated shift to prepare a change."));
         }

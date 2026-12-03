@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.PracticeData;
 using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Application.Assistant.Staff;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
@@ -31,6 +32,21 @@ public sealed class ClinicAssistantPresentationsTests
         record.Reference.Should().Be("cand_1");
         Title(record).Should().Be("Sara Ahmadi");
         result.FieldNames.Should().BeEquivalentTo("dateOfBirth", "maskedPhone", "maskedIdentification");
+    }
+
+    [Fact]
+    public void Prescribed_patients_are_shown_as_candidates_only_when_the_question_was_answered()
+    {
+        const string Candidates = """[{"candidateToken":"cand_1","displayName":"Sara Ahmadi","dateOfBirth":null,"maskedPhone":"","maskedIdentification":"","prescriptionCount":2,"firstIssuedOn":"2030-01-01","lastIssuedOn":"2030-01-05"}]""";
+        PresentableResult answered = Project(AssistantSubjects.OperationsAgentKey, PracticeDataAssistant.PrescribedPatientsToolName,
+            $$"""{"outcome":"{{PracticeDataAssistant.AnsweredOutcome}}","candidates":{{Candidates}},"hasMore":false}""");
+        PresentableResult? tooBroad = ClinicAssistantPresentations.All()
+            .Single(Is(AssistantSubjects.OperationsAgentKey, PracticeDataAssistant.PrescribedPatientsToolName))
+            .Project(Parse($$"""{"outcome":"{{PracticeDataAssistant.TooBroadOutcome}}","candidates":[],"hasMore":false}"""));
+
+        answered.Kind.Should().Be(ClinicPresentedRecordKinds.PatientCandidate);
+        answered.Records.Single().Reference.Should().Be("cand_1");
+        tooBroad.Should().BeNull("a too-broad question is not an empty list of patients");
     }
 
     [Fact]

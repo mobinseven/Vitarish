@@ -2,6 +2,7 @@ using System.Text.Json;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Domain.Surgery;
 using Vitarish.Intelligence.Application.Agents;
+using Vitarish.Clinic.Application.Assistant;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Surgery;
 
@@ -19,7 +20,7 @@ internal sealed record SurgeryAssistantScope(string PracticeId, string UserId, s
         Guid patientId = Guid.TryParse(Optional(context, "patientId"), out Guid parsed) ? parsed : Guid.Empty;
         if (subjectKind == PatientSubject && patientId == Guid.Empty)
             throw new InvalidOperationException("The trusted surgery patient scope is incomplete.");
-        return new(Required(context, "practiceId"), Required(context, "authenticatedUserId"), context.ExecutionId, subjectKind, patientId);
+        return new(Required(context, AssistantRunMetadata.PracticeId), Required(context, AssistantRunMetadata.AuthenticatedUserId), context.ExecutionId, subjectKind, patientId);
     }
 
     /// <summary>The route-bound patient; practice-scope tools never call this.</summary>

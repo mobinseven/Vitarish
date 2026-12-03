@@ -108,7 +108,8 @@ public sealed class PracticeDataToolsTests
             """{"itemKey":"D1","from":"2026-02-01","to":"2026-02-28"}""");
 
         output.GetProperty("patientCount").GetInt32().Should().Be(3);
-        output.GetProperty("hasMore").GetBoolean().Should().BeTrue();
+        output.GetProperty("notListedCount").GetInt32().Should().Be(1, "a former patient is counted but cannot be listed");
+        output.GetProperty("hasMore").GetBoolean().Should().BeTrue("Medical has a third patient beyond this page");
         JsonElement candidate = output.GetProperty("candidates").EnumerateArray().Single();
         candidate.GetProperty("candidateToken").GetString().Should().Be("token-current");
         candidate.GetProperty("displayName").GetString().Should().Be("Sara Example");
@@ -122,11 +123,11 @@ public sealed class PracticeDataToolsTests
         Guid patientId = Guid.NewGuid();
         Guid stepId = Guid.NewGuid();
         Guid noteId = Guid.NewGuid();
-        search.Setup(value => value.SearchAsync(SeaSearchIndexes.Attachments, "fever", It.Is<SearchOptions>(options => options.Limit == 3), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result("fever", Hit(noteId.ToString(), "text/plain", "Fever resolved by day 7.", 2.0, SeaSearchIndexes.Attachments,
+        search.Setup(value => value.SearchAsync(SeaSearchIndexes.Attachments, "fever", It.Is<SearchOptions>(options => options.Limit == 2), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result("fever", hasMore: false, Hit(noteId.ToString(), "text/plain", "Fever resolved by day 7.", 2.0, SeaSearchIndexes.Attachments,
                 (SeaSearchIndexes.EventIdMetadata, stepId), (SeaSearchIndexes.ProjectIdMetadata, patientId))));
         search.Setup(value => value.SearchAsync(SeaSearchIndexes.Events, "fever", It.IsAny<SearchOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result("fever",
+            .ReturnsAsync(Result("fever", hasMore: false,
                 Hit(stepId.ToString(), "Follow-up visit", "Checked fever", 3.0, SeaSearchIndexes.Events, (SeaSearchIndexes.ProjectIdMetadata, patientId)),
                 Hit(Guid.NewGuid().ToString(), "Intake", "No fever", 1.0, SeaSearchIndexes.Events)));
         patients.Setup(value => value.DescribeAsync(PracticeId, UserId, "run-1", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -138,16 +139,33 @@ public sealed class PracticeDataToolsTests
         JsonElement output = await RunAsync(new PracticeNoteSearchTool(search.Object, patients.Object), """{"query":"fever","limit":2}""");
 
         JsonElement[] notes = [.. output.GetProperty("notes").EnumerateArray()];
-        notes.Select(note => note.GetProperty("kind").GetString()).Should().Equal(PracticeNoteSearchTool.StepKind, PracticeNoteSearchTool.NoteKind);
-        notes[0].GetProperty("stepTitle").GetString().Should().Be("Follow-up visit");
-        notes[0].GetProperty("excerpt").GetString().Should().Be("Checked fever");
-        notes[1].GetProperty("stepId").GetGuid().Should().Be(stepId);
-        notes[1].GetProperty("excerpt").GetString().Should().Be("Fever resolved by day 7.");
-        notes[1].GetProperty("patientCandidateToken").GetString().Should().Be("token-patient");
-        notes[1].GetProperty("patientName").GetString().Should().Be("Sara Example");
-        output.GetProperty("hasMore").GetBoolean().Should().BeTrue();
+        notes.Select(note => note.GetProperty("kind").GetString()).Should().Equal(
+            [PracticeNoteSearchTool.NoteKind, PracticeNoteSearchTool.StepKind], "sources are interleaved by rank, not by scores of different indexes");
+        notes[0].GetProperty("stepId").GetGuid().Should().Be(stepId);
+        notes[0].GetProperty("excerpt").GetString().Should().Be("Fever resolved by day 7.");
+        notes[0].GetProperty("patientCandidateToken").GetString().Should().Be("token-patient");
+        notes[0].GetProperty("patientName").GetString().Should().Be("Sara Example");
+        notes[1].GetProperty("stepTitle").GetString().Should().Be("Follow-up visit");
+        notes[1].GetProperty("excerpt").GetString().Should().Be("Checked fever");
+        output.GetProperty("hasMore").GetBoolean().Should().BeTrue("a third readable match did not fit");
         search.Verify(value => value.SearchAsync(It.Is<string?>(index => index != SeaSearchIndexes.Attachments && index != SeaSearchIndexes.Events),
             It.IsAny<string>(), It.IsAny<SearchOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Note_search_reports_more_when_Search_has_more_readable_notes()
+    {
+        search.Setup(value => value.SearchAsync(SeaSearchIndexes.Attachments, "fever", It.IsAny<SearchOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result("fever", hasMore: true, Hit(Guid.NewGuid().ToString(), "text/plain", "Fever", 1.0, SeaSearchIndexes.Attachments)));
+        search.Setup(value => value.SearchAsync(SeaSearchIndexes.Events, "fever", It.IsAny<SearchOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result("fever", hasMore: false));
+        patients.Setup(value => value.DescribeAsync(PracticeId, UserId, "run-1", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, AssistantSearchCandidate>());
+
+        JsonElement output = await RunAsync(new PracticeNoteSearchTool(search.Object, patients.Object), """{"query":"fever","limit":5}""");
+
+        output.GetProperty("notes").GetArrayLength().Should().Be(1);
+        output.GetProperty("hasMore").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
@@ -177,10 +195,11 @@ public sealed class PracticeDataToolsTests
         return JsonDocument.Parse(result.Output).RootElement.Clone();
     }
 
-    private static SearchResult Result(string query, params SearchDocument[] hits) => new()
+    private static SearchResult Result(string query, bool hasMore, params SearchDocument[] hits) => new()
     {
         Items = hits,
         TotalCount = hits.Length,
+        HasMore = hasMore,
         Query = query
     };
 

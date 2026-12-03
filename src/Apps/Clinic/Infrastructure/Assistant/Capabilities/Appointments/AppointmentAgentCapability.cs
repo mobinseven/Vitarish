@@ -74,7 +74,7 @@ public sealed class PatientAppointmentQueryService(IReservationManager reservati
         }
         else if (subjectKind == "practice" && Guid.TryParse(routePatientId, out Guid empty) && empty == Guid.Empty && !string.IsNullOrWhiteSpace(candidateToken))
         {
-            AssistantCandidateReference? candidate = await patientSearch.ResolveAsync(context.Metadata["practiceId"], context.Metadata["authenticatedUserId"], context.ExecutionId, candidateToken, cancellationToken);
+            AssistantCandidateReference? candidate = await patientSearch.ResolveAsync(context.Metadata[AssistantRunMetadata.PracticeId], context.Metadata[AssistantRunMetadata.AuthenticatedUserId], context.ExecutionId, candidateToken, cancellationToken);
             if (candidate is null) throw new KeyNotFoundException("The patient candidate expired or is no longer available.");
             patientId = candidate.PatientId.ToString("D");
         }
@@ -123,7 +123,7 @@ public sealed class PatientAppointmentQueryService(IReservationManager reservati
 
     private static DateOnly Today(AgentExecutionContext context)
     {
-        string zoneId = context.Metadata?.GetValueOrDefault("timeZone") ?? "UTC";
+        string zoneId = context.Metadata?.GetValueOrDefault(AssistantRunMetadata.TimeZone) ?? "UTC";
         TimeZoneInfo zone;
         try { zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId); }
         catch (TimeZoneNotFoundException) { zone = TimeZoneInfo.Utc; }
@@ -213,8 +213,8 @@ public abstract class AppointmentTool(IPatientAppointmentAgentCapability capabil
     {
         if (context.Metadata is null ||
             !context.Metadata.TryGetValue("patientId", out string? patient) || !Guid.TryParse(patient, out Guid patientId) ||
-            !context.Metadata.TryGetValue("practiceId", out string? practiceId) ||
-            !context.Metadata.TryGetValue("timeZone", out string? timeZone))
+            !context.Metadata.TryGetValue(AssistantRunMetadata.PracticeId, out string? practiceId) ||
+            !context.Metadata.TryGetValue(AssistantRunMetadata.TimeZone, out string? timeZone))
             throw new InvalidOperationException("The trusted patient appointment scope is incomplete.");
         return (patientId, practiceId, timeZone);
     }

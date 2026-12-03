@@ -19,7 +19,7 @@ public sealed class PracticePrescriptionQueryHandlerTests
     private readonly string _databaseName = $"practice-prescriptions-{Guid.NewGuid():N}";
 
     [Theory]
-    [InlineData(PrescriptionStatus.Submitted, true)]
+    [InlineData(PrescriptionStatus.Submitted, false)]
     [InlineData(PrescriptionStatus.AcceptedByProvider, true)]
     [InlineData(PrescriptionStatus.EditRequested, true)]
     [InlineData(PrescriptionStatus.Edited, true)]
@@ -45,6 +45,19 @@ public sealed class PracticePrescriptionQueryHandlerTests
         usage.Outcome.Should().Be(PracticePrescriptionQueryOutcome.Answered);
         usage.Items.Should().HaveCount(counted ? 1 : 0);
         usage.PrescriptionCount.Should().Be(counted ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_prescription_being_resubmitted_counts_only_after_an_accepted_submission()
+    {
+        Guid firstSubmission = await AddAsync(_clinicId, Guid.NewGuid(), PrescriptionStatus.Submitting, From.AddDays(1), Drug("FIRST", "a"));
+        Guid resubmitted = await AddAsync(_clinicId, Guid.NewGuid(), PrescriptionStatus.Submitting, From.AddDays(2), Drug("EDITED", "b"));
+        await AddSubmissionAsync(firstSubmission, PrescriptionStatus.Submitted);
+        await AddSubmissionAsync(resubmitted, PrescriptionStatus.AcceptedByProvider);
+
+        PracticePrescribedItemUsageDto usage = await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To });
+
+        usage.Items.Select(item => item.ItemKey).Should().Equal("EDITED");
     }
 
     [Fact]
@@ -102,6 +115,8 @@ public sealed class PracticePrescriptionQueryHandlerTests
             .Items.Select(item => item.ItemKey).Should().Equal("D1");
         (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemSearch = "D2" }))
             .Items.Select(item => item.ItemKey).Should().Equal("D2");
+        (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemSearch = "d2" }))
+            .Items.Select(item => item.ItemKey).Should().Equal(["D2"], "a reference code matches regardless of case");
         (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, Category = PrescriptionItemCategory.Lab }))
             .Items.Select(item => item.ItemKey).Should().Equal("L1");
     }
@@ -110,7 +125,8 @@ public sealed class PracticePrescriptionQueryHandlerTests
     public async Task An_uncoded_item_is_keyed_by_its_name_and_its_patients_can_be_listed()
     {
         Guid patientId = Guid.NewGuid();
-        await AddAsync(_clinicId, patientId, PrescriptionStatus.AcceptedByProvider, From.AddDays(1), Drug(null, "Handwritten syrup"));
+        string longName = "Handwritten syrup " + new string('x', 300);
+        await AddAsync(_clinicId, patientId, PrescriptionStatus.AcceptedByProvider, From.AddDays(1), Drug(null, "  " + longName + " "));
 
         PracticePrescribedItemUsageDto usage = await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To });
         PracticePrescribedItemPatientsDto patients = await PatientsAsync(new()
@@ -118,7 +134,7 @@ public sealed class PracticePrescriptionQueryHandlerTests
             ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemKey = usage.Items.Single().ItemKey
         });
 
-        usage.Items.Single().ItemKey.Should().Be("Handwritten syrup");
+        usage.Items.Single().ItemKey.Should().Be(longName, "the key is the trimmed name, which the patients query accepts unchanged");
         usage.Items.Single().ReferenceCode.Should().BeNull();
         patients.Patients.Select(patient => patient.PatientId).Should().Equal(patientId);
     }
@@ -155,9 +171,11 @@ public sealed class PracticePrescriptionQueryHandlerTests
             .Should().Be(PracticePrescriptionQueryOutcome.Invalid);
         (await UsageAsync(new() { ClinicId = Guid.Empty, FromUtc = From, ToUtc = To })).Outcome
             .Should().Be(PracticePrescriptionQueryOutcome.Invalid);
-        (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = From.AddDays(PracticePrescriptionQueryLimits.MaxPeriodDays + 1) })).Outcome
+        (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = From.AddDays(PracticePrescriptionQueryLimits.MaxPeriodDays + 2) })).Outcome
             .Should().Be(PracticePrescriptionQueryOutcome.Invalid);
-        (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemSearch = new string('x', GetPracticePrescribedItemUsageHandler.MaxItemSearchLength + 1) })).Outcome
+        (await UsageAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemSearch = new string('x', PracticePrescriptionQueryLimits.MaxItemSearchLength + 1) })).Outcome
+            .Should().Be(PracticePrescriptionQueryOutcome.Invalid);
+        (await PatientsAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemKey = new string('x', PracticePrescriptionQueryLimits.MaxItemKeyLength + 1) })).Outcome
             .Should().Be(PracticePrescriptionQueryOutcome.Invalid);
         (await PatientsAsync(new() { ClinicId = _clinicId, FromUtc = From, ToUtc = To, ItemKey = " " })).Outcome
             .Should().Be(PracticePrescriptionQueryOutcome.Invalid);
@@ -188,11 +206,26 @@ public sealed class PracticePrescriptionQueryHandlerTests
     private static (string? Code, string Name, PrescriptionItemCategory Category) Drug(string? code, string name) =>
         (code, name, PrescriptionItemCategory.Drug);
 
-    private Task AddAsync(Guid clinicId, Guid patientId, PrescriptionStatus status, DateTime createdAt,
+    private Task<Guid> AddAsync(Guid clinicId, Guid patientId, PrescriptionStatus status, DateTime createdAt,
         params (string? Code, string Name, PrescriptionItemCategory Category)[] items) =>
         AddAsync(clinicId, patientId, status, createdAt, null, items);
 
-    private async Task AddAsync(
+    private async Task AddSubmissionAsync(Guid prescriptionId, PrescriptionStatus canonicalStatus)
+    {
+        await using PrescriptionDbContext database = CreateDatabase();
+        _ = database.PrescriptionSubmissions.Add(new PrescriptionProviderSubmission
+        {
+            Id = Guid.NewGuid(),
+            PrescriptionRecordId = prescriptionId,
+            ProviderKey = "PROVIDER",
+            OperationName = "submit",
+            CanonicalStatus = canonicalStatus,
+            SubmittedAt = From
+        });
+        _ = await database.SaveChangesAsync();
+    }
+
+    private async Task<Guid> AddAsync(
         Guid clinicId,
         Guid patientId,
         PrescriptionStatus status,
@@ -222,5 +255,6 @@ public sealed class PracticePrescriptionQueryHandlerTests
         };
         _ = database.Prescriptions.Add(record);
         _ = await database.SaveChangesAsync();
+        return record.Id;
     }
 }
