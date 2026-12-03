@@ -1,11 +1,11 @@
 "use client";
 
-import { Alert, Button, Label, ListBox, Select, Tooltip } from "@heroui/react";
+import { Alert, Button, Input, Label, ListBox, Select, Tooltip } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FaIcon } from "@vitarish/ui";
-import { useRef, useState } from "react";
-import { clinicAdjudicateResearchCase, clinicListResearchReviewCases, getClinicListResearchReviewCasesQueryKey } from "../../api/generated/clinic/clinic";
-import type { ClinicAdjudicateResearchCaseRequest, ClinicResearchReviewCaseResponse, ClinicResearchReviewPageResponse } from "../../api/generated/clinic/model";
+import { useEffect, useRef, useState } from "react";
+import { clinicAdjudicateResearchCase, clinicListResearchReviewCases, clinicSearchResearchReviewEvidence, getClinicListResearchReviewCasesQueryKey } from "../../api/generated/clinic/clinic";
+import type { ClinicAdjudicateResearchCaseRequest, ClinicResearchEvidenceLocationResponse, ClinicResearchReviewCaseResponse, ClinicResearchReviewPageResponse } from "../../api/generated/clinic/model";
 import { formatDate, useLocalizedText } from "../../localization";
 
 const reviewChoices = ["Classify", "Exclude", "Defer"] as const;
@@ -111,6 +111,7 @@ function ResearchReviewDecision({ item, onOpenPatient }: {
         </Button>
         <Tooltip.Content>{t("clinic.research.review.openRecord")}</Tooltip.Content>
       </Tooltip>
+      <ResearchEvidenceSearch caseId={item.caseId} />
       <div className="grid gap-3 sm:grid-cols-2">
         <ReviewSelect label={t("clinic.research.review.choice")} value={choice}
           options={reviewChoices.map(id => ({ id, label: t(`clinic.research.review.choices.${id}`) }))}
@@ -134,6 +135,62 @@ function ResearchReviewDecision({ item, onOpenPatient }: {
         <Tooltip.Content>{t("clinic.research.review.record")}</Tooltip.Content>
       </Tooltip>
     </div>
+  );
+}
+
+function ResearchEvidenceSearch({ caseId }: { caseId: string }) {
+  const { t, locale } = useLocalizedText();
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<ClinicResearchEvidenceLocationResponse[]>();
+  const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function search() {
+    const term = query.trim();
+    if (!term || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setFailed(false);
+    setMatches(undefined);
+    try {
+      const result = await clinicSearchResearchReviewEvidence(caseId, { query: term }, undefined, controller.signal);
+      if (!controller.signal.aborted) setMatches(result);
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
+    } finally {
+      active.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  return (
+    <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void search(); }}>
+      <Label htmlFor={caseId}>{t("clinic.research.review.evidence.label")}</Label>
+      <div className="flex flex-wrap gap-2">
+        <Input id={caseId} value={query} onChange={event => setQuery(event.target.value)} />
+        <Button type="submit" variant="secondary" isDisabled={pending || !query.trim()}>
+          {t("clinic.research.review.evidence.search")}
+        </Button>
+      </div>
+      {pending ? <p role="status">{t("clinic.research.review.evidence.searching")}</p> : null}
+      {failed ? <p role="alert">{t("clinic.research.unavailable")}</p> : null}
+      {matches?.length === 0 ? <p role="status">{t("clinic.research.review.evidence.empty")}</p> : null}
+      {matches?.length ? (
+        <ul className="grid gap-1">
+          {matches.map(location => (
+            <li key={JSON.stringify(location)}>
+              {t("clinic.research.review.evidence.location", {
+                kind: t(`clinic.research.review.evidence.kinds.${location.sourceKind}`),
+                passage: new Intl.NumberFormat(locale).format(Number(location.passage) + 1),
+              })} <bdi>{location.sourceId}</bdi>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </form>
   );
 }
 

@@ -18,6 +18,8 @@ public enum ResearchAssessmentStatus
 public sealed record ResearchCaseAssessment(ResearchAssessmentStatus Status, string? OutcomeCell = null)
 {
     internal ResearchApprovalProof? ReviewApproval { get; init; }
+    internal ResearchReviewCase? CaseForEvidence { get; init; }
+    internal IReadOnlyList<ResearchPatientEvidence> EvidenceForReview { get; init; } = [];
 }
 
 /// <summary>Evaluates one patient against the exact reviewed version over verified, cutoff-bound evidence.</summary>
@@ -95,7 +97,14 @@ public sealed class AssessResearchPatient(
             ResearchAssessmentStatus.Excluded or ResearchAssessmentStatus.NeedsReview => assessment.OutcomeCell is null,
             _ => false
         };
-        return valid ? assessment : new(ResearchAssessmentStatus.Incomplete);
+        if (!valid)
+        {
+            return new(ResearchAssessmentStatus.Incomplete);
+        }
+
+        return assessment.Status == ResearchAssessmentStatus.NeedsReview
+            ? assessment with { EvidenceForReview = evidence.AsReadOnly() }
+            : assessment;
     }
 
     private async Task<bool> IsApprovedAsync(ResearchDecisionScope scope, CancellationToken cancellationToken)

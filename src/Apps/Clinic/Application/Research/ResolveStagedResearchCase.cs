@@ -20,10 +20,11 @@ public sealed class ResolveStagedResearchCase(
             return new(ResearchAssessmentStatus.Incomplete);
         }
 
+        var pending = new ResearchCaseAssessment(ResearchAssessmentStatus.NeedsReview) { CaseForEvidence = item };
         var resolution = await staging.ReadResolutionAsync(item, cancellationToken);
         if (resolution is null)
         {
-            return new(ResearchAssessmentStatus.NeedsReview);
+            return pending;
         }
 
         var command = resolution.Command;
@@ -31,20 +32,20 @@ public sealed class ResolveStagedResearchCase(
             command.CaseId != item.CaseId || item.Version <= 0 ||
             command.ExpectedVersion != item.Version - 1)
         {
-            return new(ResearchAssessmentStatus.NeedsReview);
+            return pending;
         }
 
         var scope = AdjudicateResearchCase.DecisionScope(resolution.Reviewer, item, command);
         var decision = await decisions.ResolveAsync(scope, cancellationToken);
         if (decision.Scope != scope)
         {
-            return new(ResearchAssessmentStatus.NeedsReview);
+            return pending;
         }
 
         await audit.RecordAsync(decision, cancellationToken);
         if (!decision.Allows(scope, clock.GetUtcNow()) || decision.CorrelationReference != resolution.DecisionReference)
         {
-            return new(ResearchAssessmentStatus.NeedsReview);
+            return pending;
         }
 
         var proof = new ResearchApprovalProof(scope, resolution.DecisionReference);
@@ -53,7 +54,7 @@ public sealed class ResolveStagedResearchCase(
             ResearchReviewChoice.Classify when command.OutcomeCell is { } cell &&
                 definition.OutcomeCells.Contains(cell, StringComparer.Ordinal) => new(ResearchAssessmentStatus.Classified, cell) { ReviewApproval = proof },
             ResearchReviewChoice.Exclude when command.OutcomeCell is null => new(ResearchAssessmentStatus.Excluded) { ReviewApproval = proof },
-            _ => new(ResearchAssessmentStatus.NeedsReview)
+            _ => pending
         };
     }
 }

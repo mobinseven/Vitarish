@@ -64,6 +64,72 @@
         }
       }
     },
+    "/api/modules/clinic/research/review/cases/{caseId}/evidence/search": {
+      "post": {
+        "tags": [
+          "Clinic"
+        ],
+        "operationId": "ClinicSearchResearchReviewEvidence",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClinicSearchResearchReviewEvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClinicResearchEvidenceLocationResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/modules/clinic/research/review/cases/{caseId}/decision": {
       "post": {
         "tags": [
@@ -4408,6 +4474,31 @@
           }
         }
       },
+      "ClinicResearchEvidenceLocationResponse": {
+        "required": [
+          "sourceKind",
+          "sourceId",
+          "passage"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceKind": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "passage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ClinicResearchMeasureResponse": {
         "required": [
           "key",
@@ -4539,6 +4630,17 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ClinicSearchResearchReviewEvidenceRequest": {
+        "required": [
+          "query"
+        ],
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
           }
         }
       },

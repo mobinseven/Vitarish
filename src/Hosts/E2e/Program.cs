@@ -96,7 +96,12 @@ builder.Configuration["Vitarish:Files:Endpoint"] = "localhost:3998";
 builder.Configuration["Vitarish:Files:AccessKey"] = "e2e-access-key";
 builder.Configuration["Vitarish:Files:SecretKey"] = "e2e-secret-key";
 builder.Configuration["Vitarish:Files:BucketName"] = "e2e";
-builder.Configuration["Vitarish:Search:Url"] = "http://localhost:3997";
+const string researchSearchOriginVariable = "VITARISH_E2E_RESEARCH_SEARCH_ORIGIN";
+string? configuredResearchSearchOrigin = Environment.GetEnvironmentVariable(researchSearchOriginVariable);
+Uri? researchSearchOrigin = configuredResearchSearchOrigin is null
+    ? null
+    : RequireLoopbackOrigin(configuredResearchSearchOrigin, researchSearchOriginVariable, requireHttps: false);
+builder.Configuration["Vitarish:Search:Url"] = researchSearchOrigin?.AbsoluteUri ?? "http://localhost:3997";
 // Tamin runs for real up to its HTTP boundary, where E2eTaminStubHandler answers. The redirect URI is the
 // clinic callback page; the scenario's browser follows the stubbed authorize redirect to the clinic origin.
 builder.Configuration[$"{TaminOptions.SectionName}:{nameof(TaminOptions.ApiKey)}"] = "e2e-tamin-client";
@@ -213,7 +218,10 @@ _ = app.MapE2eAuditEvidenceEndpoints();
 
 await E2eFixtureSeeder.SeedAsync(app.Services, password, CancellationToken.None);
 await E2eFixtureSeeder.RunResearchBackfillsAsync(app.Services, app.Lifetime.ApplicationStopping);
-await E2eResearchReports.PublishAsync(app.Services, app.Lifetime.ApplicationStopping);
+if (researchSearchOrigin is not null)
+{
+    await E2eResearchReports.PublishAsync(app.Services, app.Lifetime.ApplicationStopping);
+}
 // Main initializes every app; the E2E host initializes only the landing app, which provisions the
 // landing tenant at its own host so landing sign-in can be tested.
 await app.Services.GetRequiredService<IReadOnlyList<Vitarish.Apps.Base.Core.IApp>>().OfType<Vitarish.Landing.App.LandingApp>().Single().Initialize(app);

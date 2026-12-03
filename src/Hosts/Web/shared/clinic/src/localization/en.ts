@@ -289,6 +289,11 @@ export const clinicEnMessages = {
       unavailable: "This result is unavailable.",
       openCitation: "Open report citation",
       review: {
+        evidence: {
+          label: "Search case evidence", search: "Search", searching: "Searching…",
+          empty: "No matching evidence found.", location: "{kind}, passage {passage}",
+          kinds: { Chart: "Chart", Procedure: "Procedure", Event: "Event", Attachment: "Attachment" },
+        },
         title: "Cases to review", empty: "No cases are waiting for review.", more: "More cases",
         openCase: "Case {case}, {start} to {end}", openRecord: "Open patient record",
         choice: "Decision", reason: "Reason", outcome: "Outcome", record: "Record decision",

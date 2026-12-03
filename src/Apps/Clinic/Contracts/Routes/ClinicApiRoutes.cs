@@ -4,6 +4,7 @@ public static class ClinicApiRoutes
 {
     public const string Base = "/api/modules/clinic";
     public const string ResearchReviewCases = "/research/review/cases";
+    public const string ResearchReviewEvidence = ResearchReviewCases + "/{caseId:guid}/evidence/search";
     public const string ResearchReviewDecision = ResearchReviewCases + "/{caseId:guid}/decision";
     public const string ResearchReports = "/research/reports";
     public const string ResearchCitation = "/research/citations/{citationId:guid}";

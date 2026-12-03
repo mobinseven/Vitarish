@@ -7,6 +7,7 @@ public sealed class RunResearchReport(
     StageResearchInventory staging,
     AssessResearchPatient assessment,
     ResolveStagedResearchCase review,
+    IResearchEvidenceIndex evidenceIndex,
     PublishResearchReport publication)
 {
     private const int ChartPageSize = 100;
@@ -74,7 +75,17 @@ public sealed class RunResearchReport(
                     rules, period, watermark, chart.PatientId, patientEvidence, cancellationToken);
                 if (result.Status == ResearchAssessmentStatus.NeedsReview)
                 {
+                    var verifiedEvidence = result.EvidenceForReview;
                     result = await review.ExecuteAsync(watermark, rules.Definition, period, chart.PatientId, cancellationToken);
+                    if (result.CaseForEvidence is { } reviewCase)
+                    {
+                        if (await inventory.CaptureAsync(cancellationToken) != watermark)
+                        {
+                            return ResearchPublicationOutcome.Superseded;
+                        }
+
+                        await evidenceIndex.IndexAsync(reviewCase, verifiedEvidence, cancellationToken);
+                    }
                     if (result.ReviewApproval is { } approval)
                     {
                         reviewApprovals.Add(approval);

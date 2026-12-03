@@ -289,6 +289,11 @@ export const clinicFaMessages = {
       unavailable: "این نتیجه در دسترس نیست.",
       openCitation: "باز کردن استناد گزارش",
       review: {
+        evidence: {
+          label: "جست‌وجو در مستندات پرونده", search: "جست‌وجو", searching: "در حال جست‌وجو…",
+          empty: "مستند مرتبطی پیدا نشد.", location: "{kind}، بخش {passage}",
+          kinds: { Chart: "پرونده", Procedure: "اقدام درمانی", Event: "رویداد", Attachment: "پیوست" },
+        },
         title: "موارد نیازمند بررسی", empty: "موردی در انتظار بررسی نیست.", more: "موارد بیشتر",
         openCase: "مورد {case}، از {start} تا {end}", openRecord: "باز کردن پروندهٔ بیمار",
         choice: "تصمیم", reason: "دلیل", outcome: "نتیجه", record: "ثبت تصمیم",

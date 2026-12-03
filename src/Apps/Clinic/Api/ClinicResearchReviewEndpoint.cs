@@ -22,6 +22,26 @@ internal static class ClinicResearchReviewEndpoint
                 item.OutcomeCells.Order(StringComparer.Ordinal).ToArray())).ToArray(), page.NextAfter));
     }
 
+    public static async Task<IResult> SearchEvidenceAsync(
+        Guid caseId,
+        ClinicSearchResearchReviewEvidenceRequest request,
+        [FromServices] SearchResearchCaseEvidence search,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue { NoStore = true };
+        if (caseId == Guid.Empty || string.IsNullOrWhiteSpace(request.Query) ||
+            request.Query.Length > SearchResearchCaseEvidence.MaximumQueryLength)
+        {
+            return Results.BadRequest();
+        }
+
+        var locations = await search.ExecuteAsync(caseId, request.Query, cancellationToken);
+        return locations is null ? Results.NotFound() : Results.Ok(locations.Select(location =>
+            new ClinicResearchEvidenceLocationResponse(location.SourceKind.ToString(), location.SourceId, location.Passage))
+            .ToArray());
+    }
+
     public static async Task<IResult> AdjudicateAsync(
         Guid caseId,
         ClinicAdjudicateResearchCaseRequest request,

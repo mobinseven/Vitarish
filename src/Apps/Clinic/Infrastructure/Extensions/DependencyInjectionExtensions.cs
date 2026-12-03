@@ -14,6 +14,7 @@ using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Prescriptions;
 using Vitarish.Clinic.Application.Events;
 using Vitarish.Clinic.Application.Research;
 using Vitarish.Clinic.Infrastructure.Research;
+using Vitarish.Search.Application.Abstractions;
 using Vitarish.Clinic.Infrastructure.Events;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Events;
 using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Patients;
@@ -60,6 +61,9 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddScoped<IResearchReviewQueue>(provider => provider.GetRequiredService<ResearchReviewQueue>());
             _ = services.AddScoped<IResearchReviewStaging>(provider => provider.GetRequiredService<ResearchReviewQueue>());
             _ = services.AddScoped<ListResearchReviewCases>();
+            _ = services.AddScoped<IResearchEvidenceIndex, ResearchEvidenceIndex>();
+            _ = services.AddScoped<IRestrictedSearchIndexAccess, ResearchEvidenceIndexAccess>();
+            _ = services.AddScoped<SearchResearchCaseEvidence>();
             _ = services.AddScoped<ResearchReviewDecisionBridge>();
             _ = services.AddScoped<AdjudicateResearchCase>(provider =>
             {

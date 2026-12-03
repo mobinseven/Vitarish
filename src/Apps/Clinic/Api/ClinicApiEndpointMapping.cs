@@ -57,6 +57,9 @@ public static class ClinicApiEndpointMapping
         _ = group.MapModuleGet(ClinicApiRoutes.ResearchReviewCases, ClinicResearchReviewEndpoint.ListAsync,
             ClinicApiOperations.ListResearchReviewCases, typeof(ClinicResearchReviewPageResponse))
             .Produces(StatusCodes.Status404NotFound);
+        _ = group.MapModulePost(ClinicApiRoutes.ResearchReviewEvidence, ClinicResearchReviewEndpoint.SearchEvidenceAsync,
+            ClinicApiOperations.SearchResearchReviewEvidence, typeof(ClinicResearchEvidenceLocationResponse[]))
+            .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
         _ = group.MapModulePost(ClinicApiRoutes.ResearchReviewDecision, ClinicResearchReviewEndpoint.AdjudicateAsync,
             ClinicApiOperations.AdjudicateResearchCase, successStatusCode: StatusCodes.Status204NoContent)
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
