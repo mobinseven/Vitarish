@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Research;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
 using Vitarish.Intelligence.Application.Agents;
 
@@ -16,7 +18,9 @@ namespace Vitarish.E2e.Infrastructure.Events;
 /// <c>track</c> counts the run's start, completion and cancellation; <c>release</c> opens gates; <c>report</c>
 /// answers with those counters. Gates and tracks belong to the scenario that names them.
 /// </summary>
-internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, PresentableResultPublisher presentations) : IAgentRunner
+internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state,
+    PresentableResultPublisher presentations,
+    E2eResearchToolCallback researchCallback) : IAgentRunner
 {
     public const string ScriptPrefix = "e2e-script:";
 
@@ -95,9 +99,21 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, Present
                 string arguments = call.Arguments.ValueKind == JsonValueKind.Undefined ? "{}" : call.Arguments.GetRawText();
                 if (progress is not null)
                     await progress.StageAsync(new(AgentTurnStage.ToolStarted, index + 1), cancellationToken);
-                AgentToolResult toolResult = await tool.ExecuteAsync(new AgentToolCall(callId, call.Tool, arguments), context, cancellationToken);
+                var toolCall = new AgentToolCall(callId, call.Tool, arguments);
+                bool isResearch = context.Metadata?.GetValueOrDefault(AgentRuntimeExecutionEnvelope.AgentKeyMetadataKey) ==
+                    AssistantSubjects.ResearchAgentKey;
+                AgentToolResult toolResult = isResearch
+                    ? await researchCallback.ExecuteAsync(toolCall, context, cancellationToken)
+                    : await tool.ExecuteAsync(toolCall, context, cancellationToken);
                 if (progress is not null)
                     await progress.StageAsync(new(AgentTurnStage.ToolCompleted, index + 1), cancellationToken);
+                if (isResearch && call.ExpectedResearchStatus is { } expected &&
+                    (toolResult.IsError || JsonSerializer.Deserialize(toolResult.Output,
+                        ResearchToolJsonContext.Default.ResearchToolReadResult)?.Status != expected))
+                {
+                    return Failure(AgentRunErrorCode.InvalidRequest, "The research callback returned an unexpected status.");
+                }
+
                 executions.Add(new AgentToolExecution(call.Tool, callId, toolResult.Output, toolResult.IsError, arguments));
                 if (script.PresentListFields is { } fields && index == (script.Calls?.Count ?? 0) - 1)
                 {
@@ -163,7 +179,7 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, Present
         bool Report = false,
         IReadOnlyList<string>? PresentListFields = null);
 
-    private sealed record ScriptCall(string Tool, JsonElement Arguments);
+    private sealed record ScriptCall(string Tool, JsonElement Arguments, ResearchToolReadStatus? ExpectedResearchStatus = null);
 
     private sealed record ScriptStep(string? AnswerDelta = null, string? Hold = null);
 }

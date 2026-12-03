@@ -51,6 +51,21 @@ test("research assistant opens a current citation for each seeded report", async
   const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
   if (proof) await page.screenshot({ path: proof });
 
+  const unavailable = "The reviewed report is unavailable.";
+  const withheld = {
+    calls: [{
+      tool: "read_research_report",
+      // E2eResearchReports registers this otherwise identical attendance definition with a stricter threshold.
+      arguments: { definitionId: "7d274c1f-4769-432b-b17e-44e867e48301", periodStart: reports[0].periodStart, periodEndExclusive: reports[0].periodEndExclusive },
+      expectedResearchStatus: "Withheld",
+    }],
+    result: { messages: [{ kind: "assistantMessage", content: unavailable }] },
+  };
+  await page.getByRole("textbox", { name: research.composer }).fill("e2e-script:" + JSON.stringify(withheld));
+  await page.getByRole("button", { name: clinicMessageCatalogs.en.clinic.clinicAssistant.composer.send }).click();
+  await expect(page.getByRole("status").filter({ hasText: unavailable })).toBeVisible();
+  await expect(page.getByRole("button", { name: research.openCitation })).toHaveCount(0);
+
   const otherPractice = await browser.newContext();
   try {
     const otherPage = await otherPractice.newPage();

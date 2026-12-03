@@ -181,6 +181,7 @@ foreach (var report in E2eResearchReports.Catalog)
 {
     _ = builder.Services.AddSingleton(report);
 }
+_ = builder.Services.AddHttpClient<E2eResearchToolCallback>(client => client.BaseAddress = apiOrigin);
 builder.Services.Replace(ServiceDescriptor.Transient<Vitarish.Intelligence.Application.Agents.IAgentRunner, E2eScriptedAgentRunner>());
 // Production keeps every agent's streaming capability off until rollout; the E2E host turns it on to prove the transport.
 builder.Services.Replace(ServiceDescriptor.Scoped<Vitarish.Intelligence.Application.Agents.IAgentConversationEndpointRegistry>(services =>

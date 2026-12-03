@@ -50,6 +50,9 @@ public sealed class HmacAgentRuntimeCredentialService(
         return CryptographicOperations.FixedTimeEquals(expected, actual);
     }
 
+    public static string SignCallback(string credential, AgentRuntimeExecutionEnvelope envelope) =>
+        Encode(SignWithKey(credential, Canonical(envelope)));
+
     private static AgentRuntimeExecutionEnvelope BaseEnvelope(AgentRuntimeExecutionEnvelope envelope) =>
         envelope with { ToolCallId = "", ToolName = "", CallbackSignature = null };
 

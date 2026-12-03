@@ -49,10 +49,16 @@ internal static class E2eResearchReports
         new(new(Guid.Parse("7d274c1f-4769-432b-b17e-44e867e48300"), 1), Cells(Attended, Missed),
             [new("attendance", Cells(Attended), Cells(Attended, Missed), 0)], 10, TimeSpan.Zero), AssessAttendance);
 
+    private static readonly Guid WithheldRevision = Guid.Parse("197b56a1-620e-47de-befc-bedf8f0eba11");
+    private static readonly FixtureDefinition WithheldAttendance = new(
+        new(new(Guid.Parse("7d274c1f-4769-432b-b17e-44e867e48301"), 1), Cells(Attended, Missed),
+            [new("attendance", Cells(Attended), Cells(Attended, Missed), 0)], 40, TimeSpan.Zero), AssessAttendance);
+
     public static IReadOnlyList<ResearchReportOption> Catalog { get; } =
     [
         new(Response.Definition.Identity, "Antibiotic response", Period),
-        new(FollowUp.Definition.Identity, "Follow-up appointment attendance", Period)
+        new(FollowUp.Definition.Identity, "Follow-up appointment attendance", Period),
+        new(WithheldAttendance.Definition.Identity, "Attendance with a stricter disclosure threshold", Period)
     ];
 
     public static IEnumerable<PatientWriteDto> Charts()
@@ -109,7 +115,10 @@ internal static class E2eResearchReports
                 ResearchDecisionStatus.Approved, "seeded-chart-processing");
         }
 
-        foreach (var (definition, revision) in new[] { (Response, ResponseCitationId), (FollowUp, AttendanceCitationId) })
+        foreach (var (definition, revision) in new[]
+        {
+            (Response, ResponseCitationId), (FollowUp, AttendanceCitationId), (WithheldAttendance, WithheldRevision)
+        })
         {
             var identity = definition.Definition.Identity;
             var release = ResearchDecisionScope.ForPublication(practice, identity, revision);
@@ -134,7 +143,8 @@ internal static class E2eResearchReports
                 outcome = await worker.ExecuteAsync(PracticeId, revision, definition, Period, PeriodClosed, Cutoff, cancellationToken);
             }
 
-            if (outcome != ResearchPublicationOutcome.Published)
+            var expected = revision == WithheldRevision ? ResearchPublicationOutcome.Withheld : ResearchPublicationOutcome.Published;
+            if (outcome != expected)
             {
                 throw new InvalidOperationException($"Synthetic research publication failed with {outcome}.");
             }
