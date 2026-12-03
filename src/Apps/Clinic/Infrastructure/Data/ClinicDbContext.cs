@@ -33,6 +33,8 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
     internal DbSet<ResearchBackfillCheckpointRow> ResearchBackfillCheckpoints => Set<ResearchBackfillCheckpointRow>();
     internal DbSet<ResearchBackfillSourceRow> ResearchBackfillSources => Set<ResearchBackfillSourceRow>();
     internal DbSet<ResearchPublicationRow> ResearchPublications => Set<ResearchPublicationRow>();
+    internal DbSet<ResearchReviewCaseRow> ResearchReviewCases => Set<ResearchReviewCaseRow>();
+    internal DbSet<ResearchReviewDecisionRow> ResearchReviewDecisions => Set<ResearchReviewDecisionRow>();
     internal DbSet<PatientView> PatientViews => Set<PatientView>();
     public DbSet<SurgeryView> SurgeryViews => Set<SurgeryView>();
     public DbSet<SurgerySuggestionView> SurgerySuggestionViews => Set<SurgerySuggestionView>();
@@ -87,6 +89,27 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
         {
             _ = entity.ToTable("ResearchPublicationMeasures", nameof(Clinic));
             _ = entity.HasKey(row => new { row.PracticeId, row.RevisionId, row.Position });
+        });
+
+        _ = modelBuilder.Entity<ResearchReviewCaseRow>(entity =>
+        {
+            _ = entity.ToTable(nameof(ResearchReviewCases), nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.CaseId });
+            _ = entity.HasIndex(row => new
+            {
+                row.PracticeId, row.PatientId, row.DefinitionId, row.DefinitionVersion,
+                row.PeriodStart, row.PeriodEndExclusive, row.HighestSequence, row.CommittedCount
+            }).IsUnique().HasDatabaseName(ResearchReviewQueue.EvidenceRevisionIndex);
+            _ = entity.Property(row => row.Version).IsConcurrencyToken();
+        });
+
+        _ = modelBuilder.Entity<ResearchReviewDecisionRow>(entity =>
+        {
+            _ = entity.ToTable(nameof(ResearchReviewDecisions), nameof(Clinic));
+            _ = entity.HasKey(row => new { row.PracticeId, row.CaseId, row.CommandId })
+                .HasName(ResearchReviewQueue.CommandKey);
+            _ = entity.HasOne<ResearchReviewCaseRow>().WithMany()
+                .HasForeignKey(row => new { row.PracticeId, row.CaseId });
         });
 
         _ = modelBuilder.Entity<PatientView>(eb =>

@@ -360,6 +360,92 @@ namespace Vitarish.Clinic.Infrastructure.Migrations.ClinicDb
                     b.ToTable("ResearchPublications", "Clinic");
                 });
 
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchReviewCaseRow", b =>
+                {
+                    b.Property<string>("PracticeId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("CommittedCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("DefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DefinitionVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("FinalChoice")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("HighestSequence")
+                        .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<string[]>("OutcomeCells")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("PeriodEndExclusive")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("PracticeId", "CaseId");
+
+                    b.HasIndex("PracticeId", "PatientId", "DefinitionId", "DefinitionVersion", "PeriodStart", "PeriodEndExclusive", "HighestSequence", "CommittedCount")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ResearchReviewCases_EvidenceRevision");
+
+                    b.ToTable("ResearchReviewCases", "Clinic");
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchReviewDecisionRow", b =>
+                {
+                    b.Property<string>("PracticeId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CommandId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Choice")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DecisionReference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("ExpectedVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OutcomeCell")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReviewerId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("PracticeId", "CaseId", "CommandId")
+                        .HasName("PK_ResearchReviewDecisions");
+
+                    b.ToTable("ResearchReviewDecisions", "Clinic");
+                });
+
             modelBuilder.Entity("Vitarish.Sea.Domain.Models.ProjectStats", b =>
                 {
                     b.Property<int>("CommittedEvents")
@@ -414,6 +500,15 @@ namespace Vitarish.Clinic.Infrastructure.Migrations.ClinicDb
                     b.HasOne("Vitarish.Clinic.Infrastructure.Research.ResearchPublicationRow", null)
                         .WithMany("Measures")
                         .HasForeignKey("PracticeId", "RevisionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vitarish.Clinic.Infrastructure.Research.ResearchReviewDecisionRow", b =>
+                {
+                    b.HasOne("Vitarish.Clinic.Infrastructure.Research.ResearchReviewCaseRow", null)
+                        .WithMany()
+                        .HasForeignKey("PracticeId", "CaseId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

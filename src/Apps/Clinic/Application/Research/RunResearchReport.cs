@@ -6,6 +6,7 @@ public sealed class RunResearchReport(
     IResearchBackfillStore backfill,
     StageResearchInventory staging,
     AssessResearchPatient assessment,
+    IResearchReviewStaging review,
     PublishResearchReport publication)
 {
     private const int ChartPageSize = 100;
@@ -32,6 +33,7 @@ public sealed class RunResearchReport(
         }
 
         var contributions = new List<ResearchContribution>();
+        bool complete = true;
         Guid? afterId = null;
         while (true)
         {
@@ -76,8 +78,13 @@ public sealed class RunResearchReport(
                         break;
                     case ResearchAssessmentStatus.Excluded:
                         break;
+                    case ResearchAssessmentStatus.NeedsReview:
+                        await review.StageAsync(watermark, rules.Definition, period, chart.PatientId, cancellationToken);
+                        complete = false;
+                        break;
                     default:
-                        return ResearchPublicationOutcome.Incomplete;
+                        complete = false;
+                        break;
                 }
             }
 
@@ -85,7 +92,7 @@ public sealed class RunResearchReport(
         }
 
         return await publication.ExecuteAsync(
-            new(reportRevisionId, rules.Definition, period, watermark, sourceCutoff, periodClosedAt, true, contributions),
+            new(reportRevisionId, rules.Definition, period, watermark, sourceCutoff, periodClosedAt, complete, contributions),
             cancellationToken);
     }
 }
