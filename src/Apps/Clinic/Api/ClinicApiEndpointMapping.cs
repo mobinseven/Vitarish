@@ -54,6 +54,9 @@ public static class ClinicApiEndpointMapping
         RouteGroupBuilder group = endpoints.MapProtectedModuleGroup(ClinicApiRoutes.Base);
         RouteGroupBuilder internalGroup = endpoints.MapInternalServiceModuleGroup(string.Empty);
 
+        _ = group.MapModuleGet(ClinicApiRoutes.ResearchCitation, ClinicResearchCitationEndpoint.ReadAsync,
+            ClinicApiOperations.GetResearchCitation, typeof(ClinicResearchCitationResponse))
+            .Produces(StatusCodes.Status404NotFound);
         _ = group.MapModuleGet(ClinicApiRoutes.Health, () => Results.Ok(), "ClinicGetHealth");
         _ = group.MapModulePost(ClinicApiRoutes.Patients, ListPatientsAsync, "ClinicListPatients", typeof(PatientViewDto[]));
         _ = group.MapModulePost(ClinicApiRoutes.PatientCount, CountPatientsAsync, "ClinicCountPatients", typeof(int));

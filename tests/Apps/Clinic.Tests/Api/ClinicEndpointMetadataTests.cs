@@ -65,6 +65,26 @@ public sealed class ClinicEndpointMetadataTests
     }
 
     [Fact]
+    public void Research_citations_are_protected_read_only_resources()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(Mock.Of<ISender>());
+        using WebApplication app = builder.Build();
+        _ = app.MapClinicApi();
+
+        Endpoint endpoint = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(source => source.Endpoints)
+            .Single(candidate => candidate.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName ==
+                ClinicApiOperations.GetResearchCitation);
+
+        endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().ContainSingle().Which.Should().Be("GET");
+        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Should().NotBeEmpty();
+        endpoint.Metadata.GetMetadata<IAllowAnonymous>().Should().BeNull();
+        endpoint.Metadata.GetMetadata<IRouteDiagnosticsMetadata>()!.Route.Should().Contain(ClinicApiRoutes.ResearchCitation);
+    }
+
+    [Fact]
     public void Todays_appointment_count_is_a_protected_read_only_query()
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
