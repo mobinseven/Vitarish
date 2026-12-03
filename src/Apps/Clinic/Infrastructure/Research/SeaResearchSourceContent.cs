@@ -137,6 +137,7 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
             }
 
             var text = new StringBuilder();
+            var paragraphs = new List<string>();
             foreach (XElement paragraph in wordBody.Descendants(Word + "p"))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -144,10 +145,9 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
                 {
                     text.AppendLine();
                 }
-                foreach (XElement run in paragraph.Descendants(Word + "t"))
-                {
-                    text.Append(run.Value);
-                }
+                string value = string.Concat(paragraph.Descendants(Word + "t").Select(run => run.Value));
+                paragraphs.Add(value);
+                text.Append(value);
 
                 if (text.Length > ClinicalEventPayload.MaximumBytes)
                 {
@@ -155,7 +155,10 @@ public sealed class SeaResearchSourceContent(ISeaSourceInventory sea, IBoundedVe
                 }
             }
 
-            return ReadText(text.ToString());
+            var result = ReadText(text.ToString());
+            return result is ResearchSourceReadResult.Content content
+                ? content with { Paragraphs = paragraphs.AsReadOnly() }
+                : result;
         }
         catch (InvalidDataException)
         {

@@ -29,6 +29,8 @@ public abstract record ResearchSourceReadResult
     public sealed record Blocked(ResearchSourceReadStatus Status) : ResearchSourceReadResult;
     public sealed record Content(string Text, DateTimeOffset? PerformedAt = null, DateOnly? BirthDate = null) : ResearchSourceReadResult
     {
+        public IReadOnlyList<string> Paragraphs { get; init; } = [];
+
         public override string ToString() => nameof(Content);
     }
 }

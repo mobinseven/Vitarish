@@ -49,11 +49,15 @@ internal sealed class ResearchEvidenceIndex(
                 Title = source.Kind.ToString(),
                 Text = verified.Content.Text
             };
-            foreach (var chunk in chunker.Chunk(document))
+            var chunks = verified.Content.Paragraphs.Count == 0
+                ? chunker.Chunk(document).Select(chunk => (Passage: chunk.Order, chunk.Text))
+                : verified.Content.Paragraphs.Select((paragraph, ordinal) => (Passage: ordinal, Text: paragraph))
+                    .Where(paragraph => !string.IsNullOrWhiteSpace(paragraph.Text));
+            foreach (var chunk in chunks)
             {
                 documents.Add(new SearchDocument
                 {
-                    Id = FormattableString.Invariant($"{item.CaseId:N}:{cutoff}:{source.Kind}:{source.Id:N}:{chunk.Order}"),
+                    Id = FormattableString.Invariant($"{item.CaseId:N}:{cutoff}:{source.Kind}:{source.Id:N}:{chunk.Passage}"),
                     TenantId = document.TenantId,
                     Title = document.Title,
                     Type = DocumentType,
@@ -64,7 +68,7 @@ internal sealed class ResearchEvidenceIndex(
                         [CutoffField] = cutoff,
                         [SourceIdField] = source.Id.ToString("N"),
                         [SourceKindField] = source.Kind.ToString(),
-                        [PassageField] = chunk.Order.ToString(CultureInfo.InvariantCulture)
+                        [PassageField] = chunk.Passage.ToString(CultureInfo.InvariantCulture)
                     }
                 });
             }

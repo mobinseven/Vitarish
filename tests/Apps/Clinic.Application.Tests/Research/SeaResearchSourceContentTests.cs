@@ -98,6 +98,7 @@ public sealed class SeaResearchSourceContentTests
 
         var content = Assert.IsType<ResearchSourceReadResult.Content>(result);
         Assert.Equal($"First paragraph{Environment.NewLine}Second paragraph", content.Text);
+        Assert.Equal(new[] { "First paragraph", "Second paragraph" }, content.Paragraphs);
         Assert.All(archive, value => Assert.Equal(0, value));
     }
 
