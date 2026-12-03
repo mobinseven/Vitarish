@@ -52,7 +52,7 @@ export function AssistantComposer({
   context?: ReactNode;
   disabled: boolean;
   onSubmit: (message: string) => Promise<void>;
-  scope?: "patient" | "operations";
+  scope?: "patient" | "operations" | "research";
   sessionKey?: string;
   stop?: AgentConversationComposerProps["stop"];
 }) {
@@ -71,8 +71,10 @@ export function AssistantComposer({
       direction={locale === "fa" ? "rtl" : "ltr"}
       enabled={!disabled}
       isPending={disabled}
-      label={scope === "operations" ? t("clinic.operationsAssistant.composer.label") : t("clinic.clinicAssistant.composer.label")}
-      placeholder={scope === "operations" ? t("clinic.operationsAssistant.composer.placeholder") : t("clinic.clinicAssistant.composer.placeholder")}
+      label={scope === "research" ? t("clinic.research.composer") : scope === "operations"
+        ? t("clinic.operationsAssistant.composer.label") : t("clinic.clinicAssistant.composer.label")}
+      placeholder={scope === "research" ? t("clinic.research.placeholder") : scope === "operations"
+        ? t("clinic.operationsAssistant.composer.placeholder") : t("clinic.clinicAssistant.composer.placeholder")}
       preferredLanguage={locale === "fa" ? "fa-IR" : "en-US"}
       sessionKey={sessionKey ?? `clinic.${scope}`}
       stop={stop}

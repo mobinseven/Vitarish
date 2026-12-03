@@ -278,6 +278,17 @@ export const clinicFaMessages = {
         ClinicProfile: "نمایهٔ مطب چه چیزهایی باید داشته باشد؟",
       },
     },
+    research: {
+      title: "پژوهش",
+      back: "بازگشت به دستیار",
+      availableReports: "گزارش‌های در دسترس",
+      askForReport: "گزارش «{title}» را برای بازهٔ {start} تا {end} همراه با شناسهٔ استناد نشان بده.",
+      composer: "پرسش دربارهٔ گزارش‌های بررسی‌شده",
+      placeholder: "دربارهٔ یک گزارش پژوهشی بپرسید",
+      checking: "در حال بررسی دسترسی…",
+      unavailable: "این نتیجه در دسترس نیست.",
+      openCitation: "باز کردن استناد گزارش",
+    },
     assistantWorkspace: {
       title: "دستیار",
       description: "درباره مطب بپرسید یا کار را به دستیار بسپارید؛ هر تغییری که آماده کند، با تأیید شما انجام می‌شود.",

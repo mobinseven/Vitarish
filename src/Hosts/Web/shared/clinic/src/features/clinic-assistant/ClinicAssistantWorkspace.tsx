@@ -2,16 +2,18 @@
 
 import { ChatLoader, ChatMessage, PromptSuggestion } from "@heroui-pro/react";
 import { Alert, Button, Card, Separator, Tooltip } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
 import { useAuthSession } from "@vitarish/auth";
 import type { ReactNode } from "react";
 import { AgentChatWorkspace, ConfirmDialog, FaIcon, HeaderIcon } from "@vitarish/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
+import { clinicListResearchReports, clinicResolveClinicAssistantCandidate, getClinicListResearchReportsQueryKey } from "../../api/generated/clinic/clinic";
 import { formatDate, formatDateTime, useLocalizedText } from "../../localization";
 import type { NavigationIntent } from "../../navigation";
 import { isSetupGoal, setupGoalIntents } from "../clinic-setup/setupGoals";
 import { AssistantActionList } from "./AssistantActions";
 import { AssistantCandidateList } from "./AssistantCandidateList";
+import { ClinicResearchWorkspace } from "./ClinicResearchWorkspace";
 import { AssistantComposer, AssistantErrorState, AssistantMessage, AssistantMessageList } from "./AssistantPanel";
 import { AssistantOutcomeUnknownState, AssistantProvisionalReply, AssistantTurnActivity } from "./AssistantStates";
 import { OperationsGuidedReply } from "./OperationsGuidedReply";
@@ -82,11 +84,38 @@ export interface ClinicAssistantWorkspaceProps {
 export function ClinicAssistantWorkspace(props: ClinicAssistantWorkspaceProps) {
   const { user } = useAuthSession();
   if (!user?.userId) return null;
-  // A different person starts from their own memory.
-  return <Workspace key={user.userId} userId={user.userId} {...props} />;
+  return <WorkspaceEntry key={user.userId} userId={user.userId} {...props} />;
 }
 
-function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: ClinicAssistantWorkspaceProps & { userId: string }) {
+function WorkspaceEntry(props: ClinicAssistantWorkspaceProps & { userId: string }) {
+  const { t } = useLocalizedText();
+  const [research, setResearch] = useState(false);
+  const catalog = useQuery({
+    queryKey: [...getClinicListResearchReportsQueryKey(), props.userId],
+    queryFn: ({ signal }) => clinicListResearchReports(undefined, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  const reports = catalog.isError ? [] : catalog.data ?? [];
+  if (research && reports.length) {
+    return <ClinicResearchWorkspace navigationControl={props.navigationControl} reports={reports} onBack={() => setResearch(false)} />;
+  }
+
+  return <Workspace {...props} researchControl={reports.length > 0 ? (
+    <Tooltip>
+      <Button variant="ghost" className="shrink-0" onPress={() => setResearch(true)} aria-label={t("clinic.research.title")}>
+        <FaIcon icon="magnifying-glass-chart" aria-hidden="true" />
+        <span className="hidden sm:inline">{t("clinic.research.title")}</span>
+      </Button>
+      <Tooltip.Content>{t("clinic.research.title")}</Tooltip.Content>
+    </Tooltip>
+  ) : null} />;
+}
+
+function Workspace({ userId, navigationControl, onNavigate, onOpenPatient, researchControl }: ClinicAssistantWorkspaceProps & {
+  userId: string;
+  researchControl?: ReactNode;
+}) {
   const { t, locale } = useLocalizedText();
   const operationsMemoryKey = operationsSurfaceMemoryKey(userId);
   const [timeline, setTimeline] = useState<Timeline>(() => timelineMemory.get(userId) ?? emptyTimeline);
@@ -281,6 +310,7 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
             {navigationControl}
             <HeaderIcon icon="sparkles" level="page" className="hidden size-9! rounded-xl! text-base! shadow-none! md:flex" />
             <h1 className="min-w-0 flex-1 truncate text-lg font-semibold" dir="auto" title={title}>{title}</h1>
+            {researchControl}
             <Tooltip>
               <Button
                 variant="ghost"

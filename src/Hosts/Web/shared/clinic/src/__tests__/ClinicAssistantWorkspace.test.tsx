@@ -6,6 +6,8 @@ import { intelligenceRunAgentConversation, UnknownTurnOutcomeError } from "@vita
 import {
   clinicDeleteOperationsAssistantConversation,
   clinicDeletePatientAssistantConversation,
+  clinicGetResearchCitation,
+  clinicListResearchReports,
   clinicResolveClinicAssistantCandidate,
 } from "../api/generated/clinic/clinic";
 import { GuidedSurfaceBlockKindResponse } from "../../../intelligence/src/api/generated/intelligence/model";
@@ -23,6 +25,8 @@ vi.mock("@vitarish/auth", async (importOriginal) => ({
 }));
 vi.mock("../api/generated/clinic/clinic", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/generated/clinic/clinic")>()),
+  clinicGetResearchCitation: vi.fn(),
+  clinicListResearchReports: vi.fn().mockResolvedValue([]),
   clinicResolveClinicAssistantCandidate: vi.fn(),
   clinicDeleteOperationsAssistantConversation: vi.fn(),
   clinicDeletePatientAssistantConversation: vi.fn(),
@@ -68,6 +72,34 @@ describe("ClinicAssistantWorkspace", () => {
     window.sessionStorage.clear();
   });
   afterEach(cleanup);
+
+  it("opens Research only for an available catalog and rechecks citations through Clinic", async () => {
+    const research = clinicMessageCatalogs.en.clinic.research;
+    const citationId = "537a8c18-0556-4c96-8445-cfb18b1f1461";
+    const report = {
+      definitionId: "ef6aae09-a5c1-411b-a66d-48c89c9a5b34",
+      definitionVersion: 1,
+      title: "Fixture report",
+      periodStart: "2026-01-01",
+      periodEndExclusive: "2026-04-01",
+    };
+    vi.mocked(clinicListResearchReports).mockResolvedValueOnce([report]);
+    vi.mocked(clinicGetResearchCitation).mockResolvedValueOnce({
+      ...report, citationId, sourceCutoff: "2026-04-10T00:00:00Z",
+      measures: [{ key: "observed", percentage: 84.4 }],
+    });
+    run.mockResolvedValueOnce(reply("research-1", `The documented percentage was 84.4%. ${citationId}`));
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole("button", { name: research.title }));
+    fireEvent.click(screen.getByRole("button", { name: report.title }));
+    fireEvent.click(await screen.findByRole("button", { name: research.openCitation }));
+
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ agentKey: "clinic.assistant.research", subjectKind: "practice" }),
+      undefined, expect.any(AbortSignal), undefined);
+    expect(await screen.findByText("observed")).toBeInTheDocument();
+    expect(clinicGetResearchCitation).toHaveBeenCalledWith(citationId, undefined, expect.any(AbortSignal));
+  });
 
   it("sends a starter to the operations assistant and shows its reply", async () => {
     userId = "starter";

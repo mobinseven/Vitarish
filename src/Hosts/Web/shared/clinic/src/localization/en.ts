@@ -278,6 +278,17 @@ export const clinicEnMessages = {
         ClinicProfile: "What should my clinic profile include?",
       },
     },
+    research: {
+      title: "Research",
+      back: "Back to assistant",
+      availableReports: "Available reports",
+      askForReport: "Show {title} for the period from {start} to {end}. Include its citation ID.",
+      composer: "Ask about reviewed reports",
+      placeholder: "Ask about a research report",
+      checking: "Checking availability…",
+      unavailable: "This result is unavailable.",
+      openCitation: "Open report citation",
+    },
     assistantWorkspace: {
       title: "Assistant",
       description: "Ask about your clinic or have the assistant do the work; you confirm every change it prepares.",
