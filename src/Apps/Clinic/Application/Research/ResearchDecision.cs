@@ -23,7 +23,17 @@ public sealed record ResearchDecisionScope(
     string PracticeId,
     ResearchDecisionOperation Operation,
     string SubjectId,
-    string Revision);
+    string Revision)
+{
+    internal static ResearchDecisionScope ForRuleset(string practiceId, ResearchDefinitionVersion definition) =>
+        new(practiceId, ResearchDecisionOperation.ApproveRuleset, definition.DefinitionId.ToString("N"),
+            definition.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    internal static ResearchDecisionScope ForPublication(
+        string practiceId, ResearchDefinitionVersion definition, Guid revisionId) =>
+        new(practiceId, ResearchDecisionOperation.ConfirmPublication, definition.DefinitionId.ToString("N"),
+            revisionId.ToString("N"));
+}
 
 public sealed record ResearchDecision(
     ResearchDecisionScope Scope,

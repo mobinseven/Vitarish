@@ -82,13 +82,9 @@ public sealed class PublishResearchReport(
 
         var ruleset = candidate.Definition.Identity;
         var practiceId = candidate.SourceWatermark.PracticeId;
-        var rulesetScope = new ResearchDecisionScope(
-            practiceId, ResearchDecisionOperation.ApproveRuleset, ruleset.DefinitionId.ToString("N"),
-            ruleset.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var rulesetScope = ResearchDecisionScope.ForRuleset(practiceId, ruleset);
         ResearchDecision? rulesetDecision = await ResolveAsync(rulesetScope, cancellationToken);
-        var publicationScope = new ResearchDecisionScope(
-            practiceId, ResearchDecisionOperation.ConfirmPublication, rulesetScope.SubjectId,
-            candidate.RevisionId.ToString("N"));
+        var publicationScope = ResearchDecisionScope.ForPublication(practiceId, ruleset, candidate.RevisionId);
         if (rulesetDecision is null)
         {
             return ResearchPublicationOutcome.Unavailable;
