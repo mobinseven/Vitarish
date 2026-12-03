@@ -288,6 +288,19 @@ export const clinicEnMessages = {
       checking: "Checking availability…",
       unavailable: "This result is unavailable.",
       openCitation: "Open report citation",
+      review: {
+        title: "Cases to review", empty: "No cases are waiting for review.", more: "More cases",
+        openCase: "Case {case}, {start} to {end}", openRecord: "Open patient record",
+        choice: "Decision", reason: "Reason", outcome: "Outcome", record: "Record decision",
+        recorded: "Decision recorded.",
+        saveFailed: "The decision could not be recorded. Check the case and your approval before retrying.",
+        choices: { Classify: "Classify", Exclude: "Exclude", Defer: "Defer" },
+        reasons: {
+          ConflictingEvidence: "Conflicting evidence", TimingUncertain: "Timing uncertain",
+          EligibilityEstablished: "Eligibility established", EligibilityNotEstablished: "Eligibility not established",
+          OutcomeEstablished: "Outcome established", FurtherEvidenceRequired: "More evidence required",
+        },
+      },
     },
     assistantWorkspace: {
       title: "Assistant",

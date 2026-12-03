@@ -14,6 +14,7 @@ import { isSetupGoal, setupGoalIntents } from "../clinic-setup/setupGoals";
 import { AssistantActionList } from "./AssistantActions";
 import { AssistantCandidateList } from "./AssistantCandidateList";
 import { ClinicResearchWorkspace } from "./ClinicResearchWorkspace";
+import { ClinicResearchReviewQueue, researchReviewQuery } from "./ClinicResearchReviewQueue";
 import { AssistantComposer, AssistantErrorState, AssistantMessage, AssistantMessageList } from "./AssistantPanel";
 import { AssistantOutcomeUnknownState, AssistantProvisionalReply, AssistantTurnActivity } from "./AssistantStates";
 import { OperationsGuidedReply } from "./OperationsGuidedReply";
@@ -96,12 +97,17 @@ function WorkspaceEntry(props: ClinicAssistantWorkspaceProps & { userId: string 
     retry: false,
     gcTime: 0,
   });
+  const review = useQuery(researchReviewQuery(props.userId));
   const reports = catalog.isError ? [] : catalog.data ?? [];
-  if (research && reports.length) {
-    return <ClinicResearchWorkspace navigationControl={props.navigationControl} reports={reports} onBack={() => setResearch(false)} />;
+  const reviewPage = review.isError ? undefined : review.data;
+  const researchAvailable = reports.length > 0 || reviewPage !== undefined;
+  if (research && researchAvailable) {
+    return <ClinicResearchWorkspace navigationControl={props.navigationControl} reports={reports} onBack={() => setResearch(false)}
+      review={reviewPage ? <ClinicResearchReviewQueue
+        firstPage={reviewPage} userId={props.userId} onOpenPatient={props.onOpenPatient} /> : null} />;
   }
 
-  return <Workspace {...props} researchControl={reports.length > 0 ? (
+  return <Workspace {...props} researchControl={researchAvailable ? (
     <Tooltip>
       <Button variant="ghost" className="shrink-0" onPress={() => setResearch(true)} aria-label={t("clinic.research.title")}>
         <FaIcon icon="magnifying-glass-chart" aria-hidden="true" />

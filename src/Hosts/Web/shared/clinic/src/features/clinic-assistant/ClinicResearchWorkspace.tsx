@@ -16,10 +16,12 @@ export function ClinicResearchWorkspace({
   navigationControl,
   reports,
   onBack,
+  review,
 }: {
   navigationControl?: ReactNode;
   reports: readonly ClinicResearchReportOptionResponse[];
   onBack: () => void;
+  review?: ReactNode;
 }) {
   const { locale, t } = useLocalizedText();
   const request = useRef<AbortController | null>(null);
@@ -88,10 +90,11 @@ export function ClinicResearchWorkspace({
             </Tooltip>
           </header>
         }
-        composer={<AssistantComposer scope="research" sessionKey={researchAgentKey} disabled={pending} onSubmit={ask} />}
+        composer={reports.length > 0 ? <AssistantComposer scope="research" sessionKey={researchAgentKey} disabled={pending} onSubmit={ask} /> : null}
       >
         <div className="mx-auto grid w-full max-w-3xl gap-4 px-3 py-4">
-          <section aria-label={t("clinic.research.availableReports")}>
+          {review}
+          {reports.length > 0 ? <section aria-label={t("clinic.research.availableReports")}>
             <h2 className="mb-2 text-sm font-semibold">{t("clinic.research.availableReports")}</h2>
             <ul className="flex flex-wrap gap-2">
               {reports.map(report => (
@@ -112,7 +115,7 @@ export function ClinicResearchWorkspace({
                 </li>
               ))}
             </ul>
-          </section>
+          </section> : null}
           {question ? <p className="font-medium" dir="auto">{question}</p> : null}
           <div role="status" className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">
             {pending ? t("clinic.research.checking") : answer}

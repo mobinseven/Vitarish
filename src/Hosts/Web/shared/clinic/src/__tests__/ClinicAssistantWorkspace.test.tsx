@@ -4,10 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { intelligenceRunAgentConversation, UnknownTurnOutcomeError } from "@vitarish/intelligence";
 import {
+  clinicAdjudicateResearchCase,
   clinicDeleteOperationsAssistantConversation,
   clinicDeletePatientAssistantConversation,
   clinicGetResearchCitation,
   clinicListResearchReports,
+  clinicListResearchReviewCases,
   clinicResolveClinicAssistantCandidate,
 } from "../api/generated/clinic/clinic";
 import { GuidedSurfaceBlockKindResponse } from "../../../intelligence/src/api/generated/intelligence/model";
@@ -25,8 +27,10 @@ vi.mock("@vitarish/auth", async (importOriginal) => ({
 }));
 vi.mock("../api/generated/clinic/clinic", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/generated/clinic/clinic")>()),
+  clinicAdjudicateResearchCase: vi.fn(),
   clinicGetResearchCitation: vi.fn(),
   clinicListResearchReports: vi.fn().mockResolvedValue([]),
+  clinicListResearchReviewCases: vi.fn().mockRejectedValue({ status: 404 }),
   clinicResolveClinicAssistantCandidate: vi.fn(),
   clinicDeleteOperationsAssistantConversation: vi.fn(),
   clinicDeletePatientAssistantConversation: vi.fn(),
@@ -72,6 +76,48 @@ describe("ClinicAssistantWorkspace", () => {
     window.sessionStorage.clear();
   });
   afterEach(cleanup);
+
+  it("allows an authorized reviewer to open the existing patient record without published reports", async () => {
+    const research = clinicMessageCatalogs.en.clinic.research;
+    const patientId = "9077b71f-6136-47b6-bfcb-89f2ac178803";
+    const caseId = "583d103d-a1c0-427a-a40b-5c6555d8ca45";
+    const onOpenPatient = vi.fn();
+    vi.mocked(clinicListResearchReviewCases).mockResolvedValueOnce({
+      cases: [{
+        caseId,
+        patientId,
+        version: 1,
+        definitionId: "ef6aae09-a5c1-411b-a66d-48c89c9a5b34",
+        definitionVersion: 1,
+        periodStart: "2026-01-01",
+        periodEndExclusive: "2026-04-01",
+        outcomeCells: ["observed"],
+      }],
+      nextAfter: null,
+    });
+
+    render(<ClinicAssistantWorkspace onOpenPatient={onOpenPatient} />, { wrapper: Wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: research.title }));
+    fireEvent.click(screen.getByRole("button", { name: /583d103d/ }));
+    fireEvent.click(screen.getByRole("button", { name: research.review.openRecord }));
+
+    expect(onOpenPatient).toHaveBeenCalledWith(patientId);
+    expect(screen.getByRole("button", { name: research.review.record })).toBeDisabled();
+    vi.mocked(clinicAdjudicateResearchCase).mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole("button", { name: name => name.includes(research.review.choice) }));
+    fireEvent.click(await screen.findByRole("option", { name: research.review.choices.Defer }));
+    fireEvent.click(screen.getByRole("button", { name: name => name.includes(research.review.reason) }));
+    fireEvent.click(await screen.findByRole("option", { name: research.review.reasons.FurtherEvidenceRequired }));
+    fireEvent.click(screen.getByRole("button", { name: research.review.record }));
+    await waitFor(() => expect(clinicAdjudicateResearchCase).toHaveBeenCalledWith(caseId, {
+      commandId: expect.any(String),
+      choice: "Defer",
+      reason: "FurtherEvidenceRequired",
+      expectedVersion: 1,
+      outcomeCell: null,
+    }));
+    expect(run).not.toHaveBeenCalled();
+  });
 
   it("opens Research only for an available catalog and rechecks citations through Clinic", async () => {
     const research = clinicMessageCatalogs.en.clinic.research;

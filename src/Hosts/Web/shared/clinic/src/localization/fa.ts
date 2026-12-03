@@ -288,6 +288,19 @@ export const clinicFaMessages = {
       checking: "در حال بررسی دسترسی…",
       unavailable: "این نتیجه در دسترس نیست.",
       openCitation: "باز کردن استناد گزارش",
+      review: {
+        title: "موارد نیازمند بررسی", empty: "موردی در انتظار بررسی نیست.", more: "موارد بیشتر",
+        openCase: "مورد {case}، از {start} تا {end}", openRecord: "باز کردن پروندهٔ بیمار",
+        choice: "تصمیم", reason: "دلیل", outcome: "نتیجه", record: "ثبت تصمیم",
+        recorded: "تصمیم ثبت شد.",
+        saveFailed: "تصمیم ثبت نشد. پیش از تلاش دوباره، مورد و تأیید آن را بررسی کنید.",
+        choices: { Classify: "دسته‌بندی", Exclude: "کنار گذاشتن", Defer: "موکول به بعد" },
+        reasons: {
+          ConflictingEvidence: "شواهد متناقض", TimingUncertain: "زمان نامشخص",
+          EligibilityEstablished: "واجد شرایط", EligibilityNotEstablished: "احراز نشدن شرایط",
+          OutcomeEstablished: "نتیجه مشخص است", FurtherEvidenceRequired: "نیاز به شواهد بیشتر",
+        },
+      },
     },
     assistantWorkspace: {
       title: "دستیار",
