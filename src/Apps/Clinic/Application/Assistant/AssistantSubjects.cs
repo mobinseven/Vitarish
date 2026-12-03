@@ -7,6 +7,7 @@ public static class AssistantSubjects
 {
     public const string ResearchAgentKey = "clinic.assistant.research";
     public const string ResearchCapability = "ResearchReports";
+    public const string ReadResearchReportToolName = "read_research_report";
 
     public const string PatientKind = "patient";
     public const string PracticeKind = "practice";

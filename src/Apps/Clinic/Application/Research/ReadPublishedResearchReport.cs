@@ -1,4 +1,13 @@
+using System.Text.Json.Serialization;
+
 namespace Vitarish.Clinic.Application.Research;
+
+public sealed record ResearchToolReadResult(PublishedResearchReport? Report);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(ResearchReportOption[]))]
+[JsonSerializable(typeof(ResearchToolReadResult))]
+public sealed partial class ResearchToolJsonContext : JsonSerializerContext;
 
 public sealed record PublishedResearchReport(
     Guid CitationId,

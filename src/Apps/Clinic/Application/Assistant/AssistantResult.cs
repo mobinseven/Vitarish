@@ -10,6 +10,7 @@ public sealed record AssistantResult(
 {
     public AssistantRunOutcome Outcome { get; init; } = AssistantRunOutcome.Succeeded;
     public IReadOnlyList<AssistantPreparedAction> PreparedActions { get; init; } = [];
+    public IReadOnlyList<Guid> ResearchCitationIds { get; init; } = [];
 
     /// <summary>Surfaces the model presented from this run's reads (ADR-0022 decision 8).</summary>
     public IReadOnlyList<Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurface> Surfaces { get; init; } = [];

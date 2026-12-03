@@ -227,7 +227,18 @@ public sealed class AssistantOperationsHelpTests
     [InlineData(false)]
     public async Task Research_exposes_only_report_tools_with_current_permission(bool allowed)
     {
-        RecordingSender sender = new(HelpOutput(Answer));
+        Guid citationId = Guid.NewGuid();
+        var release = new PublishedResearchReport(
+            citationId, new(Guid.NewGuid(), 1), new(new(2026, 1, 1), new(2026, 4, 1)), DateTimeOffset.UnixEpoch, []);
+        string toolOutput = JsonSerializer.Serialize(new ResearchToolReadResult(release),
+            ResearchToolJsonContext.Default.ResearchToolReadResult);
+        RecordingSender sender = new(HelpOutput(Answer))
+        {
+            Executions = [
+                new(ReadResearchReportTool.ToolName, "allowed", toolOutput),
+                new(ReadResearchReportTool.ToolName, "error", toolOutput, IsError: true)
+            ]
+        };
         var capability = new ResearchAssistantCapability(
             new ListResearchReportsTool(null!),
             new ReadResearchReportTool(null!),
@@ -244,6 +255,7 @@ public sealed class AssistantOperationsHelpTests
 
         string[] expected = allowed ? [ListResearchReportsTool.ToolName, ReadResearchReportTool.ToolName] : [];
         sender.Sent.Single().Tools.Select(tool => tool.Definition.Name).Should().BeEquivalentTo(expected);
+        result.ResearchCitationIds.Should().Equal(allowed ? [citationId] : Array.Empty<Guid>());
         result.Messages.Should().ContainSingle().Which.Content.Should().Be(Answer);
         result.Actions.Should().BeEmpty();
     }

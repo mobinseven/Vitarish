@@ -127,7 +127,10 @@ public sealed class AssistantConversationEndpoint(
             result.Candidates?.Select(candidate => new ClinicAssistantCandidateResponse(
                 candidate.CandidateToken, candidate.DisplayName, candidate.DateOfBirth,
                 candidate.MaskedIdentification, candidate.MaskedPhone)).ToArray(),
-            result.HasMoreCandidates);
+            result.HasMoreCandidates)
+        {
+            ResearchCitationIds = research ? result.ResearchCitationIds : null
+        };
         return new(
             AgentConversationOutcome.Succeeded,
             result.AgentRunId,

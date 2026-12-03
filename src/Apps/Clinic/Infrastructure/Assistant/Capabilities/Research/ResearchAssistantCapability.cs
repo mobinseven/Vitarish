@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Research;
@@ -47,7 +46,7 @@ public sealed class ListResearchReportsTool(ReadPublishedResearchReport query) :
 
 public sealed class ReadResearchReportTool(ReadPublishedResearchReport query) : IAgentTool
 {
-    public const string ToolName = "read_research_report";
+    public const string ToolName = AssistantSubjects.ReadResearchReportToolName;
     private const string DefinitionId = "definitionId";
     private const string PeriodStart = "periodStart";
     private const string PeriodEnd = "periodEndExclusive";
@@ -89,10 +88,3 @@ public sealed class ReadResearchReportTool(ReadPublishedResearchReport query) : 
             DateOnly.TryParseExact(value.GetString(), IsoDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
     }
 }
-
-internal sealed record ResearchToolReadResult(PublishedResearchReport? Report);
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(ResearchReportOption[]))]
-[JsonSerializable(typeof(ResearchToolReadResult))]
-internal sealed partial class ResearchToolJsonContext : JsonSerializerContext;

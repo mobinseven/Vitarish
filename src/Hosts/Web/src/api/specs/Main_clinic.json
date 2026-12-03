@@ -5418,6 +5418,16 @@
           "hasMoreCandidates": {
             "type": "boolean",
             "default": false
+          },
+          "researchCitationIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },

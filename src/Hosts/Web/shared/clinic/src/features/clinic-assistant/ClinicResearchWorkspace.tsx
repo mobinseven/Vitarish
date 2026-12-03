@@ -11,7 +11,6 @@ import { useLocalizedText } from "../../localization";
 import { AssistantComposer } from "./AssistantPanel";
 
 const researchAgentKey = "clinic.assistant.research";
-const citationIdPattern = /\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi;
 
 export function ClinicResearchWorkspace({
   navigationControl,
@@ -29,6 +28,7 @@ export function ClinicResearchWorkspace({
   const [answer, setAnswer] = useState("");
   const [question, setQuestion] = useState("");
   const [citationId, setCitationId] = useState<string | null>(null);
+  const [citations, setCitations] = useState<readonly string[]>([]);
   const citation = useQuery({
     queryKey: getClinicGetResearchCitationQueryKey(citationId ?? ""),
     queryFn: ({ signal }) => clinicGetResearchCitation(citationId!, undefined, signal),
@@ -43,6 +43,7 @@ export function ClinicResearchWorkspace({
     const controller = new AbortController();
     request.current = controller;
     setCitationId(null);
+    setCitations([]);
     setQuestion(message);
     setAnswer("");
     setFailed(false);
@@ -58,6 +59,7 @@ export function ClinicResearchWorkspace({
         const result = reply.result as RunClinicAssistantResponse | undefined;
         const text = result?.messages?.map(item => item.content).join("\n").trim();
         setAnswer(text ?? "");
+        setCitations(result?.researchCitationIds ?? []);
         setFailed(!text);
       }
     } catch {
@@ -69,7 +71,6 @@ export function ClinicResearchWorkspace({
   }
 
   const number = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 6 });
-  const citations = Array.from(new Set(answer.match(citationIdPattern) ?? [])).slice(0, 4);
 
   return (
     <div dir={locale === "fa" ? "rtl" : "ltr"} className="flex min-h-0 flex-1 flex-col">

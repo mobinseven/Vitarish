@@ -5,6 +5,7 @@ using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Research;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
 using Vitarish.Intelligence.Application.PreparedActions;
@@ -79,7 +80,16 @@ public sealed class AssistantConversationRunner(
                     }
                     if (AssistantSubjects.IsResearch(context))
                     {
-                        parsedResult = AssistantResultParser.ParseReadOnlyAnswer(output, manifest, persistedContext);
+                        var citations = run.ToolExecutions.Where(execution => !execution.IsError &&
+                                execution.ToolName == AssistantSubjects.ReadResearchReportToolName &&
+                                manifest.ToolCapabilities.ContainsKey(execution.ToolName))
+                            .Select(execution => JsonSerializer.Deserialize(execution.Output,
+                                ResearchToolJsonContext.Default.ResearchToolReadResult)?.Report?.CitationId)
+                            .OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToArray();
+                        parsedResult = AssistantResultParser.ParseReadOnlyAnswer(output, manifest, persistedContext) with
+                        {
+                            ResearchCitationIds = citations
+                        };
                         return AgentConversationOutcome.Succeeded;
                     }
                     parsedResult = resultParser.Parse(output, manifest, persistedContext, run.ToolExecutions);

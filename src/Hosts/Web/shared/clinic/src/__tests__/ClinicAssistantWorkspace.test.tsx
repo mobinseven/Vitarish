@@ -88,7 +88,9 @@ describe("ClinicAssistantWorkspace", () => {
       ...report, citationId, sourceCutoff: "2026-04-10T00:00:00Z",
       measures: [{ key: "observed", percentage: 84.4 }],
     });
-    run.mockResolvedValueOnce(reply("research-1", `The documented percentage was 84.4%. ${citationId}`));
+    run.mockResolvedValueOnce(reply("research-1", "The documented percentage was 84.4%.", {
+      researchCitationIds: [citationId],
+    }));
 
     renderWorkspace();
     fireEvent.click(await screen.findByRole("button", { name: research.title }));

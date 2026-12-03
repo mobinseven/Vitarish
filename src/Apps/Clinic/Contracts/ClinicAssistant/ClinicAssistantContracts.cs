@@ -12,7 +12,11 @@ public sealed record RunClinicAssistantResponse(
     IReadOnlyList<ClinicAssistantMessageResponse> Messages,
     IReadOnlyList<ClinicAssistantActionResponse> Actions,
     IReadOnlyList<ClinicAssistantCandidateResponse>? Candidates = null,
-    bool HasMoreCandidates = false);
+    bool HasMoreCandidates = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Guid>? ResearchCitationIds { get; init; }
+}
 
 public sealed record ClinicAssistantCandidateResponse(
     string CandidateToken,
