@@ -20,6 +20,13 @@ public interface ISearchIndexProvider
     SearchExactMatchPolicy ExactMatchPolicy => SearchExactMatchPolicy.Disabled;
 
     /// <summary>
+    /// Who may read this index's documents. Defaults to <see cref="SearchIndexReadAccess.OwnerAuthorized"/>
+    /// so that an index of object-authorized data is never served with tenant filtering alone; declare
+    /// <see cref="SearchIndexReadAccess.TenantMembers"/> only when every tenant member may read every document.
+    /// </summary>
+    SearchIndexReadAccess ReadAccess => SearchIndexReadAccess.OwnerAuthorized;
+
+    /// <summary>
     /// Returns all documents that should be indexed by this provider.
     /// </summary>
     Task<IReadOnlyList<SearchDocument>> GetDocumentsAsync(CancellationToken cancellationToken = default);

@@ -11,7 +11,9 @@ namespace Vitarish.Sea.Infrastructure.SearchProviders;
 /// </summary>
 internal sealed class SeaAttachmentsSearchProvider(SeaDbContext dbContext, IRequestContext requestContext) : ISearchIndexProvider
 {
-    public string IndexName => "sea.attachments";
+    public const string IndexNameValue = "sea.attachments";
+
+    public string IndexName => IndexNameValue;
 
     public async Task<IReadOnlyList<SearchDocument>> GetDocumentsAsync(
         CancellationToken cancellationToken = default)

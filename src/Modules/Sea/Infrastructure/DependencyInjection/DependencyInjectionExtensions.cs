@@ -27,6 +27,7 @@ public static class DependencyInjectionExtensions
         _ = services.AddScoped<ISearchIndexProvider, SeaProceduresSearchProvider>();
         _ = services.AddScoped<ISearchIndexProvider, SeaEventsSearchProvider>();
         _ = services.AddScoped<ISearchIndexProvider, SeaAttachmentsSearchProvider>();
+        _ = services.AddScoped<ISearchHitAuthorizer, SeaSearchHitAuthorizer>();
 
         _ = services.AddSeaBackgroundJobs();
 

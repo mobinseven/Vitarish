@@ -9,7 +9,9 @@ namespace Vitarish.Sea.Infrastructure.SearchProviders;
 /// </summary>
 internal sealed class SeaEventsSearchProvider(SeaDbContext dbContext, IRequestContext requestContext) : ISearchIndexProvider
 {
-    public string IndexName => "sea.events";
+    public const string IndexNameValue = "sea.events";
+
+    public string IndexName => IndexNameValue;
 
     public async Task<IReadOnlyList<SearchDocument>> GetDocumentsAsync(
         CancellationToken cancellationToken = default)

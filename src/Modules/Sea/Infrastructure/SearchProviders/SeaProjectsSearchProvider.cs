@@ -9,7 +9,9 @@ namespace Vitarish.Sea.Infrastructure.SearchProviders;
 /// </summary>
 internal sealed class SeaProjectsSearchProvider(SeaDbContext dbContext, IRequestContext requestContext) : ISearchIndexProvider
 {
-    public string IndexName => "sea.projects";
+    public const string IndexNameValue = "sea.projects";
+
+    public string IndexName => IndexNameValue;
     public SearchExactMatchPolicy ExactMatchPolicy => new()
     {
         IsExactMatchFirst = true,

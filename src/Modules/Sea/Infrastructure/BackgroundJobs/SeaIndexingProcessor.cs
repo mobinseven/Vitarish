@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Vitarish.Modules.Base.Core.BackgroundJobs;
 using Vitarish.Search.Application.Abstractions;
+using Vitarish.Sea.Infrastructure.SearchProviders;
 
 namespace Vitarish.Sea.Infrastructure.BackgroundJobs;
 
@@ -16,10 +17,10 @@ public class SeaIndexingProcessor(
 
     private static readonly string[] IndexNames =
     [
-        "sea.projects",
-        "sea.procedures",
-        "sea.events",
-        "sea.attachments"
+        SeaProjectsSearchProvider.IndexNameValue,
+        SeaProceduresSearchProvider.IndexNameValue,
+        SeaEventsSearchProvider.IndexNameValue,
+        SeaAttachmentsSearchProvider.IndexNameValue
     ];
 
     /// <summary>
