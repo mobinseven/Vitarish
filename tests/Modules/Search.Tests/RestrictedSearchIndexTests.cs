@@ -1,3 +1,5 @@
+using Elastic.Clients.Elasticsearch;
+using Elastic.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Vitarish.Requests.Application.Abstractions;
@@ -43,6 +45,31 @@ public sealed class RestrictedSearchIndexTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => index.IndexAsync(Index,
             [new SearchDocument { Id = "fixture", Title = "Fixture", TenantId = "other", Type = "fixture" }], default));
         policy.Verify(access => access.IsAllowedAsync(Tenant, RestrictedSearchOperation.Write, default), Times.Once);
+    }
+
+    [Fact]
+    public async Task RestrictedSearchRequestsLocationsWithoutLoadingEvidenceText()
+    {
+        var policy = new Mock<IRestrictedSearchIndexAccess>();
+        policy.SetupGet(access => access.IndexName).Returns(Index);
+        policy.Setup(access => access.IsAllowedAsync(Tenant, RestrictedSearchOperation.Read, default)).ReturnsAsync(true);
+        var invoker = new InMemoryRequestInvoker(
+            """{"hits":{"total":{"value":0,"relation":"eq"},"hits":[]}}"""u8.ToArray(), 200,
+            null, "application/json", new Dictionary<string, IEnumerable<string>> { ["x-elastic-product"] = ["Elasticsearch"] });
+        Uri? requestUri = null;
+        var settings = new ElasticsearchClientSettings(invoker).OnRequestCompleted(call => requestUri = call.Uri);
+        var services = Services();
+        services.AddSingleton(policy.Object);
+        services.AddSingleton(new ElasticsearchClient(settings));
+        await using var container = services.BuildServiceProvider();
+        await using var scope = container.CreateAsyncScope();
+        var index = scope.ServiceProvider.GetRequiredService<IRestrictedSearchIndex>();
+
+        var result = await index.SearchAsync(Index, "fixture", new SearchOptions(), default);
+
+        Assert.Empty(result.Items);
+        Assert.NotNull(requestUri);
+        Assert.Contains("_source_excludes=body,semanticText", Uri.UnescapeDataString(requestUri.Query));
     }
 
     private static IServiceCollection Services()
