@@ -22,6 +22,24 @@ env:
   PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT: production-browser-dependencies
 
 jobs:
+  runner_smoke:
+    name: CI VPS runner smoke test
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/use-dedicated-vps-for-main-validation' }}
+    runs-on: vps-ci
+    timeout-minutes: 3
+    steps:
+      - name: Verify runner execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: ${RUNNER_NAME}"
+          echo "OS: ${RUNNER_OS}"
+          echo "Architecture: ${RUNNER_ARCH}"
+          echo "Host: $(hostname)"
+          echo "User: $(id -un)"
+          uname -a
+          echo "VPS runner smoke test passed."
+
   # Select the persistent CI VPS only when it is online and idle; otherwise use GitHub-hosted runners.
   runner_availability:
     name: Select validation runner
