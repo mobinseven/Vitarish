@@ -22,6 +22,64 @@ env:
   PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT: production-browser-dependencies
 
 jobs:
+  runner_smoke:
+    name: CI VPS runner smoke test
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/use-dedicated-vps-for-main-validation' }}
+    runs-on: vps-ci
+    timeout-minutes: 3
+    steps:
+      - name: Verify runner execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: ${RUNNER_NAME}"
+          echo "OS: ${RUNNER_OS}"
+          echo "Architecture: ${RUNNER_ARCH}"
+          echo "Host: $(hostname)"
+          echo "User: $(id -un)"
+          uname -a
+          echo "VPS runner smoke test passed."
+
+  # Select the persistent CI VPS only when it is online and idle; otherwise use GitHub-hosted runners.
+  runner_availability:
+    name: Select validation runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+      - name: Prefer the CI VPS when it is online and idle
+        id: select
+        shell: bash
+        env:
+          CI_RUNNER_STATUS_TOKEN: ${{ secrets.CI_RUNNER_STATUS_TOKEN }}
+        run: |
+          set -euo pipefail
+          selected_runner="ubuntu-latest"
+
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" && "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            if [[ -z "${CI_RUNNER_STATUS_TOKEN:-}" ]]; then
+              echo "::warning::CI_RUNNER_STATUS_TOKEN is not configured; using ubuntu-latest."
+            elif curl --silent --show-error --fail --max-time 10 \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer ${CI_RUNNER_STATUS_TOKEN}" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners?per_page=100" \
+              --output "${RUNNER_TEMP}/ci-runners.json"; then
+              if jq --exit-status 'any(.runners[]?; .status == "online" and .busy == false and any(.labels[]?; .name == "ci-vps"))' "${RUNNER_TEMP}/ci-runners.json" >/dev/null; then
+                selected_runner="ci-vps"
+              else
+                echo "::notice::The ci-vps runner is offline, busy, or not registered; using ubuntu-latest."
+              fi
+            else
+              echo "::warning::Could not query GitHub runner availability; using ubuntu-latest."
+            fi
+          fi
+
+          echo "runner=${selected_runner}" >> "${GITHUB_OUTPUT}"
+          echo "Selected validation runner: ${selected_runner}"
+
+  # Pull requests, including forks, always use GitHub-hosted runners.
   changes:
     name: Detect affected consumers
     if: ${{ github.event.pull_request.draft != true }}
@@ -172,9 +230,9 @@ jobs:
 
   dotnet:
     name: .NET build and tests
-    needs: changes
+    needs: [changes, runner_availability]
     if: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.runner_availability.outputs.runner }}
     timeout-minutes: 30
     # A disposable database for the PostgreSQL-backed Authentication tests, which skip without it.
     services:
@@ -210,9 +268,9 @@ jobs:
 
   web:
     name: Web checks (${{ matrix.workspace }})
-    needs: changes
+    needs: [changes, runner_availability]
     if: ${{ needs.changes.outputs.web_matrix != '[]' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.runner_availability.outputs.runner }}
     timeout-minutes: 20
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -247,9 +305,9 @@ jobs:
 
   web_shared_tests:
     name: Shared Web typechecks, tests, and boundary checks
-    needs: changes
+    needs: [changes, runner_availability]
     if: ${{ needs.changes.outputs.web_all == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.runner_availability.outputs.runner }}
     timeout-minutes: 30
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -293,9 +351,9 @@ jobs:
 
   authentication_web:
     name: Shared authentication checks
-    needs: changes
+    needs: [changes, runner_availability]
     if: ${{ contains(needs.changes.outputs.filters, 'web_auth') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.runner_availability.outputs.runner }}
     timeout-minutes: 20
     defaults:
       run:
@@ -319,9 +377,9 @@ jobs:
 
   security:
     name: Architecture security baseline
-    needs: changes
+    needs: [changes, runner_availability]
     if: ${{ needs.changes.outputs.deployment == 'true' || needs.changes.outputs.security_tools == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.workflow == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.runner_availability.outputs.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
