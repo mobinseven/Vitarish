@@ -22,6 +22,7 @@ env:
   PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT: production-browser-dependencies
 
 jobs:
+  # Use the persistent CI VPS only for trusted main-branch runs; PRs, including forks, stay on GitHub-hosted runners.
   changes:
     name: Detect affected consumers
     if: ${{ github.event.pull_request.draft != true }}
@@ -174,7 +175,7 @@ jobs:
     name: .NET build and tests
     needs: changes
     if: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || (github.ref == 'refs/heads/main' && fromJSON('["self-hosted","linux","x64","ci-vps"]')) || 'ubuntu-latest' }}
     timeout-minutes: 30
     # A disposable database for the PostgreSQL-backed Authentication tests, which skip without it.
     services:
@@ -212,7 +213,7 @@ jobs:
     name: Web checks (${{ matrix.workspace }})
     needs: changes
     if: ${{ needs.changes.outputs.web_matrix != '[]' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || (github.ref == 'refs/heads/main' && fromJSON('["self-hosted","linux","x64","ci-vps"]')) || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -249,7 +250,7 @@ jobs:
     name: Shared Web typechecks, tests, and boundary checks
     needs: changes
     if: ${{ needs.changes.outputs.web_all == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || (github.ref == 'refs/heads/main' && fromJSON('["self-hosted","linux","x64","ci-vps"]')) || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -295,7 +296,7 @@ jobs:
     name: Shared authentication checks
     needs: changes
     if: ${{ contains(needs.changes.outputs.filters, 'web_auth') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || (github.ref == 'refs/heads/main' && fromJSON('["self-hosted","linux","x64","ci-vps"]')) || 'ubuntu-latest' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -321,7 +322,7 @@ jobs:
     name: Architecture security baseline
     needs: changes
     if: ${{ needs.changes.outputs.deployment == 'true' || needs.changes.outputs.security_tools == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.workflow == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || (github.ref == 'refs/heads/main' && fromJSON('["self-hosted","linux","x64","ci-vps"]')) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
