@@ -439,3 +439,7 @@ Use HeroUI's default rounded shape language and Tailwind radius utilities. Custo
 - Don't misuse warning for neutral emphasis or decoration; reserve it for genuine caution.
 - Don't allow floating controls to overlap content; add enough spacing or padding for close buttons, badges, and overlay actions.
 - Don't add hover or transition behavior to non-interactive content; reserve feedback for actual interactions.
+
+## Public marketing pages
+
+The public root and localized pages use stock HeroUI colors and component radii. English uses self-hosted Inter and Persian uses Ahang. A responsive 1200 px content area sits inside full-width section bands. The dark demonstration, consultation band and footer use the stock dark palette. The DARMAN wordmark carries the app's magenta. The Vitarish Green design export above applies to the other landing app routes.

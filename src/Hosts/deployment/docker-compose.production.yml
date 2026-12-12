@@ -75,6 +75,7 @@ services:
       Vitarish__Communications__Providers__SmsDotIr__LineNumber: ${VITARISH_PRODUCTION_SMS_LINE_NUMBER:?VITARISH_PRODUCTION_SMS_LINE_NUMBER is required}
       Vitarish__Communications__Providers__SmsDotIr__VerificationCodeTemplateId: ${VITARISH_PRODUCTION_SMS_VERIFICATION_TEMPLATE_ID:?VITARISH_PRODUCTION_SMS_VERIFICATION_TEMPLATE_ID is required}
       Vitarish__Communications__Providers__SmsDotIr__ReminderTemplateId: ${VITARISH_PRODUCTION_SMS_REMINDER_TEMPLATE_ID:?VITARISH_PRODUCTION_SMS_REMINDER_TEMPLATE_ID is required}
+      Vitarish__Communications__Notifications__ContactEmailRecipient: ${VITARISH_PRODUCTION_CONSULTATION_RECIPIENT:-}
       Vitarish__Communications__Providers__Smtp__Host: ${VITARISH_PRODUCTION_SMTP_HOST:?VITARISH_PRODUCTION_SMTP_HOST is required}
       Vitarish__Communications__Providers__Smtp__Port: ${VITARISH_PRODUCTION_SMTP_PORT:?VITARISH_PRODUCTION_SMTP_PORT is required}
       Vitarish__Communications__Providers__Smtp__EnableSsl: "true"
@@ -152,6 +153,7 @@ services:
     image: "${VITARISH_PRODUCTION_LANDING_WEB_IMAGE:?VITARISH_PRODUCTION_LANDING_WEB_IMAGE is required}"
     environment:
       VITARISH_LOCALE_COOKIE_DOMAIN: ${VITARISH_PRODUCTION_SITE_DOMAIN:?VITARISH_PRODUCTION_SITE_DOMAIN is required}
+      VITARISH_CONSULTATION_RECIPIENT: ${VITARISH_PRODUCTION_CONSULTATION_RECIPIENT:-}
       # Server-rendered public content calls Main through the trusted HTTPS ingress.
       VITARISH_API_PROXY_TARGET: https://${VITARISH_PRODUCTION_LANDING_HOST:?VITARISH_PRODUCTION_LANDING_HOST is required}
       VITARISH_SIGN_IN_URL: https://${VITARISH_PRODUCTION_SIGN_IN_SUBDOMAIN:?VITARISH_PRODUCTION_SIGN_IN_SUBDOMAIN is required}.${VITARISH_PRODUCTION_SITE_DOMAIN:?VITARISH_PRODUCTION_SITE_DOMAIN is required}

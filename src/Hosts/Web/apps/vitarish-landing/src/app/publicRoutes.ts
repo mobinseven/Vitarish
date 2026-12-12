@@ -2,7 +2,7 @@ import { supportedLocales, type SupportedLocale } from "@vitarish/localization";
 import { LandingRoutes } from "./routes";
 
 export const publicSiteOrigin = "https://vitarish.com";
-export const publicPages = ["home", "platform", "capabilities", "about", "contact"] as const;
+export const publicPages = ["home", "platform", "solutions", "about", "purpose", "contact"] as const;
 export type PublicPage = (typeof publicPages)[number];
 export const publicPathHeader = "x-vitarish-public-path";
 
@@ -20,4 +20,11 @@ export function publicRoute(path: string | null) {
 
 export function isPublicSitePath(path: string | null) {
   return path === LandingRoutes.Home || publicRoute(path) !== null;
+}
+
+const formerCapabilitiesSection = "capabilities";
+
+export function formerPublicRoute(path: string) {
+  const locale = supportedLocales.find((candidate) => path === `/${candidate}/${formerCapabilitiesSection}`);
+  return locale ? publicHref(locale, "platform") : null;
 }

@@ -1,8 +1,9 @@
+import { scenarios } from "../../apps/vitarish-landing/src/features/public-site/scenarios";
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { LandingRoutes } from "../../apps/vitarish-landing/src/app/routes";
 import { navigationTransitionDocument } from "../../shared/ui/src/navigation/transitionContract";
-import { publicHref } from "../../apps/vitarish-landing/src/app/publicRoutes";
+import { publicHref, publicPages, publicSiteOrigin } from "../../apps/vitarish-landing/src/app/publicRoutes";
 import { teamCopy, teamSection } from "../../apps/vitarish-landing/src/features/public-site/teamCopy";
 import { publicCopy } from "../../apps/vitarish-landing/src/features/public-site/copy";
 import { catalogs } from "../../apps/vitarish-landing/src/localization/messages";
@@ -27,36 +28,53 @@ test.describe.configure({ mode: "parallel" });
 
 for (const locale of supportedLocales) {
   test(`${scenario} ${locale} front-door`, async ({ context, page }, testInfo) => {
-    // The front door asks for no data, so every mock scenario renders the same page.
-    test.skip(scenario !== readyScenario, "The front door renders the same in every mock scenario.");
+    test.skip(scenario !== readyScenario, "Public pages render the same in every mock scenario.");
     const origin = new URL(testInfo.project.use.baseURL ?? "").origin;
     await context.addCookies([{ name: localeCookieName, value: locale, url: origin }]);
+    const steps = path.join(outputRoot, scenario, `${locale}-${testInfo.project.name}`, "mock-landing");
+    const alternateLocale = supportedLocales.find((candidate) => candidate !== locale)!;
 
     await page.goto(frontDoorPath, { waitUntil: "load" });
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-    await page.waitForLoadState("networkidle");
-    await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(locale));
-    await expect(page.getByRole("navigation", { name: publicCopy[locale].navigation }).getByRole("link", { name: publicCopy[locale].pages.platform.label })).toHaveAttribute("href", publicHref(locale, "platform"));
-
-    // The mock server runs in development mode; keep the framework's development indicator out of the captures.
-    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
-    await page.waitForTimeout(settleDelayMilliseconds);
-
-    await page.screenshot({
-      fullPage: true,
-      path: path.join(outputRoot, scenario, `${locale}-${testInfo.project.name}`, "mock-landing", "01-front-door.png"),
-    });
+    await expect(page.getByRole("heading", { level: 1, name: publicCopy[locale].pages.home.title })).toBeVisible();
+    const header = page.getByRole("banner");
     const platform = publicCopy[locale].pages.platform;
-    await page.getByRole("navigation", { name: publicCopy[locale].navigation }).getByRole("link", { name: platform.label }).click();
-    await expect(page).toHaveURL(new URL(publicHref(locale, "platform"), origin).toString());
-    await expect(page.getByRole("heading", { level: 1, name: platform.title })).toBeVisible();
+    const platformMenu = header.getByRole("button", { name: platform.label, exact: true });
+    if (await platformMenu.isVisible()) {
+      await platformMenu.click();
+      await page.getByRole("menuitem", { name: publicCopy[locale].explore }).click();
+    } else {
+      await header.getByRole("button", { name: publicCopy[locale].navigation }).click();
+      await page.getByRole("dialog").getByRole("link", { name: platform.label, exact: true }).click();
+    }
+    await expect(page).toHaveURL(new URL(publicHref(locale, "platform"), origin).href);
 
-    const alternateLocale = supportedLocales.find((candidate) => candidate !== locale)!;
+    for (const [index, section] of publicPages.entries()) {
+      const currentPath = publicHref(locale, section);
+      await page.goto(currentPath, { waitUntil: "load" });
+      await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(locale));
+      await expect(page.getByRole("heading", { level: 1, name: publicCopy[locale].pages[section].title })).toBeVisible();
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new URL(currentPath, publicSiteOrigin).href);
+      await expect(page.getByRole("link", { name: catalogs[locale].landing.header.languageTooltip })).toHaveAttribute("href", publicHref(alternateLocale, section));
+      await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await page.screenshot({ fullPage: true, path: path.join(steps, `public-${index + 1}-${section}.png`) });
+      if (section === "home") {
+        const demo = scenarios[locale];
+        await page.getByRole("button", { name: demo.examples[1][0], exact: true }).click();
+        await expect(page.getByText(demo.examples[1][2][0], { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: demo.after, exact: true }).click();
+        await expect(page.getByText(demo.examples[2][2][1], { exact: true })).toBeVisible();
+        await page.locator("#voice").screenshot({ path: path.join(steps, "voice-example.png") });
+      }
+    }
+
     await page.getByRole("link", { name: catalogs[locale].landing.header.languageTooltip }).click();
-    await expect(page).toHaveURL(new URL(publicHref(alternateLocale, "platform"), origin).toString());
+    await expect(page).toHaveURL(new URL(publicHref(alternateLocale, "contact"), origin).href);
     await expect(page.locator("html")).toHaveAttribute("lang", alternateLocale);
     await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(alternateLocale));
-    await expect(page.getByRole("heading", { level: 1, name: publicCopy[alternateLocale].pages.platform.title })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: publicCopy[alternateLocale].pages.contact.title })).toBeVisible();
   });
 }
 
@@ -69,7 +87,7 @@ for (const locale of supportedLocales) {
     await page.goto(LandingRoutes.Home, { waitUntil: "load" });
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     await page.locator(transitionSelector).waitFor({ state: "hidden" });
-    await page.getByRole("main").getByRole("link", { name: text.purpose.readMore }).click();
+    await page.goto(LandingRoutes.Purpose, { waitUntil: "load" });
     await expect(page).toHaveURL(new URL(LandingRoutes.Purpose, origin).toString(), { timeout: 60_000 });
     await page.waitForLoadState("networkidle");
     await page.locator(transitionSelector).waitFor({ state: "hidden" });
