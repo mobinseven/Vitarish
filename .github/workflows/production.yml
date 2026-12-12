@@ -25,7 +25,7 @@ jobs:
   changes:
     name: Detect affected consumers
     if: ${{ github.event.pull_request.draft != true }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -54,24 +54,6 @@ jobs:
       full_suite: ${{ steps.matrix.outputs.full_suite }}
       readiness_path: ${{ steps.matrix.outputs.readiness_path }}
     steps:
-      - name: Ensure Git is available before checkout
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v git >/dev/null; then
-            elevate=()
-            if (( EUID != 0 )); then elevate=(sudo -n); fi
-            if command -v apt-get >/dev/null; then
-              "${elevate[@]}" apt-get -o Acquire::Retries=3 update
-              "${elevate[@]}" apt-get install -y --no-install-recommends git
-            elif command -v dnf >/dev/null; then
-              "${elevate[@]}" dnf install -y git
-            else
-              echo "::error::Install Git on the ci-vps runner before checkout."
-              exit 1
-            fi
-          fi
-          git --version
       - uses: actions/checkout@v4
         with:
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
@@ -192,7 +174,7 @@ jobs:
     name: .NET build and tests
     needs: changes
     if: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     # A disposable database for the PostgreSQL-backed Authentication tests, which skip without it.
     services:
@@ -230,7 +212,7 @@ jobs:
     name: Web checks (${{ matrix.workspace }})
     needs: changes
     if: ${{ needs.changes.outputs.web_matrix != '[]' }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -267,7 +249,7 @@ jobs:
     name: Shared Web typechecks, tests, and boundary checks
     needs: changes
     if: ${{ needs.changes.outputs.web_all == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -313,7 +295,7 @@ jobs:
     name: Shared authentication checks
     needs: changes
     if: ${{ contains(needs.changes.outputs.filters, 'web_auth') }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
@@ -339,7 +321,7 @@ jobs:
     name: Architecture security baseline
     needs: changes
     if: ${{ needs.changes.outputs.deployment == 'true' || needs.changes.outputs.security_tools == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.workflow == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -368,7 +350,7 @@ jobs:
     name: Prepare production browser dependencies
     needs: changes
     if: ${{ (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]') }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
@@ -395,7 +377,7 @@ jobs:
     name: Required CI checks
     if: ${{ always() }}
     needs: [changes, dotnet, web, web_shared_tests, authentication_web, security, production_browser_dependencies]
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Fail when an executed check failed
@@ -413,7 +395,7 @@ jobs:
     name: Publish affected SHA images
     needs: [changes]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.image_matrix != '[]' && !cancelled() }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -475,7 +457,7 @@ jobs:
     name: Deploy affected production services
     needs: [changes, required, publish, production_browser_dependencies]
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && needs.production_browser_dependencies.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
-    runs-on: [self-hosted, Linux, X64, ci-vps]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: production
     permissions:
