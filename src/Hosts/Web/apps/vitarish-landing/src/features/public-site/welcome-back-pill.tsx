@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useAuthSession } from "@vitarish/auth";
 import { useLocalizedText } from "@vitarish/localization";
 import { FaIcon } from "@vitarish/ui";
@@ -14,7 +13,7 @@ export function WelcomeBackPill() {
 
   const name = displayProfile.givenName;
   return (
-    <Link
+    <a
       href={LandingRoutes.PlatformHome}
       className="ms-3 inline-flex items-center gap-2 rounded-full border border-default bg-surface px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
     >
@@ -22,6 +21,6 @@ export function WelcomeBackPill() {
       <span aria-hidden="true" className="text-muted">·</span>
       <span>{t("frontDoor.goHome")}</span>
       <FaIcon icon="arrow-right" aria-hidden="true" className="rtl:-scale-x-100" />
-    </Link>
+    </a>
   );
 }

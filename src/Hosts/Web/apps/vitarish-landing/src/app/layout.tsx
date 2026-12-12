@@ -6,6 +6,7 @@ import { ContentSecurityPolicyNonceMeta, contentSecurityPolicyNonce } from "@vit
 import { ThemePaletteClassScript, brutalismThemePaletteClasses } from "@vitarish/ui/theme-palette";
 import { NavigationTransitionDocument, navigationTransitionDocument } from "@vitarish/ui/navigation-document";
 import { LandingRoutes } from "./routes";
+import { isPublicSitePath, publicPathHeader, publicRoute } from "./publicRoutes";
 import { AppProviders } from "../components/providers/AppProviders";
 import { getMessages } from "../localization";
 import { applicationFontVariables } from "./fonts";
@@ -31,6 +32,9 @@ export default async function RootLayout({
 }) {
   const headerStore = await headers();
   const nonce = contentSecurityPolicyNonce(headerStore);
+  const path = headerStore.get(publicPathHeader);
+  const publicSite = isPublicSitePath(path);
+  const selectedLocale = publicRoute(path)?.locale;
 
   return (
     <>
@@ -40,14 +44,15 @@ export default async function RootLayout({
         <ThemePaletteClassScript classes={brutalismThemePaletteClasses} nonce={nonce} />
       </head>
       <I18nAppLayout
+        selectedLocale={selectedLocale}
         cookieHeader={headerStore.get("cookie")}
         acceptLanguageHeader={headerStore.get("accept-language")}
         getMessages={getMessages}
         htmlClassName={applicationFontVariables}
         bodyClassName="bg-background text-foreground"
       >
-        <NavigationTransitionDocument nonce={nonce} signInHref={LandingRoutes.SignIn} homeHref={LandingRoutes.Home} />
-        <div {...{ [navigationTransitionDocument.contentAttribute]: "" }} inert suppressHydrationWarning>
+        {!publicSite && <NavigationTransitionDocument nonce={nonce} signInHref={LandingRoutes.SignIn} homeHref={LandingRoutes.Home} />}
+        <div {...{ [navigationTransitionDocument.contentAttribute]: "" }} inert={!publicSite} suppressHydrationWarning>
         <AppProviders nonce={nonce}>
           <CentralAuthenticationSessionRenewal />
           {children}
