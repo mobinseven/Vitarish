@@ -89,7 +89,7 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
             <img className={styles.darkImage} src="/brand/mark-light.svg" alt="" />
           </div>}
           <h1>{content.title}</h1>
-          <p>{content.description}</p>
+          {page !== "home" && <p>{content.description}</p>}
           {page === "home" && <div className={styles.actions}>
             <Action label={copy.explore} href={publicHref(locale, "platform")} icon="layer-group" primary />
           </div>}
