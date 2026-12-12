@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, Disclosure, Tooltip } from "@heroui/react";
-import { ChainOfThought, ChatMessage, ChatMessageActions } from "@heroui-pro/react";
+import { Button, Tooltip } from "@heroui/react";
+import { AgentProgress, ChatMessage, ChatMessageActions } from "@heroui-pro/react";
 import { AgentTurnActivityStep, type ActiveTurnProvisionalAnswer } from "@vitarish/intelligence";
 import { FaIcon } from "@vitarish/ui";
 import { useLocalizedText } from "../../localization";
@@ -28,28 +28,44 @@ export function AssistantTurnActivity({ steps }: { steps: readonly AgentTurnActi
   };
   const title = t("clinic.operationsAssistant.activity.title");
   const latest = steps.at(-1);
+  const current = t("clinic.operationsAssistant.activity.current");
+  const previous = t("clinic.operationsAssistant.activity.previous");
   return (
-    <ChainOfThought isStreaming>
-      <Disclosure.Heading>
-        <Tooltip>
-          <Button slot="trigger" size="sm" variant="ghost">
-            <FaIcon icon="list-check" aria-hidden="true" />
-            {title}
-          </Button>
-          <Tooltip.Content>{title}</Tooltip.Content>
-        </Tooltip>
-      </Disclosure.Heading>
-      <p role="status" aria-atomic="true" className="text-sm text-muted">
-        {latest === undefined ? null : labels[latest]}
-      </p>
-      <ChainOfThought.Content>
-        <ChainOfThought.Steps role="list">
-          {steps.map((step, index) => (
-            <ChainOfThought.Step key={index} role="listitem" label={labels[step]} children={null} />
-          ))}
-        </ChainOfThought.Steps>
-      </ChainOfThought.Content>
-    </ChainOfThought>
+    <AgentProgress status="running" defaultExpanded={false}>
+      {({ isExpanded }) => (
+        <>
+          <Tooltip>
+            <AgentProgress.Header aria-label={title}>
+              <AgentProgress.Title>
+                <FaIcon icon="list-check" className="me-2" aria-hidden="true" />
+                {title}
+              </AgentProgress.Title>
+              <AgentProgress.Indicator />
+            </AgentProgress.Header>
+            <Tooltip.Content>{title}</Tooltip.Content>
+          </Tooltip>
+          {!isExpanded && (
+            <p role="status" aria-atomic="true" className="text-sm text-muted">
+              {latest === undefined ? null : labels[latest]}
+            </p>
+          )}
+          <AgentProgress.Content>
+            <AgentProgress.List statusLabel={({ status }) => status === "active" ? current : previous}>
+              {steps.map((step, index) => (
+                <AgentProgress.Task key={index} status={index === steps.length - 1 ? "active" : "complete"}>
+                  <AgentProgress.TaskIndicator>
+                    {({ status }) => status === "active"
+                      ? <FaIcon icon="spinner" className="motion-safe:animate-spin" aria-hidden="true" />
+                      : <FaIcon icon="check" aria-hidden="true" />}
+                  </AgentProgress.TaskIndicator>
+                  <AgentProgress.TaskTitle>{labels[step]}</AgentProgress.TaskTitle>
+                </AgentProgress.Task>
+              ))}
+            </AgentProgress.List>
+          </AgentProgress.Content>
+        </>
+      )}
+    </AgentProgress>
   );
 }
 
