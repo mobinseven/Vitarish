@@ -20,3 +20,7 @@
 @media(max-width:640px){.nodes {grid-template-columns:1fr;padding-block:1rem}.nodes::before{display:none}.node {flex-direction:row}}
 @media(prefers-reduced-motion:no-preference){.scene {animation:appear .35s ease-out}.node {animation:appear .4s .12s both}.answer {animation:appear .4s .24s both}}
 @keyframes appear {from{opacity:0;transform:translateY(.4rem)}to{opacity:1;transform:none}}
+
+.inner.inner > p, .answer.answer p, .inner summary { color: color-mix(in srgb, var(--foreground) 70%, var(--background)); font-size: 1rem; font-weight: 400; }
+.scene { margin-block-end: 1rem; }
+.inner details { margin-top: .5rem; }

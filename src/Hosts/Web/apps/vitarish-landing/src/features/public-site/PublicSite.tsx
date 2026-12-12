@@ -17,27 +17,12 @@ import { VoiceDemo } from "./VoiceDemo";
 import styles from "./public-site.module.css";
 
 const consultationEmail = "info@vitarish.com";
-const problemIcons = ["file-lines", "magnifying-glass", "list-check", "people-group", "calendar-days", "layer-group"];
 
 function Action({ label, href, icon, primary }: { label: string; href: string; icon: string; primary?: boolean }) {
-  return <a href={href} title={label} className={buttonVariants({ variant: primary ? "primary" : "outline", size: "lg" })}>
+  return <a href={href} className={buttonVariants({ variant: primary ? "primary" : "outline", size: "lg" })}>
     <i className={`fa-light fa-${icon}`} aria-hidden="true" />
     {label}
   </a>;
-}
-
-function CardGrid({ topics, icons = [] }: { topics: readonly (readonly [string, string])[]; icons?: string[] }) {
-  return (
-    <div className={styles.grid}>
-      {topics.map(([title, description], index) => (
-        <Card className={styles.card} key={title}>
-          {icons[index] && <i className={`fa-light fa-${icons[index]} ${styles.cardIcon}`} aria-hidden="true" />}
-          <h3>{title}</h3>
-          <p>{description}</p>
-        </Card>
-      ))}
-    </div>
-  );
 }
 
 export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; page: PublicPage; nonce?: string }) {
@@ -63,8 +48,8 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
       <h3 className={styles.darmanName} lang="en">DARMAN</h3>
       <p>{copy.darman}</p>
       <div className={styles.actions}>
-        <Link href={LandingRoutes.Darman}>{copy.darmanLink}</Link>
-        {onboardingUrl && <Link href={onboardingUrl}>{landing.apps.practice.open}</Link>}
+        <a data-theme="light" className={buttonVariants({ variant: "secondary" })} href={LandingRoutes.Darman}>{copy.darmanLink}</a>
+        {onboardingUrl && <a className={styles.openClinic} href={onboardingUrl}>{landing.apps.practice.open}</a>}
       </div>
     </Card>
   );
@@ -106,8 +91,7 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
           <h1>{content.title}</h1>
           <p>{content.description}</p>
           {page === "home" && <div className={styles.actions}>
-            <Action label={copy.consult} href={contact} icon="calendar-days" primary />
-            <Action label={copy.explore} href={publicHref(locale, "platform")} icon="layer-group" />
+            <Action label={copy.explore} href={publicHref(locale, "platform")} icon="layer-group" primary />
           </div>}
         </div>
         {page === "home" && <>
@@ -115,7 +99,15 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
           <section aria-labelledby="everyday-work" className={`${styles.band} ${styles.alternate}`}>
             <div className={styles.container}>
               <h2 id="everyday-work">{copy.problemsTitle}</h2>
-              <CardGrid topics={copy.problems} icons={problemIcons} />
+              <ul className={styles.comparisons}>
+                {copy.problems.map(([problem, solution]) => (
+                  <li key={problem}>
+                    <span><i aria-hidden="true" className="fa-regular fa-circle-minus" />{problem}</span>
+                    <i aria-hidden="true" className="fa-regular fa-arrow-right" />
+                    <strong><i aria-hidden="true" className="fa-regular fa-circle-check" />{solution}</strong>
+                  </li>
+                ))}
+              </ul>
             </div>
           </section>
           <section aria-labelledby="specialized-work" className={styles.band}>
@@ -160,14 +152,14 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
             <Link className={styles.brand} href={home} aria-label={landing.editorial.home}>
               <img src="/Master-Hel-Logotype-®.svg" alt="" />
             </Link>
-            <p>{copy.pages.home.description}</p>
+            <p>{copy.footerDescription}</p>
           </div>
           <nav className={styles.footerNav} aria-label={copy.footerNavigation}>
             {publicPages.filter((key) => key !== "home").map((key) => <div key={key}>{pageLink(key)}</div>)}
             <Link href={LandingRoutes.Darman}>{copy.darmanLink}</Link>
           </nav>
           <div className={styles.footerContact}>
-            <strong>VORN</strong>
+            <strong>{copy.pages.contact.label}</strong>
             <Link href={`mailto:${consultationEmail}`}>{consultationEmail}</Link>
             <Link href={LandingRoutes.SignIn}>{copy.signIn}</Link>
           </div>
