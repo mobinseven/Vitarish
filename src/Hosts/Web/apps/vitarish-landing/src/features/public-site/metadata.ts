@@ -47,7 +47,7 @@ export function publicStructuredData(locale: SupportedLocale, page: PublicPage):
   const mainEntity = page === "about" || page === "contact" || page === "purpose" ? publisher
     : { "@id": page === "solutions" ? darmanId : platformId };
   const graph = [
-    { "@type": "Organization", "@id": organizationId, name: "VORN", alternateName: "Vanguards of Rationalist Networks", foundingDate: "2019", url: pageUrl(locale, "about") },
+    { "@type": "Organization", "@id": organizationId, name: "Vitarish", alternateName: "ویتاریش", url: pageUrl(locale, "about") },
     { "@type": "WebSite", "@id": websiteId, name: "Vitarish", url: publicSiteOrigin, publisher, inLanguage: supportedLocales },
     { "@type": "SoftwareApplication", "@id": platformId, name: "Vitarish", description: copy.pages.platform.description, url: pageUrl(locale, "platform"), publisher },
     ...((page === "home" || page === "solutions") ? [

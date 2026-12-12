@@ -1,8 +1,8 @@
 # Vitarish public site
 
-Vitarish builds AI assistants for professional teams. The public site explains how real-time speech can become permission-aware actions, when to configure the Vitarish platform, and when VORN can build a specialized application around a workflow. The home voice demonstration uses a scripted scenario so visitors can see the steps before requesting a consultation.
+Vitarish builds AI assistants for professional teams. The public site explains how real-time speech can become permission-aware actions, when to configure the Vitarish platform, and when Vitarish can build a specialized application around a workflow. The home voice demonstration uses a scripted scenario so visitors can see the steps before requesting a consultation.
 
-DARMAN is the public example of a specialized application. The home and solutions pages link to its website and show the practice onboarding link when its destination is configured. The About page describes VORN’s work since 2019 and introduces Younes Maleki and Farzad Motallebizaade. The Contact page provides the consultation form and a Vitarish email address.
+DARMAN is the public example of a specialized application. The home and solutions pages link to its website and show the practice onboarding link when its destination is configured. The About page describes Vitarish’s work since 2019 and introduces Younes Maleki and Farzad Motallebizaade. The Contact page provides the consultation form and a Vitarish email address.
 
 ## Public routes
 
