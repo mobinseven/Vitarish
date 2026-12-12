@@ -1,4 +1,4 @@
-import { Cairo, IBM_Plex_Mono, Michroma } from "next/font/google";
+import { Cairo, IBM_Plex_Mono, Inter, Michroma } from "next/font/google";
 
 export const michroma = Michroma({
   display: "swap",
@@ -19,6 +19,8 @@ export const cairo = Cairo({
   subsets: ["arabic"],
   variable: "--font-cairo",
 });
+
+export const inter = Inter({ display: "swap", subsets: ["latin"], variable: "--font-inter" });
 
 export const applicationFontVariables = [
   michroma.variable,

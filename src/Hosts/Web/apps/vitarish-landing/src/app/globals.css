@@ -1,118 +1,13 @@
 @import "tailwindcss" source(none);
 @import "@heroui/styles";
 @import "@heroui-pro/react/css";
-@import "@heroui-pro/react/themes/brutalism";
+@import "./theme.css";
 @import "@vitarish/ui/layout.css";
 @import "@vitarish/ui/typography.css";
 
 @source "../";
 @source "../../../../shared/ui/src/**/*.{ts,tsx}";
 @source "../../../../shared/contents/src/**/*.{ts,tsx}";
-
-/*
- * HeroUI Pro Theme: "Vitarish Green" saved design system (Brutalism base).
- * The palette class is applied from the next-themes mode by
- * ThemePaletteClassScript; keep these selectors in sync with
- * brutalismThemePaletteClasses in @vitarish/ui/theme-palette.
- * Michroma (LTR) and Cairo (RTL headings) are loaded through next/font in ./fonts.ts; Ahang (RTL
- * text) comes from @vitarish/ui/typography.css.
- */
-
-.brutalism-light,
-[data-theme="brutalism-light"],
-.brutalism-dark,
-[data-theme="brutalism-dark"] {
-  /* Border Width */
-  --border-width-field: 0px;
-  --field-border-width: 0px;
-
-  /* Spacing */
-  --spacing: 0.28125rem;
-
-  /* Font */
-  --font-sans: var(--font-michroma), sans-serif;
-  --font-heading: var(--font-michroma), sans-serif;
-  --font-mono: var(--font-ibm-plex-mono);
-
-  /* Letter Spacing */
-  --tracking-tighter: 0.01em;
-  --tracking-tight: 0.035em;
-  --tracking-normal: 0.06em;
-  --tracking-wide: 0.085em;
-  --tracking-wider: 0.11em;
-  --tracking-widest: 0.16em;
-
-  /* Misc */
-  --disabled-opacity: 0.15;
-
-  /* Font Sizes */
-  --text-xs: 0.9375rem;
-  --text-xs--line-height: calc(1 / 0.9375);
-  --text-sm: 1.0625rem;
-  --text-sm--line-height: calc(1.25 / 1.0625);
-  --text-base: 1.1875rem;
-  --text-base--line-height: calc(1.5 / 1.1875);
-  --text-lg: 1.375rem;
-  --text-lg--line-height: calc(1.75 / 1.375);
-  --text-xl: 1.5625rem;
-  --text-xl--line-height: calc(1.75 / 1.5625);
-  --text-2xl: 1.8125rem;
-  --text-2xl--line-height: calc(2 / 1.8125);
-  --text-3xl: 2.25rem;
-  --text-3xl--line-height: calc(2.25 / 2.25);
-  --text-4xl: 2.75rem;
-  --text-4xl--line-height: calc(2.5 / 2.75);
-  --text-5xl: 3.75rem;
-  --text-6xl: 4.5rem;
-  --text-7xl: 5.5rem;
-  --text-8xl: 7.5rem;
-  --text-9xl: 10rem;
-}
-
-.brutalism-light,
-[data-theme="brutalism-light"] {
-  /* Owner-approved purple for upcoming product chips. */
-  --chroma-tertiary: oklch(48% 0.16 305);
-  /* Theme Colors */
-  --background: var(--white);
-  --accent: var(--color-lime-300, #BBF451);
-  --accent-foreground: var(--eclipse);
-  --success: oklch(73.29% 0.1935 135.56);
-  --success-foreground: var(--white);
-  --warning: var(--color-yellow-400, #FDC700);
-  --warning-foreground: var(--white);
-  --danger: oklch(65.32% 0.2328 10.49);
-
-  /* Shadows */
-  --overlay-shadow: 0 1px 4px 0 rgba(0, 0, 0, 0.04), 0 -2px 6px 0 rgba(0, 0, 0, 0.02), 0 6px 14px 0 rgba(0, 0, 0, 0.05);
-
-  /* Design Theme */
-  --brutalism-font-body: var(--font-michroma), sans-serif;
-  --brutalism-font-display: var(--font-michroma), sans-serif;
-}
-
-.brutalism-dark,
-[data-theme="brutalism-dark"] {
-  color-scheme: dark;
-  --chroma-tertiary: oklch(76% 0.14 305);
-  /* Theme Colors */
-  /* Owner choice (2026-10-24): the dark page takes the light theme's ink, the colour of its inverted footer. */
-  --background: var(--eclipse);
-  --accent: var(--color-lime-300, #BBF451);
-  --accent-foreground: var(--eclipse);
-  --success: oklch(73.29% 0.1935 135.56);
-  --success-foreground: var(--white);
-  --warning: var(--color-yellow-400, #FDC700);
-  --warning-foreground: var(--white);
-  --danger: oklch(59.40% 0.1967 9.38);
-
-  /* Shadows */
-  --overlay-shadow: 0 0 1px 0 rgba(255, 255, 255, 0.15) inset;
-
-  /* Design Theme */
-  --brutalism-font-body: var(--font-michroma), sans-serif;
-  --brutalism-font-display: var(--font-michroma), sans-serif;
-}
 
 @layer base {
   :where(h1, h2, h3, h4, h5, h6, [role="heading"]) {

@@ -16,6 +16,7 @@ import {
 import type { PurposePageContent } from "../../features/purpose/PurposePage";
 import { PurposePage } from "../../features/purpose/PurposePage";
 import { LandingRoutes } from "../routes";
+import { publicMetadata } from "../../features/public-site/metadata";
 import { catalogs } from "../../localization/messages";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -27,6 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const text = catalogs[locale].landing.purpose;
   const content = await loadPurposePageContent(headerStore, locale);
   return {
+    alternates: publicMetadata(locale, "purpose").alternates,
     title: content?.title ?? text.title,
     description: content ? (content.seoDescription ?? undefined) : text.description,
   };
