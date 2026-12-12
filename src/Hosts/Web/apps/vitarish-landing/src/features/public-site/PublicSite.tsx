@@ -60,8 +60,8 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
       <header className={styles.header}>
         <div className={`${styles.container} ${styles.headerInner}`}>
           <Link className={styles.brand} href={home} aria-label={landing.editorial.home}>
-            <img className={styles.lightImage} src="/Master-Hel-Logotype-Dark-Â®.svg" alt="" />
-            <img className={styles.darkImage} src="/Master-Hel-Logotype-Â®.svg" alt="" />
+            <img className={styles.lightImage} src="/Master-Hel-Logotype-Dark-®.svg" alt="" />
+            <img className={styles.darkImage} src="/Master-Hel-Logotype-®.svg" alt="" />
           </Link>
           <nav className={styles.desktopNav} aria-label={copy.navigation}>
             <PublicMenu label={copy.pages.platform.label} links={[menuLink("platform", copy.explore), menuLink("purpose")]} />
@@ -150,7 +150,7 @@ export function PublicSite({ locale, page, nonce }: { locale: SupportedLocale; p
         <div className={`${styles.container} ${styles.footerInner}`}>
           <div>
             <Link className={styles.brand} href={home} aria-label={landing.editorial.home}>
-              <img src="/Master-Hel-Logotype-Â®.svg" alt="" />
+              <img src="/Master-Hel-Logotype-®.svg" alt="" />
             </Link>
             <p>{copy.footerDescription}</p>
           </div>
