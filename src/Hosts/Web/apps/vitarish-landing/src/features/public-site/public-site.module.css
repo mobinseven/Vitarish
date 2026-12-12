@@ -1,0 +1,170 @@
+:global(html[dir="ltr"]) .site {
+  --font-sans: system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --brutalism-font-body: var(--font-sans);
+  --brutalism-font-display: var(--font-sans);
+  font-family: var(--font-sans);
+}
+
+.site {
+  font-size: 1rem;
+  line-height: 1.65;
+  letter-spacing: normal;
+}
+
+.container {
+  width: min(100% - 2rem, 70rem);
+  margin-inline: auto;
+}
+
+.header, .footer {
+  background: var(--surface);
+}
+
+.header {
+  border-block-end: 1px solid var(--border);
+}
+
+.footer {
+  border-block-start: 1px solid var(--border);
+}
+
+.headerInner, .footerInner, .nav, .controls, .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.headerInner, .footerInner {
+  padding-block: 1rem;
+}
+
+.headerInner {
+  justify-content: space-between;
+}
+
+.brand {
+  flex-shrink: 0;
+}
+
+.nav a, .controls a, .footer a {
+  font-family: var(--font-sans);
+  text-transform: none;
+  font-size: 0.9375rem;
+}
+
+.nav a[aria-current="page"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding-block: clamp(2.5rem, 6vw, 5rem);
+}
+
+.intro {
+  display: grid;
+  gap: 1.5rem;
+  padding-block-end: 1rem;
+}
+
+.site h1, .site h2, .site h3 {
+  font-family: var(--font-sans);
+  text-transform: none;
+}
+
+.intro h1 {
+  max-inline-size: 24ch;
+  font-size: clamp(2rem, 4.2vw, 3rem);
+  font-weight: 700;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.intro p {
+  max-inline-size: 65ch;
+  font-size: 1.125rem;
+}
+
+.intro p, .surface p, .questions dd {
+  color: var(--muted);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+.surface {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.875rem;
+  padding: 1.5rem;
+}
+
+.capabilities {
+  display: grid;
+  gap: 1rem;
+}
+
+.capabilities h2, .surface h2, .surface h3 {
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.questions {
+  display: grid;
+  gap: 1rem;
+}
+
+.questions dt {
+  font-weight: 650;
+}
+
+@media (max-width: 46rem) {
+  .nav {
+    flex-basis: 100%;
+    order: 1;
+    gap: 0.75rem;
+  }
+
+  .controls {
+    gap: 0.5rem;
+  }
+}
+
+.teamGrid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+}
+
+.teamMember {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.teamMember h3 {
+  font-weight: 650;
+}
+
+.portrait {
+  width: 6.5rem;
+  height: 6.5rem;
+  object-fit: cover;
+  flex: none;
+  border-radius: var(--radius-lg);
+}
+
+.bio {
+  margin-block-start: 0.5rem;
+}

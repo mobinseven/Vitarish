@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { LandingRoutes } from "../../apps/vitarish-landing/src/app/routes";
 import { navigationTransitionDocument } from "../../shared/ui/src/navigation/transitionContract";
+import { publicHref } from "../../apps/vitarish-landing/src/app/publicRoutes";
+import { teamCopy, teamSection } from "../../apps/vitarish-landing/src/features/public-site/teamCopy";
+import { publicCopy } from "../../apps/vitarish-landing/src/features/public-site/copy";
 import { catalogs } from "../../apps/vitarish-landing/src/localization/messages";
 import {
   landingMockApp,
@@ -32,8 +35,9 @@ for (const locale of supportedLocales) {
     await page.goto(frontDoorPath, { waitUntil: "load" });
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     await page.waitForLoadState("networkidle");
-    // Capture the usable page after its shared navigation readiness has settled.
-    await page.locator(transitionSelector).waitFor({ state: "hidden" });
+    await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(locale));
+    await expect(page.getByRole("navigation", { name: publicCopy[locale].navigation }).getByRole("link", { name: publicCopy[locale].pages.platform.label })).toHaveAttribute("href", publicHref(locale, "platform"));
+
     // The mock server runs in development mode; keep the framework's development indicator out of the captures.
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     await page.waitForTimeout(settleDelayMilliseconds);
@@ -42,6 +46,17 @@ for (const locale of supportedLocales) {
       fullPage: true,
       path: path.join(outputRoot, scenario, `${locale}-${testInfo.project.name}`, "mock-landing", "01-front-door.png"),
     });
+    const platform = publicCopy[locale].pages.platform;
+    await page.getByRole("navigation", { name: publicCopy[locale].navigation }).getByRole("link", { name: platform.label }).click();
+    await expect(page).toHaveURL(new URL(publicHref(locale, "platform"), origin).toString());
+    await expect(page.getByRole("heading", { level: 1, name: platform.title })).toBeVisible();
+
+    const alternateLocale = supportedLocales.find((candidate) => candidate !== locale)!;
+    await page.getByRole("link", { name: catalogs[locale].landing.header.languageTooltip }).click();
+    await expect(page).toHaveURL(new URL(publicHref(alternateLocale, "platform"), origin).toString());
+    await expect(page.locator("html")).toHaveAttribute("lang", alternateLocale);
+    await expect(page.locator("html")).toHaveAttribute("dir", getLocaleDirection(alternateLocale));
+    await expect(page.getByRole("heading", { level: 1, name: publicCopy[alternateLocale].pages.platform.title })).toBeVisible();
   });
 }
 
@@ -138,18 +153,23 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
 }
 
 for (const locale of supportedLocales) {
-  test(`${scenario} ${locale} front-door-loading`, async ({ context, page }, testInfo) => {
-    test.skip(scenario !== readyScenario, "The front door renders the same in every mock scenario.");
+  test(`${scenario} ${locale} about team`, async ({ page }, testInfo) => {
+    test.skip(scenario !== readyScenario, "The team introduction does not depend on mock data.");
+    const team = teamCopy[locale];
+    await page.goto(publicHref(locale, "home"), { waitUntil: "load" });
+    await page.getByRole("link", { name: team.more }).click();
     const origin = new URL(testInfo.project.use.baseURL ?? "").origin;
-    await context.addCookies([{ name: localeCookieName, value: locale, url: origin }]);
-    // The captures run with reduced motion; the load screen's sweep only shows without it, so record it with motion on.
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-
-    await page.goto(frontDoorPath, { waitUntil: "commit" });
-    const loadScreen = page.locator(splashSelector);
-    await loadScreen.waitFor({ state: "visible" });
-    await loadScreen.waitFor({ state: "detached" });
-    await page.waitForTimeout(settleDelayMilliseconds);
+    await expect(page).toHaveURL(new URL(`${publicHref(locale, "about")}#${teamSection}`, origin).toString());
+    const region = page.getByRole("region", { name: team.title });
+    for (const person of team.people) {
+      await expect(region.getByRole("heading", { name: person.name })).toBeVisible();
+      await expect(region.getByText(person.bio)).toBeVisible();
+    }
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    await page.screenshot({
+      fullPage: true,
+      path: path.join(outputRoot, scenario, `${locale}-${testInfo.project.name}`, "mock-landing", "04-about-team.png"),
+    });
   });
 }
 
