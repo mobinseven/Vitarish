@@ -25,7 +25,7 @@ jobs:
   changes:
     name: Detect affected consumers
     if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 10
     permissions:
       contents: read
@@ -174,7 +174,7 @@ jobs:
     name: .NET build and tests
     needs: changes
     if: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 30
     # A disposable database for the PostgreSQL-backed Authentication tests, which skip without it.
     services:
@@ -212,7 +212,7 @@ jobs:
     name: Web checks (${{ matrix.workspace }})
     needs: changes
     if: ${{ needs.changes.outputs.web_matrix != '[]' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 20
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -249,7 +249,7 @@ jobs:
     name: Shared Web typechecks, tests, and boundary checks
     needs: changes
     if: ${{ needs.changes.outputs.web_all == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 30
     env:
       HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
@@ -295,7 +295,7 @@ jobs:
     name: Shared authentication checks
     needs: changes
     if: ${{ contains(needs.changes.outputs.filters, 'web_auth') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 20
     defaults:
       run:
@@ -321,7 +321,7 @@ jobs:
     name: Architecture security baseline
     needs: changes
     if: ${{ needs.changes.outputs.deployment == 'true' || needs.changes.outputs.security_tools == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.main == 'true' || needs.changes.outputs.unknown_source == 'true' || needs.changes.outputs.workflow == 'true' || needs.changes.outputs.full_suite == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -350,7 +350,7 @@ jobs:
     name: Prepare production browser dependencies
     needs: changes
     if: ${{ (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 10
     defaults:
       run:
@@ -377,7 +377,7 @@ jobs:
     name: Required CI checks
     if: ${{ always() }}
     needs: [changes, dotnet, web, web_shared_tests, authentication_web, security, production_browser_dependencies]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 5
     steps:
       - name: Fail when an executed check failed
@@ -395,7 +395,7 @@ jobs:
     name: Publish affected SHA images
     needs: [changes]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.image_matrix != '[]' && !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -457,7 +457,7 @@ jobs:
     name: Deploy affected production services
     needs: [changes, required, publish, production_browser_dependencies]
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && needs.production_browser_dependencies.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
-    runs-on: [self-hosted, production-runner]
+    runs-on: [self-hosted, Linux, X64, ci-vps]
     timeout-minutes: 45
     environment: production
     permissions:
@@ -485,23 +485,6 @@ jobs:
           pattern: image-digest-*-${{ github.sha }}
           path: ${{ runner.temp }}/image-digests
           merge-multiple: true
-      - name: Configure loopback SSH access to the deployment host
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
-          PUBLIC_INGRESS_IPV4: ${{ secrets.PRODUCTION_SSH_HOST }}
-        run: |
-          set -euo pipefail
-          install -m 0700 -d ~/.ssh
-          pins="$(mktemp)"
-          trap 'rm -f -- "$pins"' EXIT
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$pins"
-          entries="$(ssh-keygen -F 127.0.0.1 -f "$pins" || ssh-keygen -F "$PUBLIC_INGRESS_IPV4" -f "$pins")"
-          printf '%s\n' "$entries" | awk '$1 !~ /^#/ && NF >= 3 { if ($1 ~ /^@/) exit 1; print "127.0.0.1", $2, $3; found=1 } END { if (!found) exit 1 }' > "$pins"
-          install -m 0600 "$pins" ~/.ssh/known_hosts
-          umask 077
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          chmod 0600 ~/.ssh/id_ed25519
       - uses: actions/download-artifact@v4
         with:
           name: ${{ env.PRODUCTION_BROWSER_DEPENDENCIES_ARTIFACT }}
@@ -540,10 +523,28 @@ jobs:
           set -euo pipefail
           install -m 0700 -d "$RELEASE_OUTPUT_DIRECTORY"
           node tools/ci/resolve-production-images.mjs
+      - name: Configure production SSH access
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/production-ssh.XXXXXXXX")"
+          printf 'PRODUCTION_SSH_DIR=%s\n' "$ssh_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          # The evidence scripts also invoke ssh. Keep credentials out of the runner's home.
+          for client in ssh scp; do
+            printf '#!/bin/bash\nexec %q -F /dev/null -i %q -o IdentitiesOnly=yes -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null "$@"\n' \
+              "$(command -v "$client")" "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts" > "$ssh_dir/$client"
+            chmod 0700 "$ssh_dir/$client"
+          done
+          printf '%s\n' "$ssh_dir" >> "$GITHUB_PATH"
       - name: Transfer the release and deploy production
         env:
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
-          SSH_HOST: 127.0.0.1
+          SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -Eeuo pipefail
@@ -573,9 +574,16 @@ jobs:
         working-directory: src/Hosts/Web
         env:
           PUBLIC_INGRESS_IPV4: ${{ secrets.PRODUCTION_SSH_HOST }}
-          SSH_TARGET: root@127.0.0.1
+          SSH_TARGET: root@${{ secrets.PRODUCTION_SSH_HOST }}
           COMMIT_SHA: ${{ github.sha }}
         run: node scripts/capture-production-browser-evidence.mjs "$PUBLIC_INGRESS_IPV4" "$SSH_TARGET" "$COMMIT_SHA"
+      - name: Remove production SSH credentials
+        if: ${{ always() }}
+        run: |
+          if [[ "${PRODUCTION_SSH_DIR:-}" == "$RUNNER_TEMP"/production-ssh.* ]]; then
+            rm -f -- "$PRODUCTION_SSH_DIR"/{id_ed25519,known_hosts,ssh,scp}
+            rmdir -- "$PRODUCTION_SSH_DIR"
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
