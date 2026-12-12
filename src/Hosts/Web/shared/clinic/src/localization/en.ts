@@ -481,6 +481,8 @@ export const clinicEnMessages = {
       error: "The operations assistant request could not be completed. Reviewed actions remain unchanged.",
       retry: "Retry operations request",
       activity: {
+        current: "Current step",
+        previous: "Previous step",
         title: "Turn activity",
         started: "Request accepted",
         preparing: "Preparing the reply",

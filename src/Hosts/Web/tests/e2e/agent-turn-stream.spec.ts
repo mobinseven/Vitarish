@@ -373,7 +373,10 @@ test("a streamed operations turn shows no prepared action before it completes an
   await activity.focus();
   await activity.press("Enter");
   await expect(page.getByRole("listitem").filter({ hasText: operationsMessages.activity.started })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("agent-stream-activity.png") });
+  const currentStep = page.getByRole("listitem").filter({ hasText: operationsMessages.activity.current });
+  await expect(currentStep).toContainText(operationsMessages.activity.preparing);
+  await expect(currentStep).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("agent-stream-activity.png"), animations: "disabled" });
   await expect(page.getByText(operationsMessages.reviewTitle, { exact: true })).toHaveCount(0);
   await expect(page.getByText(reply, { exact: true })).toHaveCount(0);
   expect(streamRequests).toHaveLength(1);
