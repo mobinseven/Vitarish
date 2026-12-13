@@ -4,6 +4,8 @@ namespace Vitarish.Authentication.Domain.Sessions;
 public sealed class AuthenticationContinuation
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+    // After expiry only the registered origin can be used to start a new browser entry.
+    public static readonly TimeSpan OriginRecoveryWindow = TimeSpan.FromDays(1);
     public const int MaximumBrowserContinuations = 16;
     public const int MaximumReturnPathLength = 2048;
     public string TokenHash { get; set; } = string.Empty;

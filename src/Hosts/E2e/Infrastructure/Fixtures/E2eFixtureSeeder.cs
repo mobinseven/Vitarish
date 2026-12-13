@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using Vitarish.Authentication.Application.Abstractions;
+using Vitarish.Authentication.Application.Handlers;
+using Vitarish.Authentication.Domain.Sessions;
 using Vitarish.E2e.Infrastructure.Tamin;
 using Vitarish.Entities.Contracts.Models;
 using Vitarish.Medical.Application.Commands;
@@ -71,6 +74,9 @@ internal static class E2eFixtureSeeder
     public const string PasskeyUserName = "e2e-passkey-user";
     /// <summary>Staff in tenant A and an owner of tenant B, so the landing home lists two workspaces.</summary>
     public const string DarmanNoClinicUserName = "e2e-darman-no-clinic";
+    // Public test identifier. This row starts expired and cannot issue a handoff.
+    public const string ExpiredClinicContinuation = "expired-clinic-continuation-for-browser-e2e";
+    public const string ClinicOwnerEmail = "e2e-owner@example.test";
     public const string DarmanFrontPageHost = "darman.localhost";
     public const string SignInUserName = "e2e-sign-in-user";
     public const string PatientName = "E2E Patient";
@@ -88,10 +94,19 @@ internal static class E2eFixtureSeeder
     public const string AppointmentProofHost = "appointment-proof.localhost";
     private static readonly Guid AppointmentProofTenantId = Guid.Parse("4af304e2-dfd7-4489-a10c-285448abaf07");
 
-    public static async Task SeedAsync(IServiceProvider services, string password, CancellationToken cancellationToken)
+    public static async Task SeedAsync(IServiceProvider services, string password, Uri clinicOrigin, CancellationToken cancellationToken)
     {
         Console.WriteLine("E2E fixture seeding started.");
         await using AsyncServiceScope scope = services.CreateAsyncScope();
+        var clock = scope.ServiceProvider.GetRequiredService<IAuthenticationUtcClock>();
+        var continuations = scope.ServiceProvider.GetRequiredService<IAuthenticationContinuationStore>();
+        await continuations.AddAsync(new AuthenticationContinuation
+        {
+            TokenHash = TenantHandoffTokens.Hash(ExpiredClinicContinuation),
+            Origin = clinicOrigin.GetLeftPart(UriPartial.Authority),
+            CorrelationHash = TenantHandoffTokens.Hash(TenantHandoffTokens.Create()),
+            ExpiresAt = clock.UtcNow.AddHours(-1),
+        }, cancellationToken);
         UserManager<User> users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
         RoleManager<IdentityRole> roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         IUsersService usersService = scope.ServiceProvider.GetRequiredService<IUsersService>();
@@ -108,7 +123,7 @@ internal static class E2eFixtureSeeder
             users,
             UserName,
             Guid.Parse("7b0f8d4d-3d6c-4d43-9f5e-9d5d3f9e6f4c"),
-            "e2e-owner@example.test",
+            ClinicOwnerEmail,
             "E2E",
             "Owner",
             password);

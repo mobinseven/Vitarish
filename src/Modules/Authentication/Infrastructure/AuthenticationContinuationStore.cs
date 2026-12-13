@@ -10,8 +10,9 @@ public sealed class AuthenticationContinuationStore(AuthenticationDbContext data
 {
     public async Task AddAsync(AuthenticationContinuation continuation, CancellationToken cancellationToken)
     {
+        DateTime cutoff = continuation.ExpiresAt - AuthenticationContinuation.Lifetime - AuthenticationContinuation.OriginRecoveryWindow;
         var expired = await database.Set<AuthenticationContinuation>()
-            .Where(item => item.ExpiresAt <= continuation.ExpiresAt - AuthenticationContinuation.Lifetime)
+            .Where(item => item.ExpiresAt <= cutoff)
             .OrderBy(item => item.ExpiresAt).Take(100).ToListAsync(cancellationToken);
         database.RemoveRange(expired);
         database.Set<AuthenticationContinuation>().Add(continuation);

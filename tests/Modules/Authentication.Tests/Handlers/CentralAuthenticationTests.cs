@@ -1,4 +1,8 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Vitarish.Audit.Application;
+using Vitarish.Authentication.Application.Services;
+using Vitarish.Authentication.Domain.ReturnUrls;
 using Vitarish.Authentication.Application.Results;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -168,6 +172,88 @@ public sealed class CentralAuthenticationTests
         reader.Clear(TenantHandoffTokens.Hash(latest));
         redemption.Response.Headers.SetCookie.Should().ContainSingle();
         redemption.Response.Headers.SetCookie.ToString().Should().Contain("expires=");
+    }
+
+    [Theory]
+    [InlineData(true, false, "https://app.example.test/login")]
+    [InlineData(false, false, null)]
+    [InlineData(true, true, null)]
+    public async Task Expiry_can_only_restart_an_authorized_unconsumed_entry(bool admitted, bool consumed, string? expected)
+    {
+        AuthenticationContinuation entry = new()
+        {
+            Origin = AppOrigin, ReturnPath = "/private", ExpiresAt = Now.UtcDateTime,
+            CompletedAt = consumed ? Now.UtcDateTime.AddSeconds(-1) : null,
+        };
+        var handler = RecoveryHandler(entry, admitted, out var store);
+        (await handler.CompleteAsync(RequestToken, CancellationToken.None)).Should().Be(expected);
+        store.Verify(item => item.TryCompleteAsync(It.IsAny<AuthenticationContinuation>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Missing_or_out_of_window_entry_resolves_home_through_mandatory_gates(bool removed)
+    {
+        AuthenticationContinuation? entry = removed ? null : new()
+        {
+            Origin = AppOrigin, ExpiresAt = Now.UtcDateTime - AuthenticationContinuation.OriginRecoveryWindow,
+        };
+        var handler = RecoveryHandler(entry, true, out _);
+        (await handler.CompleteAsync(RequestToken, CancellationToken.None)).Should().Be(AuthenticationBrowserPaths.Account);
+    }
+
+    private const string AppOrigin = "https://app.example.test";
+    private static readonly string RequestToken = TenantHandoffTokens.Create();
+
+    private static AuthenticationContinuationHandler RecoveryHandler(AuthenticationContinuation? entry, bool admitted,
+        out Mock<IAuthenticationContinuationStore> store)
+    {
+        const string subject = "owner";
+        var ct = CancellationToken.None;
+        var request = Mock.Of<IRequestContext>(item => item.UserId == subject);
+        var clock = Mock.Of<IAuthenticationUtcClock>(item => item.UtcNow == Now.UtcDateTime);
+        var auditor = new AuthenticationAttemptAuditor(Mock.Of<ISecurityAuditWriter>(), request, clock);
+        var hosts = new Mock<IAuthenticationHostDirectory>();
+        hosts.Setup(item => item.IsCentralHostAsync(ct)).ReturnsAsync(true);
+        hosts.Setup(item => item.CanOpenAsync(AppOrigin, subject, ct)).ReturnsAsync(admitted);
+        var users = new Mock<IAuthenticationUserDirectory>();
+        users.Setup(item => item.FindByIdAsync(subject, ct)).ReturnsAsync(
+            new AuthenticationUserDescriptor(subject, null, null, null, null, null, null, true));
+        var redirects = new Mock<IAuthenticationRedirectResolver>(MockBehavior.Strict);
+        redirects.Setup(item => item.ResolveAsync(AuthenticationBrowserPaths.Continue, true, subject, ct))
+            .ReturnsAsync(AuthenticationBrowserPaths.Account);
+        store = new(MockBehavior.Strict);
+        store.Setup(item => item.FindAsync(TenantHandoffTokens.Hash(RequestToken), ct)).ReturnsAsync(entry);
+        var handoffs = new IssueTenantHandoffHandler(Mock.Of<ITenantHandoffTicketStore>(),
+            new Mock<IAuthenticationSecurityPolicyProvider>(MockBehavior.Strict).Object, request, clock, auditor,
+            Mock.Of<IAuthenticationSignInService>(), Mock.Of<IAuthenticationSessionRegistry>(), hosts.Object);
+        return new(store.Object, Mock.Of<IAuthenticationBrowserCorrelation>(), hosts.Object, clock, request,
+            handoffs, auditor, redirects.Object, users.Object, NullLogger<AuthenticationContinuationHandler>.Instance);
+    }
+
+    [Fact]
+    public async Task Beginning_another_entry_preserves_recent_expired_origins_but_cleans_the_recovery_boundary()
+    {
+        var options = new DbContextOptionsBuilder<AuthenticationDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using AuthenticationDbContext database = new(options);
+        AuthenticationContinuationStore store = new(database);
+        var now = Now.UtcDateTime;
+        var cutoff = now - AuthenticationContinuation.OriginRecoveryWindow;
+        AuthenticationContinuation Entry(DateTime expires) => new()
+        {
+            TokenHash = TenantHandoffTokens.Hash(TenantHandoffTokens.Create()), Origin = AppOrigin, ExpiresAt = expires,
+        };
+        var obsolete = Entry(cutoff);
+        var recent = Entry(cutoff.AddSeconds(1));
+        database.AddRange(obsolete, recent);
+        await database.SaveChangesAsync();
+
+        await store.AddAsync(Entry(now + AuthenticationContinuation.Lifetime), CancellationToken.None);
+
+        (await store.FindAsync(obsolete.TokenHash, CancellationToken.None)).Should().BeNull();
+        (await store.FindAsync(recent.TokenHash, CancellationToken.None)).Should().NotBeNull();
+        (await store.TryCompleteAsync(recent, now, CancellationToken.None)).Should().BeFalse();
     }
 
     [Fact]

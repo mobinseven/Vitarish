@@ -198,7 +198,7 @@ _ = app.MapSecurityAuditApi();
 _ = app.MapAppEndpoints();
 _ = app.MapE2eAuditEvidenceEndpoints();
 
-await E2eFixtureSeeder.SeedAsync(app.Services, password, CancellationToken.None);
+await E2eFixtureSeeder.SeedAsync(app.Services, password, webOrigin, CancellationToken.None);
 // Main initializes every app; the E2E host initializes only the landing app, which provisions the
 // landing tenant at its own host so landing sign-in can be tested.
 await app.Services.GetRequiredService<IReadOnlyList<Vitarish.Apps.Base.Core.IApp>>().OfType<Vitarish.Landing.App.LandingApp>().Single().Initialize(app);

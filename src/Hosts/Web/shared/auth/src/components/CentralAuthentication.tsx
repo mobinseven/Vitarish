@@ -76,8 +76,9 @@ async function completeContinuation(token: string, attempt: ReturnType<typeof ta
   if (!isCurrentNavigationTransition(attempt)) return;
   const target = new URL(result.returnUrl, window.location.origin);
   const local = target.origin === window.location.origin;
+  const restart = target.pathname === AuthenticationWebRoutes.SignIn && !target.search && !target.hash;
   if (target.username || target.password ||
-      (!local && (target.protocol !== window.location.protocol || target.pathname !== AuthenticationWebRoutes.Handoff))) {
+      (!local && (target.protocol !== window.location.protocol || (!restart && target.pathname !== AuthenticationWebRoutes.Handoff)))) {
     throw new Error("Invalid authentication continuation destination");
   }
   window.location.replace(carryNavigationTransition(target.toString()));
