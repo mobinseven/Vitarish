@@ -45,7 +45,10 @@ public class IntelligenceModule : Modules.Base.Core.Module, IIntelligenceModule
                 $"{sectionPath}:DeepSeek:BaseUrl must be an absolute HTTPS URI when DeepSeek is enabled in the evaluated profile.")
             .ValidateOnStart();
         _ = services.AddOptions<AgentRuntimeOptions>()
-            .BindConfiguration($"{sectionPath}:AgentRuntime");
+            .BindConfiguration($"{sectionPath}:AgentRuntime")
+            .Validate(options => options.HasValidVoiceConfiguration(),
+                "Voice requires a trusted runtime and a valid clinic access scope.")
+            .ValidateOnStart();
         _ = services.AddOptions<AgentConversationRetentionOptions>()
             .BindConfiguration($"{sectionPath}:AgentConversationRetention")
             .Validate(options => options.RetentionDays > 0 && options.CleanupIntervalHours > 0,

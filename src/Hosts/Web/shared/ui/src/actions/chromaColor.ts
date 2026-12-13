@@ -18,5 +18,8 @@ export function chromaChipClassName(color: ChromaColor): string {
   return `vitarish-chroma-chip--${color}`;
 }
 
+/** Shared tint for the sidebar and mobile voice launchers. */
+export const voiceLauncherClassName = "vitarish-voice-launcher";
+
 /** Class name that paints a HeroUI Button as a destructive action. */
 export const removeButtonClassName = "vitarish-remove-button";

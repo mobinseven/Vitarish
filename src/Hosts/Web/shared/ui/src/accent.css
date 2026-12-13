@@ -35,6 +35,30 @@
     color: var(--accent-foreground);
   }
 
+  /* Voice is a persistent action in the shell, independent of the current destination. */
+  .vitarish-voice-launcher {
+    --voice-tint: color-mix(in oklab, var(--chroma-tertiary, var(--muted)) 19%, transparent);
+    --voice-hover: color-mix(in oklab, var(--chroma-tertiary, var(--muted)) 29%, transparent);
+  }
+
+  .vitarish-voice-launcher .sidebar__menu-item-content {
+    background-color: var(--voice-tint);
+    font-weight: 600;
+  }
+
+  :is(.vitarish-dashboard-sidebar, .vitarish-dashboard-sidebar-mobile)
+    .vitarish-voice-launcher.sidebar__menu-item:is(:hover, [data-hovered="true"]):not([data-current="true"])
+    .sidebar__menu-item-content {
+    background-color: var(--voice-hover);
+  }
+
+  .button.vitarish-voice-launcher {
+    --button-bg: var(--voice-tint);
+    --button-bg-hover: var(--voice-hover);
+    --button-bg-pressed: var(--voice-hover);
+    --button-fg: var(--foreground);
+  }
+
   /* Tables: the header band and row hover take the theme accent. */
   .table-root--primary,
   .table__header,

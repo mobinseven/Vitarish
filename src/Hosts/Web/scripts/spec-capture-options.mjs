@@ -1,5 +1,6 @@
 // Capture options the spec runner (scripts/run-specs.mjs) passes to the mock and E2E Playwright configs.
 
+export const voicePilotEnvironmentKey = "DARMAN_VOICE_ENABLED";
 export const captureScreenshotsEnvironmentKey = "VITARISH_CAPTURE_SCREENSHOTS";
 export const captureVideoEnvironmentKey = "VITARISH_CAPTURE_VIDEO";
 export const captureColorSchemeEnvironmentKey = "VITARISH_CAPTURE_COLOR_SCHEME";

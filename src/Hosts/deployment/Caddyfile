@@ -42,9 +42,13 @@
         # compliance only.
         X-XSS-Protection "1; mode=block"
         Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "camera=(), microphone=(), geolocation=()"
         Content-Security-Policy-Report-Only "{$VITARISH_CONTENT_SECURITY_POLICY}"
     }
+    # Voice runs only on production clinic origins. Preserve denial on every other host.
+    @voice_clinic host {$PRODUCTION_CLINIC_WILDCARD_HOST}
+    @no_voice not host {$PRODUCTION_CLINIC_WILDCARD_HOST}
+    header @voice_clinic >Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+    header @no_voice >Permissions-Policy "camera=(), microphone=(), geolocation=()"
     # NSMAIL-1 caching policy: the ingress wins for HTML documents and API
     # responses so revalidation cannot be weakened by an upstream default.
     # Main's narrower no-store audit-export policy remains satisfied because

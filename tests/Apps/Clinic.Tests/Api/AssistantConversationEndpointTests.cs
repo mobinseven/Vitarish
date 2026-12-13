@@ -10,6 +10,8 @@ using Vitarish.Clinic.Contracts.Routes;
 using Moq;
 using Vitarish.Clinic.Api.Assistant;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Actions;
+using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Intelligence.Application.Agents;
 using Xunit;
 
@@ -210,6 +212,51 @@ public sealed class AssistantConversationEndpointTests
             new(AssistantSubjects.OperationsHelpAgentKey, AssistantSubjects.PracticeKind, "practice", "how do shifts work", null), CancellationToken.None);
 
         result.Outcome.Should().Be(AgentConversationOutcome.NotFound);
+    }
+
+    [Fact]
+    public async Task Voice_requires_the_tenant_owner_even_when_platform_operations_are_available()
+    {
+        Mock<IAssistantContextFactory> factory = new(MockBehavior.Strict);
+        factory.Setup(item => item.CreateOperationsAsync(null, It.IsAny<CancellationToken>(), null))
+            .ReturnsAsync(OperationsContext() with { Role = AssistantOperationsScope.PlatformAdminRole });
+        VoiceAssistant voice = new(factory.Object, Mock.Of<ISender>());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => voice.AuthorizeAsync(Guid.NewGuid(), default));
+    }
+
+    [Fact]
+    public async Task Voice_confirmation_rechecks_the_exact_proposal_and_scope_before_commit()
+    {
+        AssistantContext context = OperationsContext();
+        Mock<IAssistantContextFactory> factory = new(MockBehavior.Strict);
+        factory.Setup(item => item.CreateOperationsAsync(context.ConversationId, It.IsAny<CancellationToken>(), null))
+            .ReturnsAsync(context);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        VoiceAssistant voice = new(factory.Object, sender.Object);
+        VoiceProposal proposal = new(Guid.NewGuid(), "Review", "{}", 1);
+        AssistantAction original = new(proposal.Id, "run", context.ConversationId, context.PatientId,
+            context.PracticeId, context.AuthenticatedUserId, "capability", "action", Guid.NewGuid(), proposal.Review,
+            AssistantActionStatus.Proposed, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue,
+            SubjectKind: context.SubjectKind, ActionPolicyRevision: proposal.Revision);
+        AssistantAction current = original;
+        sender.Setup(item => item.Send(It.Is<GetAssistantAction>(r => r.Context.IsVoice && r.ActionId == proposal.Id),
+            It.IsAny<CancellationToken>())).ReturnsAsync(() => new AssistantActionResult(AssistantActionOutcome.Succeeded, current));
+        foreach (AssistantAction changed in new[]
+        {
+            original with { PatientId = Guid.NewGuid() }, original with { PracticeId = "other" },
+            original with { ConversationId = "other" }, original with { RequestedByUserId = "other" },
+            original with { ActionPolicyRevision = 2 }, original with { ReviewPayload = "[]" },
+            original with { Status = AssistantActionStatus.Completed }
+        })
+        {
+            current = changed;
+            Assert.False(await voice.ConfirmAsync(null, context.ConversationId, proposal, default));
+        }
+        current = original;
+        sender.Setup(item => item.Send(It.Is<ConfirmAssistantAction>(r => r.Context.IsVoice && r.ActionId == proposal.Id),
+            It.IsAny<CancellationToken>())).ReturnsAsync(new AssistantActionResult(AssistantActionOutcome.Succeeded,
+                original with { Status = AssistantActionStatus.Completed }));
+        Assert.True(await voice.ConfirmAsync(null, context.ConversationId, proposal, default));
     }
 
     private static AssistantContext OperationsContext() => new(

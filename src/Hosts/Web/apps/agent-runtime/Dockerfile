@@ -13,6 +13,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
 COPY apps/agent-runtime ./apps/agent-runtime
+COPY shared/intelligence/src/api/voiceProtocol.ts ./shared/intelligence/src/api/voiceProtocol.ts
 RUN npm run build --workspace @vitarish/agent-runtime
 
 FROM base AS runner

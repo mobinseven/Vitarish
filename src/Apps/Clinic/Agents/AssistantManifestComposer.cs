@@ -70,7 +70,10 @@ public sealed class AssistantManifestComposer(
         IReadOnlyCollection<IAgentTool> tools = help ? [] : toolDispatcher.CreateGuardedTools(
             trustedContext,
             executionContext,
-            manifest.Tools,
+            trustedContext.IsVoice
+                ? manifest.Tools.Where(tool => capabilityRegistry.ResolveTool(tool.Definition.Name)?.ExecutionMode
+                    != AssistantActionExecutionMode.DirectAllowlisted).ToArray()
+                : manifest.Tools,
             toolCapabilities);
         Dictionary<string, IReadOnlySet<string>> actions = profileCapabilities.ToDictionary(
             capability => capability.Name,

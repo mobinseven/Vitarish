@@ -16,4 +16,7 @@ public sealed record AssistantContext(
     bool IsNewConversation = false,
     string SubjectKind = "patient",
     string? AgentKey = null,
-    ShiftOccurrenceKey? SelectedShiftOccurrence = null);
+    ShiftOccurrenceKey? SelectedShiftOccurrence = null)
+{
+    public bool IsVoice { get; init; }
+}

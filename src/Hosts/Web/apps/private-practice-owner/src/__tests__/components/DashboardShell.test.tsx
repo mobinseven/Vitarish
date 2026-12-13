@@ -64,6 +64,9 @@ vi.mock("@vitarish/auth", async () => ({
 }));
 
 vi.mock("@vitarish/clinic", () => ({
+  useClinicVoiceAvailable: () => false,
+  ClinicVoiceToolbar: () => null,
+  ClinicVoiceMenuItem: () => null,
   ClinicAssistantAside: ({ isOpen }: { isOpen: boolean }) => (
     <div data-testid="operations-agent" data-open={String(isOpen)} />
   ),

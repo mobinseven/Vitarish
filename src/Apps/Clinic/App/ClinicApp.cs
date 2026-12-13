@@ -38,6 +38,7 @@ public class ClinicApp : Vitarish.Apps.Base.Core.App
             ?? throw new InvalidOperationException($"{AiOptions.DefaultResponseModelConfigurationKey} must be configured.")));
         _ = builder.Services.AddAssistantComposition();
         _ = builder.Services.AddTransient<AssistantConversationEndpoint>();
+        _ = builder.Services.AddTransient<Vitarish.Intelligence.Application.Agents.IVoiceConversation, AssistantConversationEndpoint>();
         _ = builder.Services.AddTransient<Vitarish.Intelligence.Application.Agents.IAgentConversationEndpoint>(sp => sp.GetRequiredService<AssistantConversationEndpoint>());
         _ = builder.Services.AddTransient<ClinicRuntimeToolEndpoint>();
         _ = builder.Services.AddTransient<Vitarish.Intelligence.Application.Agents.IAgentRuntimeToolEndpoint>(sp => sp.GetRequiredService<ClinicRuntimeToolEndpoint>());

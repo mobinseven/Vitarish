@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -31,6 +32,8 @@ export interface DashboardNavigationItem {
   icon: string;
   label: string;
   badge?: string;
+  /** Optional action shown directly after this destination in the sidebar. */
+  after?: ReactNode;
   children?: readonly DashboardNavigationItem[];
   exactMatch?: boolean;
 }
@@ -499,12 +502,14 @@ function DashboardFrameSidebarContents({
               <Sidebar.MenuSection key={group.label}>
                 <Sidebar.MenuHeader>{group.label}</Sidebar.MenuHeader>
                 {group.items.map((item) => (
-                  <DashboardFrameSidebarNavItem
-                    key={item.href}
-                    currentPath={currentPath}
-                    idPrefix={idPrefix}
-                    item={item}
-                  />
+                  <Fragment key={item.href}>
+                    <DashboardFrameSidebarNavItem
+                      currentPath={currentPath}
+                      idPrefix={idPrefix}
+                      item={item}
+                    />
+                    {item.after}
+                  </Fragment>
                 ))}
               </Sidebar.MenuSection>
             ))}

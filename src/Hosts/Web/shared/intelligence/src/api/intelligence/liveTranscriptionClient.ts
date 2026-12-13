@@ -1,3 +1,5 @@
+import { audioSocketUrl } from "./audioSocketUrl";
+import { acquireMicrophone, releaseMicrophone } from "./microphone";
 import { getIntelligenceGetLiveTranscriptionCapabilitiesQueryKey } from "../generated/intelligence/intelligence";
 
 export const liveTranscriptionSubprotocol = "vitarish.live-transcription.v1";
@@ -158,22 +160,8 @@ export function buildLiveTranscriptionSocketUrl(
   apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "",
   locationOrigin = typeof window === "undefined" ? "" : window.location.origin,
 ): string {
-  if (!locationOrigin && !apiBaseUrl) {
-    throw new Error("A browser origin is required for live transcription.");
-  }
-
-  const [capabilityPath] = getIntelligenceGetLiveTranscriptionCapabilitiesQueryKey();
-  if (!capabilityPath.endsWith("/capabilities")) {
-    throw new Error("The generated live transcription capability route is invalid.");
-  }
-
-  const socketPath = capabilityPath.slice(0, -"/capabilities".length);
-  const base = (apiBaseUrl.trim() || locationOrigin).replace(/\/$/u, "");
-  const url = new URL(`${base}${socketPath}`, locationOrigin || undefined);
-  if (url.protocol === "https:") url.protocol = "wss:";
-  else if (url.protocol === "http:") url.protocol = "ws:";
-  else throw new Error("Live transcription requires an HTTP or HTTPS API origin.");
-  return url.toString();
+  const [path] = getIntelligenceGetLiveTranscriptionCapabilitiesQueryKey();
+  return audioSocketUrl(path, "", apiBaseUrl, locationOrigin);
 }
 
 export class LiveTranscriptionClient {
@@ -212,6 +200,7 @@ export class LiveTranscriptionClient {
     this.setLifecycle("connecting");
 
     try {
+      acquireMicrophone(this);
       this.stream = await this.browser.getUserMedia();
       if (this.terminal) {
         this.stopTracks();
@@ -471,6 +460,7 @@ export class LiveTranscriptionClient {
   }
 
   private stopTracks(): void {
+    releaseMicrophone(this);
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.stream = undefined;
   }

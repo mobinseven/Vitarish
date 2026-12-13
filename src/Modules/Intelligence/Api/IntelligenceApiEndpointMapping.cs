@@ -19,6 +19,8 @@ namespace Vitarish.Intelligence.Api;
 
 public static class IntelligenceApiEndpointMapping
 {
+    internal const string WebSocketContentType = "application/websocket";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public static IEndpointRouteBuilder MapIntelligenceApi(this IEndpointRouteBuilder endpoints)
@@ -34,6 +36,9 @@ public static class IntelligenceApiEndpointMapping
         // keeps requiring tenant access.
         RouteGroupBuilder personal = endpoints.MapProtectedModuleGroup(IntelligenceApiRoutes.Base, requireTenantAccess: false);
         _ = personal.MapRealtimeTranscription();
+        _ = group.MapModuleGet(IntelligenceApiRoutes.Voice, VoiceSocket.ConnectAsync, IntelligenceApiOperations.Voice,
+                profile: ModuleEndpointProfile.Streaming, contentType: WebSocketContentType)
+            .ExcludeFromOpenApiWithJustification("Authenticated duplex audio and control frames use a versioned WebSocket subprotocol.");
         _ = personal.MapUserMemory();
         _ = group.MapModulePost(IntelligenceApiRoutes.Rewrite, RewriteAsync, "IntelligenceRewrite", typeof(RewriteResult));
         _ = group.MapModulePost(IntelligenceApiRoutes.RewriteStream, StreamRewriteAsync, "IntelligenceStreamRewrite", profile: ModuleEndpointProfile.Streaming, contentType: ModuleEndpointOpenApiConventions.JsonStream);

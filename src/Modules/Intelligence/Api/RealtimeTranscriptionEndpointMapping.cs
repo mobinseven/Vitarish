@@ -27,7 +27,7 @@ internal static class RealtimeTranscriptionEndpointMapping
                 HandleWebSocketAsync,
                 "IntelligenceLiveTranscription",
                 profile: ModuleEndpointProfile.Streaming,
-                contentType: "application/websocket")
+                contentType: IntelligenceApiEndpointMapping.WebSocketContentType)
             .ExcludeFromOpenApiWithJustification(
                 "OpenAPI cannot describe the authenticated bidirectional WebSocket protocol; the adjacent protected capability endpoint remains the generated HTTP discovery contract.");
 
