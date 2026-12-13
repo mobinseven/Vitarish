@@ -338,7 +338,14 @@ public sealed class AuthenticationSessionRegistry(
         }
     }
 
-    public async Task<AuthenticationSessionValidationResult> ValidateAndTouchAsync(string sessionId, string userId, string? tenantId, CancellationToken cancellationToken)
+    public Task<AuthenticationSessionValidationResult> ValidateAndTouchAsync(string sessionId, string userId, string? tenantId, CancellationToken cancellationToken)
+        => ValidateAsync(sessionId, userId, tenantId, recordActivity: true, cancellationToken);
+
+    public Task<AuthenticationSessionValidationResult> ValidatePassiveAsync(string sessionId, string userId, string? tenantId, CancellationToken cancellationToken)
+        => ValidateAsync(sessionId, userId, tenantId, recordActivity: false, cancellationToken);
+
+    private async Task<AuthenticationSessionValidationResult> ValidateAsync(
+        string sessionId, string userId, string? tenantId, bool recordActivity, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(sessionId, out Guid id) || string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(tenantId))
             return new(false);
@@ -361,9 +368,12 @@ public sealed class AuthenticationSessionRegistry(
             return new(false);
         }
 
-        session.LastActivityAt = now;
-        central.LastActivityAt = now;
-        await SaveAsync(cancellationToken);
+        if (recordActivity)
+        {
+            session.LastActivityAt = now;
+            central.LastActivityAt = now;
+            await SaveAsync(cancellationToken);
+        }
         return new(true, inactivityMinutes);
     }
 

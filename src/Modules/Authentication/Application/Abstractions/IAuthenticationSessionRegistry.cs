@@ -12,6 +12,7 @@ public interface IAuthenticationSessionRegistry
     Task<DateTime?> GetCurrentAuthenticationAtAsync(string userId, CancellationToken cancellationToken);
     Task RecordFailedAttemptAsync(string? userId, CancellationToken cancellationToken);
     Task<AuthenticationSessionValidationResult> ValidateAndTouchAsync(string sessionId, string userId, string? tenantId, CancellationToken cancellationToken);
+    Task<AuthenticationSessionValidationResult> ValidatePassiveAsync(string sessionId, string userId, string? tenantId, CancellationToken cancellationToken);
     Task RevokeAsync(string sessionId, AuthenticationSessionTerminationReason reason, CancellationToken cancellationToken);
     Task<AuthenticationAccessHistory?> GetAccessHistoryAsync(string userId, string? tenantId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuthenticationSessionNotice>> GetNoticesAsync(string sessionId, string userId, CancellationToken cancellationToken);
