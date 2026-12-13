@@ -14,10 +14,10 @@ export function AuthenticationEntryFailure({ error, signInHref = AuthenticationW
   const { t, locale } = useLocalizedText();
   const signInLabel = navigationTransitionMessages[locale].signIn;
   const failure = error ? parseAuthError(error) : null;
-  const message = useAuthErrorDisplay(failure, error instanceof ApiError ? error.message : t("auth.failures.providerFailure"));
+  const message = useAuthErrorDisplay(failure, error instanceof ApiError ? error.message : null);
   return <StandaloneCenteredPage>
     <div className="flex max-w-md flex-col gap-4">
-      <StatusAlert message={message ?? t("auth.failures.providerFailure")} />
+      <StatusAlert message={message?.trim() || t("auth.failures.providerFailure")} />
       <a className="inline-flex items-center gap-2 text-accent underline" href={signInHref} title={signInLabel}>
         <i className="fa-light fa-arrow-right-to-bracket rtl:-scale-x-100" aria-hidden="true" />
         {signInLabel}
