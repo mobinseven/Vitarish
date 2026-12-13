@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Vitarish.Authentication.Application.Abstractions;
 using Vitarish.Authentication.Application.Services;
 using Vitarish.Authentication.Application.Security;
@@ -16,7 +17,8 @@ public sealed class AuthenticationContinuationHandler(
     IssueTenantHandoffHandler handoffs,
     AuthenticationAttemptAuditor auditor,
     IAuthenticationRedirectResolver redirects,
-    IAuthenticationUserDirectory users)
+    IAuthenticationUserDirectory users,
+    ILogger<AuthenticationContinuationHandler> logger)
 {
     public async Task<string?> BeginAsync(string origin, string? returnPath, CancellationToken cancellationToken)
     {
@@ -47,17 +49,43 @@ public sealed class AuthenticationContinuationHandler(
             !await hosts.IsCentralHostAsync(cancellationToken))
             return null;
         AuthenticationContinuation? continuation = await store.FindAsync(TenantHandoffTokens.Hash(token), cancellationToken);
-        if (continuation is null || continuation.CompletedAt is not null || continuation.ExpiresAt <= clock.UtcNow ||
-            !await hosts.CanOpenAsync(continuation.Origin, requestContext.UserId, cancellationToken))
+        if (continuation?.CompletedAt is not null)
+        {
+            logger.LogWarning("Rejected a consumed authentication continuation");
             return null;
+        }
+        DateTime now = clock.UtcNow;
+        if (continuation?.ExpiresAt <= now - AuthenticationContinuation.OriginRecoveryWindow)
+            continuation = null;
+        if (continuation is not null && (continuation.Origin == hosts.SignInOrigin ||
+            !await hosts.CanOpenAsync(continuation.Origin, requestContext.UserId, cancellationToken)))
+        {
+            logger.LogWarning("Rejected authentication continuation because application access was denied");
+            return null;
+        }
         AuthenticationUserDescriptor? user = await users.FindByIdAsync(requestContext.UserId, cancellationToken);
         if (user is null) return null;
+        if (continuation is null)
+        {
+            logger.LogInformation("Authentication continuation unavailable, resolving signed-in home");
+            return await redirects.ResolveAsync(AuthenticationBrowserPaths.Continue, user.RequiresProfileCompletion, user.UserId, cancellationToken);
+        }
+        if (continuation.ExpiresAt <= clock.UtcNow)
+        {
+            // No ticket, return path or correlation survives expiry. The app creates a fresh
+            // request and host-only cookie before Auth can apply journey gates and issue a ticket.
+            logger.LogInformation("Expired authentication continuation, restarting application entry");
+            return continuation.Origin + AuthenticationBrowserPaths.Login;
+        }
         string continuePath = AuthenticationBrowserPaths.Continue + "?" + AuthenticationBrowserQuery.Request + "=" + Uri.EscapeDataString(token);
         string next = await redirects.ResolveAsync(continuePath, user.RequiresProfileCompletion, user.UserId, cancellationToken);
         if (!string.Equals(next, continuePath, StringComparison.Ordinal))
             return next;
         if (!await store.TryCompleteAsync(continuation, clock.UtcNow, cancellationToken))
+        {
+            logger.LogWarning("Authentication continuation expired or was consumed during completion");
             return null;
+        }
         string? ticket = await handoffs.Handle(new IssueTenantHandoffCommand(
             requestContext.UserId, new Uri(continuation.Origin).Host, LinkIssuingSession: true,
             CorrelationHash: continuation.CorrelationHash, ReturnPath: continuation.ReturnPath), cancellationToken);

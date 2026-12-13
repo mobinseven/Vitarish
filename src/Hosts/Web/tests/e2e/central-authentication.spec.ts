@@ -7,10 +7,11 @@ import { Routes as ProjectRoutes } from "../../apps/vitarish-pm/src/app/routes";
 import { Routes as KnowledgeRoutes } from "../../apps/knowledge-qa-demo/src/app/routes";
 import { getMessages } from "../../apps/platform-admin/src/localization/messages";
 import { AuthenticationSearchParams, AuthenticationWebRoutes } from "../../shared/auth/src/routes";
-import { authenticationAntiforgeryGet, authenticationBrowserSessionsGet, authenticationLoginPassword, authenticationLogoutPost, authenticationSessionGet } from "../../shared/auth/src/api/generated/authentication/authentication";
+import { authenticationContinuationBegin, authenticationTenantHandoffRedeem, authenticationAntiforgeryGet, authenticationBrowserSessionsGet, authenticationLoginPassword, authenticationLogoutPost, authenticationSessionGet } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
-import { twoHostE2eForwardedForHeaderName, twoHostE2eKnowledgeOrigin, twoHostE2ePasswordEnvironmentKey, twoHostE2ePatientsOrigin, twoHostE2ePlatformAdminOrigin, twoHostE2eProjectManagementOrigin, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eSignInOrigin } from "../../scripts/two-host-e2e-artifacts.mjs";
+import { submitPasswordOnSignInHost } from "./signInHost";
+import { twoHostE2eClinicOrigin, twoHostE2eOwnerUsernameEnvironmentKey, twoHostE2eForwardedForHeaderName, twoHostE2eKnowledgeOrigin, twoHostE2ePasswordEnvironmentKey, twoHostE2ePatientsOrigin, twoHostE2ePlatformAdminOrigin, twoHostE2eProjectManagementOrigin, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eSignInOrigin } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { generatedOperationPath } from "./generatedOperationPath";
 import type { BrowserSessionsResponse } from "../../shared/auth/src/api/generated/authentication/model";
 
@@ -29,6 +30,32 @@ const knowledgeMemberUsername = /public const string KnowledgeMemberUserName = "
 // route to acquire an app session before checking the shared browser family.
 const patientsProfileEntry = new URL(PatientRoutes.Login.Index, twoHostE2ePatientsOrigin);
 patientsProfileEntry.searchParams.set(AuthenticationSearchParams.ReturnUrl, PatientRoutes.Profile);
+
+test("expired clinic entry creates a new correlated request after one central sign-in", async ({ page }) => {
+  const expired = /public const string ExpiredClinicContinuation = "([^"]+)";/.exec(fixtureSource)?.[1];
+  expect(expired).toBeTruthy();
+  const continuation = new URL(AuthenticationWebRoutes.Continue, twoHostE2eSignInOrigin);
+  continuation.searchParams.set(AuthenticationSearchParams.Request, expired!);
+  const login = new URL(AuthenticationWebRoutes.SignInPassword, twoHostE2eSignInOrigin);
+  login.searchParams.set(AuthenticationSearchParams.ReturnUrl, continuation.pathname + continuation.search);
+  await page.setExtraHTTPHeaders({ [twoHostE2eForwardedForHeaderName]: "198.51.100.238" });
+  const requests: string[] = [];
+  const begin = generatedOperationPath(authenticationContinuationBegin);
+  const redeem = generatedOperationPath(authenticationTenantHandoffRedeem);
+  page.on("response", response => {
+    const url = new URL(response.url());
+    if (url.origin === twoHostE2eClinicOrigin && response.ok() && [begin, redeem].includes(url.pathname))
+      requests.push(url.pathname);
+  });
+  const result = await submitPasswordOnSignInHost(page, process.env[twoHostE2eOwnerUsernameEnvironmentKey]!,
+    process.env[twoHostE2ePasswordEnvironmentKey]!, login.href);
+  expect(result.status()).toBe(200);
+  await expect.poll(() => requests, { timeout: 60_000 }).toEqual([begin, redeem]);
+  await expect(page).toHaveURL(url => url.origin === twoHostE2eClinicOrigin &&
+    url.pathname !== AuthenticationWebRoutes.Handoff && !url.pathname.startsWith(AuthenticationWebRoutes.SignIn));
+  expect((await page.request.get(twoHostE2eClinicOrigin + generatedOperationPath(authenticationSessionGet))).status()).toBe(200);
+  expect(await post(page, generatedOperationPath(authenticationLogoutPost), { logoutId: null, returnUrl: null })).toBe(200);
+});
 
 test("one central browser signs in across apps and app logout revokes the whole family", async ({ browser }) => {
   test.setTimeout(360_000);
