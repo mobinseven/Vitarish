@@ -44,13 +44,13 @@ public static class AppointmentsApiEndpointMapping
 
         // Reservations endpoints
         _ = group.MapModulePost(AppointmentsApiRoutes.Reservations,
-            async (ListReservationsRequest request, IReservationManager m, CancellationToken ct) =>
+            async (ListReservationsRequest request, IAccessControlledReservationManager m, CancellationToken ct) =>
                 OkList((await m.GetListAsync(request.Descriptor.ToDomain(), ct)).Value?.Select(r => r.ToContract()) ?? []),
             AppointmentsApiOperations.ListReservations, typeof(Vitarish.Appointments.Contracts.Dto.ReservationReadDto[]))
             .WithMetadata(new QueryDependencies(AppointmentResources.Reservations));
 
         _ = group.MapModuleGet(AppointmentsApiRoutes.ReservationById,
-            async (Guid id, IReservationManager m, CancellationToken ct) =>
+            async (Guid id, IAccessControlledReservationManager m, CancellationToken ct) =>
                 Maybe((await m.GetAsync(id, ct)).Value?.ToContract()),
             AppointmentsApiOperations.GetReservation, typeof(Vitarish.Appointments.Contracts.Dto.ReservationReadDto))
             .WithMetadata(new QueryDependencies(AppointmentResources.Reservations));
