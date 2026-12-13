@@ -9,6 +9,7 @@ import { getMessages } from "../../apps/platform-admin/src/localization/messages
 import { AuthenticationSearchParams, AuthenticationWebRoutes } from "../../shared/auth/src/routes";
 import { authenticationContinuationBegin, authenticationTenantHandoffRedeem, authenticationAntiforgeryGet, authenticationBrowserSessionsGet, authenticationLoginPassword, authenticationLogoutPost, authenticationSessionGet } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
+import { navigationTransitionDocument } from "../../shared/ui/src/navigation/transitionContract";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
 import { submitEmailCodeOnSharedHost } from "./emailCodeSignIn";
 import { submitPasswordOnSignInHost } from "./signInHost";
@@ -68,6 +69,12 @@ async function verifyClinicRestart(page: Page, method: string, signIn: (href: st
   await expect(page).toHaveURL(url => url.origin === twoHostE2eClinicOrigin &&
     url.pathname !== AuthenticationWebRoutes.Handoff && !url.pathname.startsWith(AuthenticationWebRoutes.SignIn));
   expect((await page.request.get(twoHostE2eClinicOrigin + generatedOperationPath(authenticationSessionGet))).status()).toBe(200);
+  await expect(page.locator(`#${navigationTransitionDocument.surfaceId}`)).toBeHidden();
+  const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
+  if (proof && method === AuthenticationWebRoutes.SignInEmail) {
+    await expect(page.getByRole("main")).toBeVisible();
+    await page.screenshot({ path: proof.replace(/\.png$/i, "-email-clinic-recovery.png") });
+  }
   expect(await post(page, generatedOperationPath(authenticationLogoutPost), { logoutId: null, returnUrl: null })).toBe(200);
 }
 
@@ -120,6 +127,7 @@ test("one central browser signs in across apps and app logout revokes the whole 
     const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
     if (proof) {
       await expect(page.getByRole("heading", { name: getMessages("en").auth.browserSessions.title, exact: true })).toBeVisible();
+      await expect(page.locator(`#${navigationTransitionDocument.surfaceId}`)).toBeHidden();
       await page.screenshot({ path: proof.replace(/\.png$/i, "-central-browser-security.png"), fullPage: true });
     }
     await page.goto(twoHostE2eProjectManagementOrigin + ProjectRoutes.Projects);
