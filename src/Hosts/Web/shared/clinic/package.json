@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "generate:api": "orval --config src/api/client/orval.config.ts"
+    "generate:api": "orval --config src/api/client/orval.config.ts && node ../../scripts/generate-clinic-query-dependencies.mjs"
   },
   "dependencies": {
     "@heroui-pro/react": "^1.1.0",

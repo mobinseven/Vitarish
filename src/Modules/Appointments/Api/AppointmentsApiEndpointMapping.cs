@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Vitarish.Appointments.Application.Abstractions;
+using Vitarish.Appointments.Contracts;
 using Vitarish.Appointments.Contracts.Dto;
 using Vitarish.Appointments.Contracts.Enums;
 using Vitarish.Appointments.Contracts.Requests;
@@ -29,7 +30,8 @@ public static class AppointmentsApiEndpointMapping
                     DateFrom = request.From,
                     DateTo = request.To
                 }, ct)),
-            "AppointmentsListBookableDates", typeof(Vitarish.Appointments.Contracts.Dto.ShiftReservationReadDto[]));
+            AppointmentsApiOperations.ListBookableDates, typeof(Vitarish.Appointments.Contracts.Dto.ShiftReservationReadDto[]))
+            .WithMetadata(new QueryDependencies(AppointmentResources.Reservations, AppointmentResources.Shifts));
 
         _ = group.MapModulePost(AppointmentsApiRoutes.BookableSlots,
             async (BookableSlotQueryRequest request, IShiftBookableDateQueryService query, CancellationToken ct) =>
@@ -44,12 +46,14 @@ public static class AppointmentsApiEndpointMapping
         _ = group.MapModulePost(AppointmentsApiRoutes.Reservations,
             async (ListReservationsRequest request, IReservationManager m, CancellationToken ct) =>
                 OkList((await m.GetListAsync(request.Descriptor.ToDomain(), ct)).Value?.Select(r => r.ToContract()) ?? []),
-            "AppointmentsListReservations", typeof(Vitarish.Appointments.Contracts.Dto.ReservationReadDto[]));
+            AppointmentsApiOperations.ListReservations, typeof(Vitarish.Appointments.Contracts.Dto.ReservationReadDto[]))
+            .WithMetadata(new QueryDependencies(AppointmentResources.Reservations));
 
         _ = group.MapModuleGet(AppointmentsApiRoutes.ReservationById,
             async (Guid id, IReservationManager m, CancellationToken ct) =>
                 Maybe((await m.GetAsync(id, ct)).Value?.ToContract()),
-            "AppointmentsGetReservation", typeof(Vitarish.Appointments.Contracts.Dto.ReservationReadDto));
+            AppointmentsApiOperations.GetReservation, typeof(Vitarish.Appointments.Contracts.Dto.ReservationReadDto))
+            .WithMetadata(new QueryDependencies(AppointmentResources.Reservations));
 
         _ = group.MapModulePost(AppointmentsApiRoutes.Reservations + "/create",
             async (CreateReservationRequest request, IReservationManager m, CancellationToken ct) =>

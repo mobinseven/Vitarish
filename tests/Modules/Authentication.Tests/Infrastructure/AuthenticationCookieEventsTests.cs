@@ -10,6 +10,7 @@ using Moq;
 using System.Security.Claims;
 using Vitarish.Authentication.Application.Abstractions;
 using Vitarish.Authentication.Infrastructure.Identity;
+using Vitarish.Modules.Base.Core.Endpoints;
 using Vitarish.Requests.Application.Abstractions;
 using Xunit;
 
@@ -18,6 +19,29 @@ namespace Vitarish.Authentication.Tests.Infrastructure;
 public sealed class AuthenticationCookieEventsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 11, 8, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Live_queries_validate_without_cookie_renewal(bool valid)
+    {
+        var context = ValidationContext(new AuthenticationProperties());
+        context.HttpContext.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new QueryDependencies("fixture")), null));
+        Mock<IAuthenticationSessionRegistry> sessions = new(MockBehavior.Strict);
+        sessions.Setup(item => item.ValidatePassiveAsync("session-1", "user-1", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AuthenticationSessionValidationResult(valid, 1));
+        AuthenticationCookieEvents events = new(sessions.Object, Mock.Of<IRequestContext>(),
+            Mock.Of<IMultiTenantContextAccessor<TenantInfo>>(), new FakeTimeProvider(Now));
+        CookieSlidingExpirationContext sliding = new(context.HttpContext, context.Scheme, context.Options,
+            new AuthenticationTicket(context.Principal!, context.Properties, context.Scheme.Name),
+            TimeSpan.FromSeconds(45), TimeSpan.FromSeconds(15)) { ShouldRenew = true };
+        await events.CheckSlidingExpiration(sliding);
+        await events.ValidatePrincipal(context);
+        sliding.ShouldRenew.Should().BeFalse();
+        context.ShouldRenew.Should().BeFalse();
+        (context.Principal is not null).Should().Be(valid);
+        sessions.VerifyAll();
+    }
 
     [Fact]
     public async Task Signing_in_always_issues_a_persistent_application_cookie()

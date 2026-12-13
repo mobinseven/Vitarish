@@ -7,7 +7,10 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using Vitarish.Appointments.Contracts;
 using Vitarish.Clinic.Api;
+using Vitarish.Clinic.Contracts;
+using Vitarish.Modules.Base.Core.Endpoints;
 using Vitarish.Clinic.Contracts.Authorization;
 using Vitarish.Clinic.Contracts.Routes;
 using Vitarish.Sea.Contracts.Authorization;
@@ -16,6 +19,31 @@ namespace Clinic.Tests.Api;
 
 public sealed class ClinicEndpointMetadataTests
 {
+    [Fact]
+    public void Live_queries_describe_all_joined_resources_and_reject_invalid_declarations()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(Mock.Of<ISender>());
+        using WebApplication app = builder.Build();
+        _ = app.MapClinicApi();
+
+        var reads = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+            .Where(endpoint => endpoint.Metadata.GetMetadata<QueryDependencies>() is not null)
+            .ToDictionary(endpoint => endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName!,
+                endpoint => endpoint.Metadata.GetOrderedMetadata<QueryDependencies>().Single().Resources);
+
+        reads[ClinicApiOperations.ListDashboardAppointments].Should().BeEquivalentTo(new[]
+        {
+            AppointmentResources.Reservations, AppointmentResources.Shifts, AppointmentResources.Services, ClinicResources.Patients
+        });
+        reads[ClinicApiOperations.ListSurgeryCalendar].Should().BeEquivalentTo(new[] { ClinicResources.Surgeries, ClinicResources.Patients });
+        reads[ClinicApiOperations.GetTodayAppointmentCount].Should().Equal(AppointmentResources.Reservations);
+        Assert.Throws<ArgumentException>(() => new QueryDependencies());
+        Assert.Throws<ArgumentException>(() => new QueryDependencies(ClinicResources.Patients, ClinicResources.Patients));
+        Assert.Throws<ArgumentException>(() => new QueryDependencies(" "));
+    }
+
     [Theory]
     [InlineData("ClinicListDashboardAppointments", "/dashboard/appointments")]
     public void Dashboard_read_endpoints_are_protected_and_use_sea_read_policy(

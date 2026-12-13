@@ -15,6 +15,24 @@ namespace Authentication.Tests.Infrastructure;
 public sealed class AuthenticationSessionRegistryTests
 {
     [Fact]
+    public async Task Passive_reads_cannot_extend_the_linked_session_family()
+    {
+        TestTimeProvider clock = new(DateTimeOffset.UnixEpoch);
+        AuthenticationSessionLinkContext link = new();
+        var (registry, db) = CreateRegistry(SecurityAccessPolicy.Default with { DefaultInactivityTimeoutMinutes = 1 },
+            clock, new RecordingAuditWriter(), link: link);
+        var root = await registry.EstablishAsync("user-1", CancellationToken.None);
+        link.CentralSessionId = Guid.Parse(root.SessionId!);
+        var app = await registry.EstablishAsync("user-1", CancellationToken.None);
+        clock.UtcNow = clock.UtcNow.AddSeconds(30);
+        (await registry.ValidatePassiveAsync(app.SessionId!, "user-1", "tenant-1", CancellationToken.None)).IsValid.Should().BeTrue();
+        (await registry.ValidatePassiveAsync(app.SessionId!, "user-1", "other", CancellationToken.None)).IsValid.Should().BeFalse();
+        clock.UtcNow = clock.UtcNow.AddSeconds(30);
+        (await registry.ValidatePassiveAsync(app.SessionId!, "user-1", "tenant-1", CancellationToken.None)).IsValid.Should().BeFalse();
+        (await db.AuthenticationSessions.CountAsync(item => item.TerminatedAt == null)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Linked_app_sessions_share_one_concurrency_slot_and_logout_ends_the_family()
     {
         TestTimeProvider clock = new(new DateTimeOffset(2026, 11, 7, 10, 0, 0, TimeSpan.Zero));

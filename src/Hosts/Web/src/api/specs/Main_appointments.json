@@ -127,7 +127,11 @@
               }
             }
           }
-        }
+        },
+        "x-vitarish-reads": [
+          "appointments.reservations",
+          "appointments.shifts"
+        ]
       }
     },
     "/api/modules/appointments/shifts/bookable-slots": {
@@ -265,7 +269,10 @@
               }
             }
           }
-        }
+        },
+        "x-vitarish-reads": [
+          "appointments.reservations"
+        ]
       },
       "put": {
         "tags": [
@@ -396,7 +403,10 @@
               }
             }
           }
-        }
+        },
+        "x-vitarish-reads": [
+          "appointments.reservations"
+        ]
       },
       "delete": {
         "tags": [

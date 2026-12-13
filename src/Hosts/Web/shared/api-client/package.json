@@ -20,6 +20,7 @@
     "vitest": "^3.2.1"
   },
   "dependencies": {
-    "@heroui/react": "^3.2.7"
+    "@heroui/react": "^3.2.7",
+    "@tanstack/query-core": "^5.101.2"
   }
 }

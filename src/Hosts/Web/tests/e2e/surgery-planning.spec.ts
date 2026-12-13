@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
+import { navigationTransitionDocument } from "../../shared/ui/src/navigation/transitionContract";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
 import { clinicPresentedKinds } from "../../shared/clinic/src/features/clinic-assistant/presentedKinds";
 import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eApiOriginEnvironmentKey, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eSignedCallbackFixtureEnvironmentKey } from "../../scripts/two-host-e2e-artifacts.mjs";
@@ -20,6 +21,7 @@ const ownerUserId = "7b0f8d4d-3d6c-4d43-9f5e-9d5d3f9e6f4c";
 const seededPatientId = "2d7a3eb9-1d47-4c63-9a45-19d7e6a0fb18";
 const seededPatientName = "E2E Patient";
 const clinicApi = "/api/modules/clinic";
+const calendarApi = `${clinicApi}/surgeries/calendar`;
 // The E2E browser resolves the English locale from its Accept-Language.
 const surgeryMessages = clinicMessageCatalogs.en.clinic.surgeries;
 
@@ -62,7 +64,8 @@ async function captureProof(page: Page, name: string) {
   if (!proofScreenshot) return;
   mkdirSync(dirname(proofScreenshot), { recursive: true });
   expect(existsSync(proofScreenshot), `refusing to overwrite retained evidence at ${proofScreenshot}`).toBe(false);
-  await page.screenshot({ path: proofScreenshot, fullPage: true });
+  await expect(page.locator(`#${navigationTransitionDocument.surfaceId}`)).toBeHidden();
+  await page.screenshot({ path: proofScreenshot, fullPage: true, animations: "disabled" });
 }
 
 test("plans, lists, and cancels a surgery through the real Web and Main hosts", async ({ page, request }) => {
@@ -70,7 +73,12 @@ test("plans, lists, and cancels a surgery through the real Web and Main hosts", 
   expect(anonymous.status()).toBe(401);
 
   await login(page);
+  const initialCalendar = page.waitForResponse(response =>
+    new URL(response.url()).pathname === calendarApi && response.ok());
   await page.goto(ClinicRoutes.Home, { waitUntil: "domcontentloaded" });
+
+  await (await initialCalendar).finished();
+  const documentStart = await page.evaluate(() => performance.timeOrigin);
 
   const defaultType = await callApi(page, "POST", `${clinicApi}/surgeries/catalogs/default`, {
     name: surgeryMessages.defaultType.name,
@@ -122,12 +130,21 @@ test("plans, lists, and cancels a surgery through the real Web and Main hosts", 
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const surgery = created.body as { id: string; status: string; concurrencyToken: string; location: string };
   expect(surgery).toMatchObject({ status: "Planned", location: "OR 2" });
+  // This write bypassed the page's mutation hooks. The already-open dashboard must recover
+  // even without a push signal, navigation, a focus event or a manual refresh.
+  const scheduledRow = page.getByRole("button", { name: new RegExp(surgeryName) });
+  await expect(scheduledRow).toBeVisible({ timeout: 40_000 });
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+  await scheduledRow.scrollIntoViewIfNeeded();
+  await expect(scheduledRow).toBeInViewport();
+  await captureProof(page, "surgery-dashboard-recovery");
+
   const replayed = await callApi(page, "POST", `${clinicApi}/patients/${seededPatientId}/surgeries`, createRequest);
   expect((replayed.body as { id: string }).id).toBe(surgery.id);
 
   const from = new Date(scheduledAt.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const to = new Date(scheduledAt.getTime() + 24 * 60 * 60 * 1000).toISOString();
-  const calendar = await callApi(page, "GET", `${clinicApi}/surgeries/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  const calendar = await callApi(page, "GET", `${calendarApi}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
   expect(calendar.status).toBe(200);
   expect(calendar.body).toEqual(expect.arrayContaining([
     expect.objectContaining({ patientDisplayName: seededPatientName, surgery: expect.objectContaining({ id: surgery.id }) }),
@@ -214,6 +231,7 @@ test("plans, lists, and cancels a surgery through the real Web and Main hosts", 
 
   await page.goto(ClinicRoutes.Home, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: new RegExp(surgeryName) })).toBeVisible({ timeout: 30_000 });
+  await scheduledRow.scrollIntoViewIfNeeded();
   await captureProof(page, "surgery-dashboard");
 
   await page.goto(ClinicRoutes.Clinic.Patients.Detail(seededPatientId), { waitUntil: "domcontentloaded" });

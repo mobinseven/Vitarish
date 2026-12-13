@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshActionEffects } from "./actionEffects";
 import { MicSelector, VoiceVisualizer, Waveform } from "@heroui-pro/react";
 import { Sidebar, useSidebar } from "@heroui-pro/react/sidebar";
 import { Button, Sheet, Tooltip } from "@heroui/react";
@@ -188,6 +189,8 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
         else setSelectionError(true);
       },
       outcome: (accepted, actionId) => {
+        const action = currentReply.current?.actions.find(item => item.id === actionId);
+        if (accepted && action) void refreshActionEffects(queryClient, action.actionType);
         void queryClient.invalidateQueries({ queryKey: patient
           ? clinicAssistantActionKey(patient, actionId)
           : operationsAssistantActionQueryKey(actionId) });

@@ -213,6 +213,30 @@ Orval generates `modulename.msw.ts`. Add handlers to the owning package or app t
 5. Wrap generated hooks in feature-owned API wrappers/hooks before page or component consumption
 6. Export only the feature hooks, read models, page/surface components, and localization namespace needed by app routes
 
+## Clinic schedule dependencies
+
+For an authorized schedule read, declare `QueryDependencies` on its API mapping.
+Use the owning Contracts resource identifiers, including resources joined into
+labels or totals. Rebuild Main to export the metadata to the Clinic OpenAPI
+document. Keep the existing endpoint permissions and operation ID.
+
+Run these commands from `src/Hosts/Web`.
+
+1. When the resource names or OpenAPI extension contract change, run
+   `node scripts/generate-clinic-query-contract.mjs --write` and include the
+   derived manifest with the OpenAPI update. A full checkout checks this file
+   during generation. Web Docker builds consume it without backend source.
+2. Run `npm run generate:api -w @vitarish/clinic`. The generator resolves the
+   marked operations to Orval key factories. A factory must return a usable
+   family prefix without arguments. Verify parameterized keys in a test.
+3. If a custom hook uses its own key, bind the prefix once in
+   `shared/clinic/src/hooks/scheduleChanges.ts` and reuse the generated
+   dependency list. A new consumer of an existing hook needs no page wiring.
+4. Exercise a successful write, an unsuccessful write, an unrelated query and
+   the same read in two ranges. Run the Clinic and API client tests. The
+   declarations drive local refresh and foreground recovery. They grant no
+   permissions and do not publish server-side events.
+
 ## Endpoint Naming Convention
 
 Orval derives operation IDs from the OpenAPI spec. The `ModuleEndpointMappingExtensions` helpers (`MapModulePost`, `MapModuleGet`, etc.) apply `.WithName(operationId)` automatically:
