@@ -34,6 +34,7 @@ public class AppointmentsDbContext : DbContext, IMultiTenantDbContext
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<ShiftOccurrenceOverride> ShiftOccurrenceOverrides => Set<ShiftOccurrenceOverride>();
     public DbSet<ShiftOccurrenceChangeReceipt> ShiftOccurrenceChangeReceipts => Set<ShiftOccurrenceChangeReceipt>();
+    internal DbSet<ReservationChange> ReservationChanges => Set<ReservationChange>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<ShiftReservationLock> ShiftReservationLocks => Set<ShiftReservationLock>();
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -163,6 +164,13 @@ public class AppointmentsDbContext : DbContext, IMultiTenantDbContext
 
             _ = entity.HasIndex(p => p.ShiftId)
                 .HasDatabaseName("IX_ShiftReminderPolicies_ShiftId");
+        });
+
+        _ = modelBuilder.Entity<ReservationChange>(entity =>
+        {
+            _ = entity.IsMultiTenant();
+            _ = entity.HasKey(change => change.Id);
+            _ = entity.HasIndex(change => new { change.TenantId, change.AvailableAt, change.Id });
         });
 
         _ = modelBuilder.Entity<Reservation>(entity =>
