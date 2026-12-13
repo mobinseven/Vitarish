@@ -14,7 +14,7 @@ import {
 import { TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { authenticationLoginPassword, getAuthenticationSessionGetQueryKey } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
-import { navigationTransitionDocument } from "../../shared/ui/src/navigation/transitionDocument";
+import { navigationTransitionDocument } from "../../shared/ui/src/navigation/transitionContract";
 import { faMessages } from "../../apps/private-practice-owner/src/localization/messages/fa";
 import { generatedOperationPath } from "./generatedOperationPath";
 

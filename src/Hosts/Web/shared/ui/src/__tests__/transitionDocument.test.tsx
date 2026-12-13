@@ -4,7 +4,7 @@ import { hydrateRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NavigationTransitionDocument, navigationTransitionDocument, type NavigationTransitionRuntime } from "../navigation/transitionDocument";
 import { navigationTransitionPolicy, navigationTransitionQueryKey, navigationTransitionStorageKey } from "../navigation/transitionContext";
-import { navigationTransitionMessages } from "../navigation/navigationMessages";
+import { navigationTransitionMessages, navigationWaitingMessages } from "../navigation/navigationMessages";
 import { themeModeAttribute, themePreferenceStorageKey } from "../themeMode";
 import { useNavigationTransitionParticipant } from "../navigation/transitionRuntime";
 import type { NavigationTransitionOutcome } from "../navigation/transitionContract";
@@ -70,6 +70,37 @@ describe("pre-paint transition document", () => {
     expect(location.hash).toBe("#ticket");
     expect(document.getElementById(navigationTransitionDocument.surfaceId)).toHaveAttribute(navigationTransitionDocument.modeAttribute, "dark");
     expect(document.getElementById(navigationTransitionDocument.statusId)).toHaveTextContent(navigationTransitionMessages.en.waiting);
+  });
+
+  it("carries a single shimmer choice and its clock across documents", () => {
+    vi.useFakeTimers();
+    const context = { version: 1, attempt: crypto.randomUUID(), started: Date.now() - 500, mode: "light", locale: "fa" };
+    const owner = navigationTransitionDocument;
+    sessionStorage.setItem(navigationTransitionStorageKey, JSON.stringify(context));
+    const first = boot();
+    const surface = document.getElementById(owner.surfaceId)!;
+    const choice = surface.getAttribute(owner.messageAttribute);
+    expect(choice).not.toBeNull();
+    expect(Number(choice)).toBeLessThan(navigationWaitingMessages.length);
+    expect(surface.querySelector("canvas, .animate-spin")).toBeNull();
+    expect(surface.style.getPropertyValue(owner.elapsedProperty)).toBe("-500ms");
+    first.finish("cancelled");
+    cleanup();
+    vi.advanceTimersByTime(200);
+    sessionStorage.setItem(navigationTransitionStorageKey, JSON.stringify(context));
+    boot();
+    const next = document.getElementById(owner.surfaceId)!;
+    expect(next.getAttribute(owner.messageAttribute)).toBe(choice);
+    expect(next.style.getPropertyValue(owner.elapsedProperty)).toBe("-700ms");
+  });
+
+  it("releases the sign-in form during the fade and then hides the cover", () => {
+    vi.useFakeTimers();
+    const runtime = boot();
+    runtime.finish("interaction-required");
+    expect(document.querySelector(`[${navigationTransitionDocument.contentAttribute}]`)).toHaveProperty("inert", false);
+    vi.advanceTimersByTime(navigationTransitionPolicy.revealMilliseconds);
+    expect(document.getElementById(navigationTransitionDocument.surfaceId)).toHaveAttribute("hidden");
   });
 
   it("requires every participant and never reopens a completed attempt", async () => {

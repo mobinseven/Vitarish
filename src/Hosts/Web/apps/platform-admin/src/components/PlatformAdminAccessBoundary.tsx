@@ -1,10 +1,12 @@
 "use client";
 
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
+
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { currentReturnPath, useAuthSession, usePlatformAuthorization } from "@vitarish/auth";
 import { navigationTransitionStates, useNavigationTransitionParticipant } from "@vitarish/ui/navigation-runtime";
-import { CenteredRegion, LoadingSpinner } from "@vitarish/ui";
+import { CenteredRegion } from "@vitarish/ui";
 import { useLocalizedText } from "@vitarish/localization";
 import { ItemCard } from "@heroui-pro/react";
 import { FaIcon } from "@vitarish/ui";
@@ -41,8 +43,8 @@ export function PlatformAdminAccessBoundary({
     if (covered) return null;
     return (
       <CenteredRegion>
-        <div role="status" aria-label={t("common.states.loading")}>
-          <LoadingSpinner />
+        <div role="status">
+          <TextShimmer>{t("common.states.loading")}</TextShimmer>
         </div>
       </CenteredRegion>
     );
@@ -62,8 +64,8 @@ export function PlatformAdminAccessBoundary({
     if (covered) return null;
     return (
       <CenteredRegion>
-        <div role="status" aria-label={t("common.states.loading")}>
-          <LoadingSpinner />
+        <div role="status">
+          <TextShimmer>{t("common.states.loading")}</TextShimmer>
         </div>
       </CenteredRegion>
     );

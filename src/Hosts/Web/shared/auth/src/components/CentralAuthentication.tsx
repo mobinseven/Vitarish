@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Spinner } from "@heroui/react";
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
 import { useLocalizedText } from "@vitarish/localization";
 import { carryNavigationTransition, takeNavigationTransition, isCurrentNavigationTransition, navigationTransitionSignal } from "@vitarish/ui/navigation";
 import { withoutNavigationTransition } from "@vitarish/ui/navigation-context";
@@ -20,7 +20,7 @@ function AuthenticationProgress({ failed, error }: { failed: boolean; error?: un
   const { t } = useLocalizedText();
   if (failed) return <AuthenticationEntryFailure error={error} />;
   if (covered) return null;
-  return <StandaloneCenteredPage><div role="status" className="flex items-center gap-3"><Spinner /><p>{t("auth.guard.loading")}</p></div></StandaloneCenteredPage>;
+  return <StandaloneCenteredPage className="text-center"><TextShimmer role="status">{t("auth.guard.loading")}</TextShimmer></StandaloneCenteredPage>;
 }
 
 /** Keeps interactive authentication exclusively on Auth while preserving the originating app. */

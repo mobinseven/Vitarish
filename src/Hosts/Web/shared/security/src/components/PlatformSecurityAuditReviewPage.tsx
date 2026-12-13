@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, Chip, Input, Label, ListBox, Modal, Select, Sp
 import { DataGrid, type DataGridColumn } from "@heroui-pro/react";
 import { ApiError } from "@vitarish/api-client";
 import { formatDate, formatDateTime, formatNumber, localizeApiError, parseIsoDateValue, useLocalizedText, type SupportedLocale } from "@vitarish/localization";
-import { FaIcon, LoadingSpinner  } from "@vitarish/ui";
+import { FaIcon } from "@vitarish/ui";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { TransferredFileDescription } from "./transferredFile";
 import {

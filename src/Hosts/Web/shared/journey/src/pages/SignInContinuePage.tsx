@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, Spinner, Tooltip } from "@heroui/react";
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
+import { Link, Tooltip } from "@heroui/react";
 import { withoutNavigationTransition } from "@vitarish/ui/navigation-context";
 import { useLocalizedText } from "@vitarish/localization";
 import { FaIcon } from "@vitarish/ui";
@@ -49,38 +50,35 @@ export function SignInContinuePage({ signInPath }: SignInContinuePageProps) {
     continueHome();
   }, [continueHome]);
 
-  if (!failed && covered) return null;
+  if (!failed) return covered ? null : (
+    <JourneyGateLayout>
+      <p className="text-center" role="status"><TextShimmer>{t("journey.continue.opening")}</TextShimmer></p>
+    </JourneyGateLayout>
+  );
   return (
     <JourneyGateLayout>
       <JourneyGateCard
         header={
           <JourneyGateHeader
-            title={failed ? t("journey.continue.failedTitle") : t("journey.continue.title")}
-            description={failed ? t("journey.continue.failedDescription") : t("journey.continue.description")}
+            title={t("journey.continue.failedTitle")}
+            description={t("journey.continue.failedDescription")}
           />
         }
       >
-        {failed ? (
-          <div className="flex flex-wrap gap-3">
-            <Tooltip>
-              <Link
-                className="inline-flex items-center gap-2 self-start"
-                href={safeReturnUrl
-                  ? `${signInPath}?${new URLSearchParams({ [signInReturnUrlQueryKey]: safeReturnUrl })}`
-                  : signInPath}
-              >
-                <FaIcon icon="arrow-right-to-bracket" aria-hidden="true" className="rtl:-scale-x-100" />
-                {t("journey.continue.signInAgain")}
-              </Link>
-              <Tooltip.Content>{t("journey.continue.signInAgain")}</Tooltip.Content>
-            </Tooltip>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3 text-base text-muted" aria-live="polite">
-            <Spinner size="sm" />
-            {t("journey.continue.opening")}
-          </div>
-        )}
+        <div className="flex flex-wrap gap-3">
+          <Tooltip>
+            <Link
+              className="inline-flex items-center gap-2 self-start"
+              href={safeReturnUrl
+                ? `${signInPath}?${new URLSearchParams({ [signInReturnUrlQueryKey]: safeReturnUrl })}`
+                : signInPath}
+            >
+              <FaIcon icon="arrow-right-to-bracket" aria-hidden="true" className="rtl:-scale-x-100" />
+              {t("journey.continue.signInAgain")}
+            </Link>
+            <Tooltip.Content>{t("journey.continue.signInAgain")}</Tooltip.Content>
+          </Tooltip>
+        </div>
       </JourneyGateCard>
     </JourneyGateLayout>
   );

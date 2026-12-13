@@ -10,7 +10,8 @@ export const navigationTransitionPolicy = {
   maximumEnvelopeLength: 256,
   slowMilliseconds: 8_000,
   recoveryMilliseconds: 30_000,
-  revealMilliseconds: 150,
+  revealMilliseconds: 320,
+  messageDelayMilliseconds: 180,
 } as const;
 
 export interface NavigationTransitionContext {

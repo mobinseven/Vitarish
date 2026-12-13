@@ -15,6 +15,8 @@ export const navigationTransitionDocument = {
   stateAttribute: "data-navigation-state",
   modeAttribute: "data-navigation-mode",
   localeAttribute: "data-navigation-locale",
+  messageAttribute: "data-navigation-message",
+  elapsedProperty: "--navigation-elapsed",
   slowAttribute: "data-navigation-slow",
   runtime: "__vitarishNavigationTransition",
   shellParticipant: "shell",

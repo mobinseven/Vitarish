@@ -56,8 +56,6 @@ export { StatusAlert } from "./feedback/StatusAlert";
 export type { StatusAlertProps } from "./feedback/StatusAlert";
 export { ConfirmDialog } from "./feedback/ConfirmDialog";
 export type { ConfirmDialogProps } from "./feedback/ConfirmDialog";
-export { LoadingSpinner } from "./feedback/LoadingSpinner";
-export type { LoadingSpinnerProps } from "./feedback/LoadingSpinner";
 export { MobileNumberField } from "./inputs/MobileNumberField";
 export type { MobileNumberFieldProps } from "./inputs/MobileNumberField";
 export { DashboardFrame, DashboardMenuToggle } from "./shell/DashboardFrame";

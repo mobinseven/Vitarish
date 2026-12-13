@@ -1,5 +1,7 @@
 "use client";
 
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
+
 import { useEffect, useRef, type ReactNode } from "react";
 import { useAuthSession } from "../hooks/useAuthSession";
 import {
@@ -63,8 +65,8 @@ function SessionRedirectMessage({
   }
 
   return (
-    <StandaloneCenteredPage>
-      <p className="text-muted">{label}</p>
+    <StandaloneCenteredPage className="text-center">
+      <TextShimmer role="status">{label}</TextShimmer>
     </StandaloneCenteredPage>
   );
 }
