@@ -1,3 +1,4 @@
+import { refreshPatients } from "../../scheduleChanges";
 import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPatientDetails } from "../../../api/patients/patientApi";
@@ -19,10 +20,7 @@ export function usePatientProfileEditor(patientId: string) {
     [patient]
   );
 
-  const invalidatePatient = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: patientKeys.detail(patientId) });
-    queryClient.invalidateQueries({ queryKey: patientKeys.all });
-  }, [queryClient, patientId]);
+  const invalidatePatient = useCallback(() => refreshPatients(queryClient), [queryClient]);
 
   return {
     patient,

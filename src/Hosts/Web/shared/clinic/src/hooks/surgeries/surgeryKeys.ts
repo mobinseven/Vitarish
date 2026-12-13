@@ -1,9 +1,12 @@
 import type { SurgeryConflictProbe } from "../../models/surgeries/surgeryModels";
 
+const all = ["clinic", "surgeries"] as const;
+
 export const surgeryKeys = {
-  all: ["clinic", "surgeries"] as const,
+  all,
+  calendars: [...all, "calendar"] as const,
   calendar: (from: string, to: string) =>
-    [...surgeryKeys.all, "calendar", from, to] as const,
+    [...surgeryKeys.calendars, from, to] as const,
   detail: (surgeryId: string) =>
     [...surgeryKeys.all, "detail", surgeryId] as const,
   patient: (patientId: string) =>

@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshConfirmedAction } from "./actionEffects";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VoiceWorkspaceContext } from "./voiceContext";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -439,6 +440,7 @@ export function useConfirmAssistantAction(patientId: string) {
   return useMutation({
     mutationFn: (actionId: string) =>
       clinicConfirmPatientAssistantAction(patientId, actionId, { actionId }),
+    onSuccess: (receipt, id) => refreshConfirmedAction(queryClient, clinicAssistantActionKey(patientId, id), receipt),
     onSettled: (_data, _error, actionId) =>
       queryClient.invalidateQueries({ queryKey: clinicAssistantActionKey(patientId, actionId) }),
   });
@@ -458,6 +460,7 @@ export function useConfirmOperationsAssistantAction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (actionId: string) => clinicConfirmAssistantAction(actionId),
+    onSuccess: (receipt, id) => refreshConfirmedAction(queryClient, operationsAssistantActionKey(id), receipt),
     onSettled: (_data, _error, actionId) => Promise.all([
       queryClient.invalidateQueries({ queryKey: operationsAssistantActionKey(actionId) }),
       // A confirmed step can complete a setup goal.

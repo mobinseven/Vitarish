@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuthSession } from "@vitarish/auth";
+import { observeScheduleRecovery } from "@vitarish/clinic";
 import { usePathname } from "next/navigation";
 import { NavigationTransitionReadiness } from "@vitarish/auth/navigation-readiness";
 import { AuthenticationWebRoutes } from "@vitarish/auth/routes";
@@ -7,11 +9,20 @@ import { AuthenticationWebRoutes } from "@vitarish/auth/routes";
 import { Toast } from "@heroui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MockApiBootstrap } from "@vitarish/mock-runtime";
 import { navigationTransitionDocument, navigationTransitionRuntime } from "@vitarish/ui/navigation-runtime";
 import { themeModeAttribute } from "@vitarish/ui/theme-palette";
 import { themeModeOptions, themePreferenceStorageKey } from "./themeMode";
+
+function ScheduleRecovery({ client }: { client: QueryClient }) {
+  // Observe the existing session without initiating authentication on public routes.
+  const { isAuthenticated, user, isError } = useAuthSession({ enabled: false });
+  useEffect(() => {
+    if (isAuthenticated && !isError) return observeScheduleRecovery(client);
+  }, [client, isAuthenticated, isError, user?.userId]);
+  return null;
+}
 
 export function Providers({ children, nonce }: { children: ReactNode; nonce?: string }) {
   const pathname = usePathname();
@@ -42,6 +53,7 @@ export function Providers({ children, nonce }: { children: ReactNode; nonce?: st
         disableTransitionOnChange
         nonce={nonce}
       >
+        {pathname !== AuthenticationWebRoutes.Handoff && <ScheduleRecovery client={queryClient} />}
         <NavigationTransitionReadiness sessionEnabled={pathname !== AuthenticationWebRoutes.Handoff} />
         {children}
         <Toast.Provider placement="bottom" />

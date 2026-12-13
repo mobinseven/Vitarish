@@ -139,16 +139,17 @@ export interface ServiceProviderWriteDto {
 
 // --- API Functions ---
 
-export async function listReservations(descriptor: ReservationDescriptorDto = {}): Promise<ReservationReadDto[]> {
+export async function listReservations(descriptor: ReservationDescriptorDto = {}, signal?: AbortSignal): Promise<ReservationReadDto[]> {
   return apiFetch<ReservationReadDto[]>({
     url: `${BASE}/reservations`,
+    signal,
     method: "POST",
     data: { descriptor },
   });
 }
 
-export async function getReservation(id: string): Promise<ReservationReadDto> {
-  return apiFetch<ReservationReadDto>({ url: `${BASE}/reservations/${id}`, method: "GET" });
+export async function getReservation(id: string, signal?: AbortSignal): Promise<ReservationReadDto> {
+  return apiFetch<ReservationReadDto>({ signal, url: `${BASE}/reservations/${id}`, method: "GET" });
 }
 
 export async function createReservation(params: { shiftId: string; date: string; userId: string }): Promise<AppointmentsCommandResult> {

@@ -1,3 +1,4 @@
+import { appointmentKeys } from "../appointmentKeys";
 import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { appointmentsListBookableDates } from "../../../api/generated/appointments/appointments";
@@ -17,8 +18,9 @@ export function useBookableShiftOccurrences(
   const to = visibleDates.at(-1);
   const queries = useQueries({
     queries: shifts.map((shift) => ({
-      queryKey: ["appointments", "bookable-dates", shift.id, from, to],
-      queryFn: () => appointmentsListBookableDates({ shiftId: shift.id, from: from ?? "", to: to ?? "" }),
+      queryKey: appointmentKeys.bookableDates(shift.id, from, to),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        appointmentsListBookableDates({ shiftId: shift.id, from: from ?? "", to: to ?? "" }, undefined, signal),
       enabled: Boolean(from && to),
       staleTime: 30_000,
     })),

@@ -11,8 +11,8 @@ export function useSurgeryCalendar(
 
   return useQuery({
     queryKey: surgeryKeys.calendar(from, to),
-    queryFn: async () => {
-      const entries = await clinicListSurgeryCalendar({ from, to });
+    queryFn: async ({ signal }) => {
+      const entries = await clinicListSurgeryCalendar({ from, to }, undefined, signal);
       return entries.map(mapSurgeryCalendarEntry);
     },
     enabled: Boolean(from && to),

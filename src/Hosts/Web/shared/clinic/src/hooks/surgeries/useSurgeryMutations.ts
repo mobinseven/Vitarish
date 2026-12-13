@@ -16,7 +16,7 @@ import type {
   Surgery,
 } from "../../models/surgeries/surgeryModels";
 import type { SurgeryPlanFormValues } from "../../models/surgeries/surgeryPlanForm";
-import { surgeryKeys } from "./surgeryKeys";
+import { refreshSurgeries } from "../scheduleChanges";
 
 /** True when the server rejected a write because the surgery changed since it was read. */
 export function isSurgeryConflictError(error: unknown): boolean {
@@ -30,8 +30,7 @@ export function isSurgeryForbiddenError(error: unknown): boolean {
 
 export function useSurgeryMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: surgeryKeys.all });
+  const invalidate = () => refreshSurgeries(queryClient);
 
   const create = useMutation({
     mutationFn: ({

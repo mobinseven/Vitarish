@@ -1,3 +1,4 @@
+import { refreshShifts } from "../../scheduleChanges";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { listShifts, getShift, createShift, updateShift, deleteShift, type ShiftDescriptorDto, type ShiftWriteDto } from "../../../api/appointments/appointmentsApi";
 import { appointmentKeys } from "../appointmentKeys";
@@ -21,7 +22,7 @@ export function useCreateShift() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (shift: ShiftWriteDto) => createShift(shift),
-    onSuccess: () => qc.invalidateQueries({ queryKey: appointmentKeys.shifts }),
+    onSuccess: result => result.succeeded ? refreshShifts(qc) : undefined,
   });
 }
 
@@ -29,10 +30,7 @@ export function useUpdateShift() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (shift: ShiftWriteDto) => updateShift(shift),
-    onSuccess: (_result, variables) => {
-      qc.invalidateQueries({ queryKey: appointmentKeys.shifts });
-      if (variables.id) qc.invalidateQueries({ queryKey: appointmentKeys.shiftDetail(variables.id) });
-    },
+    onSuccess: result => result.succeeded ? refreshShifts(qc) : undefined,
   });
 }
 
@@ -40,6 +38,6 @@ export function useDeleteShift() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: deleteShift,
-    onSuccess: () => qc.invalidateQueries({ queryKey: appointmentKeys.shifts }),
+    onSuccess: result => result.succeeded ? refreshShifts(qc) : undefined,
   });
 }

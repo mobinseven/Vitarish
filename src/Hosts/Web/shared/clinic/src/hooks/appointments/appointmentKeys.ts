@@ -1,7 +1,8 @@
 export const appointmentKeys = {
   all: ["clinic", "appointments"] as const,
-  bookableDates: (shiftId: string, from: string, to: string) =>
-    [...appointmentKeys.all, "bookable-dates", shiftId, from, to] as const,
+  availability: () => [...appointmentKeys.all, "bookable-dates"] as const,
+  bookableDates: (shiftId: string, from: string | undefined, to: string | undefined) =>
+    [...appointmentKeys.availability(), shiftId, from, to] as const,
   bookableSlots: (shiftId: string, date: string) =>
     [...appointmentKeys.all, "bookable-slots", shiftId, date] as const,
   shifts: ["clinic", "appointments", "shifts"] as const,

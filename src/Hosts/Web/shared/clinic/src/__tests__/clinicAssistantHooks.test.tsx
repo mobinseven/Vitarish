@@ -27,7 +27,8 @@ import {
 } from "../features/clinic-assistant/hooks";
 import type { ConversationController, GuidedSurfaceSurfaceResponse } from "@vitarish/intelligence";
 
-vi.mock("../api/generated/clinic/clinic", () => ({
+vi.mock(import("../api/generated/clinic/clinic"), async importOriginal => ({
+  ...await importOriginal(),
   clinicDeletePatientAssistantConversation: vi.fn(),
   clinicDeleteOperationsAssistantConversation: vi.fn(),
   clinicGetAssistantAction: vi.fn(),
@@ -37,7 +38,6 @@ vi.mock("../api/generated/clinic/clinic", () => ({
   clinicConfirmPatientAssistantAction: vi.fn(),
   clinicRejectPatientAssistantAction: vi.fn(),
   clinicReviseAssistantAction: vi.fn(),
-  getClinicGetSetupProgressQueryKey: () => ["clinic", "setup-progress"],
 }));
 
 vi.mock("@vitarish/intelligence", async () => {
