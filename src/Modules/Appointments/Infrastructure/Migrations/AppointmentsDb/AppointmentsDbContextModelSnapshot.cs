@@ -613,6 +613,41 @@ namespace Vitarish.Appointments.Infrastructure.Migrations.AppointmentsDb
                     b.ToView("vw_ShiftReservation", "Appointments");
                 });
 
+            modelBuilder.Entity("Vitarish.Appointments.Infrastructure.Data.ReservationChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("AvailableAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ReservationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "AvailableAt", "Id");
+
+                    b.ToTable("ReservationChanges", "Appointments");
+
+                    b.HasAnnotation("Finbuckle:MultiTenant", true);
+                });
+
             modelBuilder.Entity("Vitarish.Appointments.Domain.Entities.Reservation", b =>
                 {
                     b.HasOne("Vitarish.Appointments.Domain.Entities.Shift", null)
