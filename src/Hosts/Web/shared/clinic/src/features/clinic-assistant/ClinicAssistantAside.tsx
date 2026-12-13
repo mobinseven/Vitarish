@@ -43,6 +43,7 @@ export function ClinicAssistantAside({
     conversation,
     scope.kind === "patient" ? `patient:${patientId}` : "practice",
     scope.kind === "practice" && user?.userId ? operationsSurfaceMemoryKey(user.userId) : undefined,
+    patientId,
   );
   const [confirmReset, setConfirmReset] = useState(false);
   const [selectionError, setSelectionError] = useState(false);

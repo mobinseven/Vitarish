@@ -12,7 +12,7 @@ namespace Vitarish.Clinic.Api.Assistant;
 /// <summary>Adapts the Intelligence-owned conversation transport to Clinic's patient workflow.</summary>
 public sealed class AssistantConversationEndpoint(
     IAssistantContextFactory contextFactory,
-    ISender sender) : IAgentConversationEndpoint
+    ISender sender) : IAgentConversationEndpoint, IVoiceConversation
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     // The canonical and legacy practice operations routes share the rollout decision with operations help.
@@ -93,7 +93,32 @@ public sealed class AssistantConversationEndpoint(
         if (result.Outcome is not AssistantRunOutcome.Succeeded || !Guid.TryParse(result.ConversationId, out Guid conversationId))
             return new(AgentConversationOutcome.ProviderFailure, result.AgentRunId, ParseConversationId(result.ConversationId));
 
-        RunClinicAssistantResponse response = new(
+        RunClinicAssistantResponse response = ToResponse(result);
+
+        return new(
+            AgentConversationOutcome.Succeeded,
+            result.AgentRunId,
+            conversationId,
+            JsonSerializer.SerializeToElement(response, WebJson),
+            AssistantGuidedSurface.Blocks(result));
+    }
+
+    private readonly VoiceAssistant voice = new(contextFactory, sender);
+
+    public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, CancellationToken ct) =>
+        voice.AuthorizeAsync(patient, ct);
+
+    public async Task<VoiceReply> AskAsync(Guid? patient, string? conversation, string message, CancellationToken ct)
+    {
+        (AssistantResult result, VoiceProposal[] proposals) = await voice.AskAsync(patient, conversation, message, ct);
+        return new(result.ConversationId, string.Join(" ", result.Messages.Select(m => m.Content)),
+            ToResponse(result), AssistantGuidedSurface.Blocks(result), proposals);
+    }
+
+    public Task<bool> ConfirmAsync(Guid? patient, string conversation, VoiceProposal proposal, CancellationToken ct) =>
+        voice.ConfirmAsync(patient, conversation, proposal, ct);
+
+    private static RunClinicAssistantResponse ToResponse(AssistantResult result) => new(
             result.AgentRunId,
             result.ConversationId,
             null,
@@ -110,14 +135,6 @@ public sealed class AssistantConversationEndpoint(
                 candidate.CandidateToken, candidate.DisplayName, candidate.DateOfBirth,
                 candidate.MaskedIdentification, candidate.MaskedPhone)).ToArray(),
             result.HasMoreCandidates);
-        return new(
-            AgentConversationOutcome.Succeeded,
-            result.AgentRunId,
-            conversationId,
-            JsonSerializer.SerializeToElement(response, WebJson),
-            AssistantGuidedSurface.Blocks(result));
-    }
-
     private static Guid? ParseConversationId(string value) => Guid.TryParse(value, out Guid id) ? id : null;
 
     private static bool IsAgent(string supplied, IEnumerable<string> keys) =>

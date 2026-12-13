@@ -7,6 +7,7 @@ namespace Vitarish.Clinic.Agents;
 
 public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
 {
+    private const string VoiceChannel = "voice";
     public DateTimeOffset CurrentUtc => timeProvider.GetUtcNow();
 
     public AgentExecutionContext Create(AssistantContext context)
@@ -38,6 +39,7 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             metadata[AgentRuntimeExecutionEnvelope.SelectedRecordIdMetadataKey] = occurrence.ShiftId.ToString("D");
             metadata[AgentRuntimeExecutionEnvelope.SelectedRecordDateMetadataKey] = occurrence.OriginalDate.ToString("O");
         }
+        if (context.IsVoice) metadata[VoiceChannel] = bool.TrueString;
         return new(Guid.NewGuid().ToString("N"), metadata);
     }
 
@@ -82,7 +84,8 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             AgentKey = Required("agentKey"),
             SelectedShiftOccurrence = envelope.SelectedRecordId is { } shiftId && envelope.SelectedRecordDate is { } originalDate
                 ? new ShiftOccurrenceKey(shiftId, originalDate)
-                : null
+                : null,
+            IsVoice = metadata.ContainsKey(VoiceChannel)
         };
     }
 

@@ -25,6 +25,10 @@ state is on, and is neutral otherwise. Its count badge is solid accent.
 Each host theme owns the values; change them there, never in feature code.
 A host without chroma tokens falls back to neutral.
 
+Darman uses a soft violet tint on the voice action beside Assistant in the
+sidebar and on its mobile header shortcut. The owner requested this distinction
+on 2026-12-13. Both use `voiceLauncherClassName` from `@vitarish/ui`.
+
 The owner app pairs a deep magenta accent with a deep navy anchor
 (`oklch(20.5% 0.053 270)`) on a cool off-white canvas: one strong hue, one
 deep ground, and white surfaces, so nothing competes with the lead action.
@@ -55,7 +59,7 @@ buttons. They carry white text, so one set serves light and dark mode.
 |---|---|---|
 | `chroma-primary` | Blue `oklch(52% 0.14 250)` | Completed status, tags, password sign-in |
 | `chroma-secondary` | Burnt orange `oklch(52% 0.14 45)` | Tags, phone sign-in |
-| `chroma-tertiary` | Violet `oklch(52% 0.16 300)` | Waitlisted status, tags, email sign-in |
+| `chroma-tertiary` | Violet `oklch(52% 0.16 300)` | Waitlisted status, tags, email sign-in, Darman voice launcher tint |
 | `chroma-quaternary` | Rose `oklch(52% 0.16 350)` | Tags, passkey sign-in |
 | `chroma-quinary` | Green `oklch(52% 0.11 160)` | Tags |
 | `chroma-senary` | Ochre `oklch(52% 0.1 85)` | Tags |

@@ -65,6 +65,11 @@ services:
       Vitarish__Search__Password: ${VITARISH_PRODUCTION_ELASTIC_PASSWORD:?VITARISH_PRODUCTION_ELASTIC_PASSWORD is required}
       Vitarish__Intelligence__OpenAi__ApiKey: ${VITARISH_PRODUCTION_OPENAI_API_KEY:?VITARISH_PRODUCTION_OPENAI_API_KEY is required}
       Vitarish__Intelligence__DefaultResponseModel: ${VITARISH_DEFAULT_RESPONSE_MODEL:?VITARISH_DEFAULT_RESPONSE_MODEL is required}
+      Vitarish__Intelligence__AgentRuntime__Voice__Port: "${VITARISH_PRODUCTION_VOICE_PORT:-3004}"
+      Vitarish__Intelligence__AgentRuntime__Voice__Enabled: "${VITARISH_PRODUCTION_VOICE_ENABLED:-true}"
+      Vitarish__Intelligence__AgentRuntime__Voice__SpokenConfirmation: "${VITARISH_PRODUCTION_VOICE_SPOKEN_CONFIRMATION:-true}"
+      Vitarish__Intelligence__AgentRuntime__Voice__AllClinicOwners: "true"
+      Vitarish__Intelligence__AgentRuntime__Voice__ClinicBaseDomain: "${VITARISH_PRODUCTION_CLINIC_BASE_DOMAIN:?VITARISH_PRODUCTION_CLINIC_BASE_DOMAIN is required}"
       Vitarish__Intelligence__AgentRuntime__BaseUrl: http://agent-runtime:3003
       Vitarish__Intelligence__AgentRuntime__Model: gpt-6-luna
       Vitarish__Intelligence__AgentRuntime__ToolCallbackUrl: http://main:8080/api/modules/intelligence/internal/agent/tools/execute
@@ -112,6 +117,7 @@ services:
     <<: *app-runtime
     image: "${VITARISH_PRODUCTION_OWNER_WEB_IMAGE:?VITARISH_PRODUCTION_OWNER_WEB_IMAGE is required}"
     environment:
+      DARMAN_VOICE_ENABLED: "${VITARISH_PRODUCTION_VOICE_ENABLED:-true}"
       VITARISH_LOCALE_COOKIE_DOMAIN: ${VITARISH_PRODUCTION_SITE_DOMAIN:?VITARISH_PRODUCTION_SITE_DOMAIN is required}
       # The sign-in page links here to create a clinic while the flag is true.
       VITARISH_TENANT_ONBOARDING: ${VITARISH_PRODUCTION_TENANT_ONBOARDING:-false}
@@ -182,6 +188,10 @@ services:
       retries: 12
     environment:
       # The agent runtime talks to OpenAI directly (the SDK default endpoint); no base URL override.
+      DARMAN_VOICE_ENABLED: "${VITARISH_PRODUCTION_VOICE_ENABLED:-true}"
+      DARMAN_VOICE_PORT: "${VITARISH_PRODUCTION_VOICE_PORT:-3004}"
+      DARMAN_VOICE_NAME: "${VITARISH_PRODUCTION_VOICE_NAME:-}"
+      DARMAN_VOICE_MODEL: "${VITARISH_PRODUCTION_VOICE_MODEL:-gpt-realtime-2.1}"
       OPENAI_API_KEY: ${VITARISH_PRODUCTION_OPENAI_API_KEY:?VITARISH_PRODUCTION_OPENAI_API_KEY is required}
       AGENT_RUNTIME_SHARED_SECRET: ${VITARISH_PRODUCTION_AGENT_RUNTIME_SHARED_SECRET:?VITARISH_PRODUCTION_AGENT_RUNTIME_SHARED_SECRET is required}
       AGENT_RUNTIME_INTELLIGENCE_HEALTH_URL: http://main:8080/api/modules/clinic/internal/assistant/health

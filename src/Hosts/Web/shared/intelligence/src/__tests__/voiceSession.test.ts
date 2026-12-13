@@ -1,0 +1,163 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { listenLocally } from "../api/intelligence/localSpeech";
+import { VoiceSession } from "../api/intelligence/voiceSession";
+import { VoiceProtocol as wire } from "../api/voiceProtocol";
+import { acquireMicrophone, releaseMicrophone } from "../api/intelligence/microphone";
+
+const sessions: VoiceSession[] = [];
+afterEach(() => {
+  sessions.splice(0).forEach(session => session.close());
+  vi.unstubAllGlobals();
+});
+
+async function setup() {
+  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), result: vi.fn(), outcome: vi.fn(), select: vi.fn() };
+  const track = { enabled: true, stop: vi.fn() };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+  const capture = vi.fn(async () => stream);
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: capture } });
+  const halt = vi.fn();
+  const close = vi.fn();
+  vi.stubGlobal("AudioContext", class {
+    resume = vi.fn();
+    close = close;
+    audioWorklet = { addModule: vi.fn() };
+    createMediaStreamSource = () => ({ connect: () => ({ connect: vi.fn() }) });
+    createBufferSource = () => ({ connect: vi.fn(), start: vi.fn(), stop: halt });
+    createBuffer = () => ({ duration: 0.1, getChannelData: () => new Float32Array(2) });
+    currentTime = 0;
+  });
+  const port = { onmessage: (_: { data: ArrayBuffer }) => {}, close: vi.fn() };
+  vi.stubGlobal("AudioWorkletNode", class { port = port; disconnect = vi.fn(); });
+  let socket!: Socket;
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    bufferedAmount = 0;
+    send = vi.fn();
+    close = vi.fn();
+    onopen = vi.fn();
+    onmessage = (_event: { data: string | ArrayBuffer }) => {};
+    constructor(public url: string) { socket = this; }
+  }
+  vi.stubGlobal("WebSocket", Socket);
+  const session = new VoiceSession(events);
+  sessions.push(session);
+  await session.start("sample-patient");
+  socket.onopen();
+  const receive = (type: string, extra = {}) => socket.onmessage({ data: JSON.stringify({ type, ...extra }) });
+  return { session, track, port, halt, close, socket, receive, capture, events };
+}
+
+it("only captures after authorization, discards buffered speech on interruption and stops hardware on close", async () => {
+  const { session, track, port, halt, close, socket, receive, capture } = await setup();
+  expect(socket.url).not.toContain("sample-patient");
+  expect(capture).not.toHaveBeenCalled();
+  receive(wire.Ready);
+  await vi.waitFor(() => expect(track).toHaveProperty("onended"));
+  const data = new ArrayBuffer(4);
+  port.onmessage({ data });
+  expect(socket.send).toHaveBeenLastCalledWith(data);
+  socket.onmessage({ data });
+  receive(wire.Interrupted);
+  expect(halt).toHaveBeenCalledOnce();
+  session.mute(true);
+  expect(track.enabled).toBe(false);
+  socket.send.mockClear();
+  port.onmessage({ data });
+  expect(socket.send).not.toHaveBeenCalled();
+  session.close();
+  session.close();
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  expect(socket.close).toHaveBeenCalledOnce();
+});
+
+it("keeps the confirmation code out of audio and admits speech only after local read-back", async () => {
+  const { session, track, port, receive, socket, events } = await setup();
+  receive(wire.Ready);
+  await vi.waitFor(() => expect(track).toHaveProperty("onended"));
+  const speak = vi.fn();
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en", localService: true }], speak });
+  vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+  const phrase = "confirm request 1234";
+  socket.send.mockClear();
+  receive(wire.Challenge, { summary: "Review appointment", review: JSON.stringify({ duration: 30 }), phrase });
+  const [utterance] = speak.mock.calls[0];
+  expect(utterance.text).toContain("30");
+  expect(utterance.text).not.toContain(phrase);
+  expect(events.caption).toHaveBeenLastCalledWith(phrase, false);
+  const data = new ArrayBuffer(4);
+  port.onmessage({ data });
+  expect(socket.send).not.toHaveBeenCalled();
+  utterance.onend();
+  expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: wire.Played }));
+  port.onmessage({ data });
+  expect(socket.send).toHaveBeenLastCalledWith(data);
+  receive(wire.Outcome, { accepted: true, actionId: "reviewed" });
+  expect(events.outcome).toHaveBeenCalledWith(true, "reviewed");
+  session.close();
+});
+
+it("never sends action read-back to a remote speech synthesis service", async () => {
+  const { events, receive, socket, track } = await setup();
+  receive(wire.Ready);
+  await vi.waitFor(() => expect(track).toHaveProperty("onended"));
+  const speak = vi.fn();
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "fa", localService: false }], speak });
+  receive(wire.Challenge, { fa: true, summary: "review", review: "{}", phrase: "confirm" });
+  expect(speak).not.toHaveBeenCalled();
+  expect(events.phase).toHaveBeenLastCalledWith("muted");
+  expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: wire.Mute }));
+});
+
+it("reserves capture while connecting and releases it after cancellation", async () => {
+  const { session, capture, receive, track } = await setup();
+  const other = {};
+  expect(() => acquireMicrophone(other)).toThrow();
+  receive(wire.Ready);
+  expect(capture).toHaveBeenCalledOnce();
+  session.close();
+  await vi.waitFor(() => expect(track.stop).toHaveBeenCalledOnce());
+  acquireMicrophone(other);
+  releaseMicrophone(other);
+});
+
+it("never opens a network recognizer if the local speech pack is missing", async () => {
+  const started = vi.fn();
+  const available = vi.fn(async () => "downloadable");
+  vi.stubGlobal("SpeechRecognition", class {
+    static available = available;
+    processLocally = false;
+    start = started;
+  });
+  const close = listenLocally("fa-IR", vi.fn(), vi.fn());
+  await Promise.resolve();
+  expect(available).toHaveBeenCalledWith({ langs: ["fa-IR"], processLocally: true });
+  expect(started).not.toHaveBeenCalled();
+  close();
+});
+
+it("cancels a local prompt on dismissal and ignores late or interim speech", async () => {
+  const receive = vi.fn();
+  const abort = vi.fn();
+  let deliver!: (event: unknown) => void;
+  vi.stubGlobal("SpeechRecognition", class {
+    static available = async () => "available";
+    processLocally = false;
+    onresult!: (event: unknown) => void;
+    abort = abort;
+    start() { if (this.processLocally) deliver = this.onresult; }
+  });
+  const close = listenLocally("en-US", vi.fn(), receive);
+  await vi.waitFor(() => expect(deliver).toBeTypeOf("function"));
+  const other = {};
+  expect(() => acquireMicrophone(other)).toThrow();
+  deliver({ results: [{ isFinal: false, 0: { transcript: "interim" } }] });
+  close();
+  deliver({ results: [{ isFinal: true, 0: { transcript: "late" } }] });
+  expect(receive).not.toHaveBeenCalled();
+  expect(abort).toHaveBeenCalledOnce();
+  acquireMicrophone(other);
+  releaseMicrophone(other);
+});

@@ -12,6 +12,7 @@ public static class IntelligenceApiRoutes
     public const string Rewrite = "/rewrite";
     public const string RewriteStream = "/rewrite/stream";
     public const string AgentConversation = "/agent-conversations";
+    public const string Voice = AgentConversation + VoiceProtocol.RouteSuffix;
     public const string AgentConversationStream = AgentConversation + "/stream";
     public const string AgentConversationCapabilities = AgentConversation + "/capabilities";
     public const string Memory = "/memory";

@@ -15,7 +15,8 @@ import { destinationForPath } from "@/app/navigationRegistry";
 import { Routes } from "@/app/routes";
 import { signInHrefReturningTo, useAuthSession } from "@vitarish/auth";
 import { useTenantAuthorization } from "@vitarish/auth";
-import { ClinicAssistantAside, type ClinicAssistantScope } from "@vitarish/clinic";
+import { resolveClinicAssistantScope } from "./clinicAssistantScope";
+import { ClinicAssistantAside, ClinicVoiceMenuItem, ClinicVoiceToolbar, useClinicVoiceAvailable } from "@vitarish/clinic";
 import { useLocalizedText, type MessageKey } from "@/localization";
 import { darmanLogotypes } from "@/components/branding/darmanLogotypes";
 import { CommandPalette } from "./CommandPalette/CommandPalette";
@@ -65,6 +66,7 @@ export function DashboardShell({
   clinicOperationsAssistant = false,
   navGroups,
 }: DashboardShellProps) {
+  const voiceAvailable = useClinicVoiceAvailable();
   const router = useRouter();
   const pathname = usePathname();
   const { displayProfile, isAuthenticated, isLoading } = useAuthSession();
@@ -157,6 +159,7 @@ export function DashboardShell({
             </div>
           }
           sidebarSupplement={commands}
+          toolbar={voiceAvailable && !isAssistantPage ? <ClinicVoiceToolbar /> : undefined}
           skipLinkLabel={t("appShell.navigation.skipToContent")}
           title={null}
           workspaceOwnsNavbar={isAssistantPage}
@@ -166,11 +169,6 @@ export function DashboardShell({
       )}
     </CommandPalette>
   );
-}
-
-function resolveClinicAssistantScope(pathname: string): ClinicAssistantScope {
-  const match = /^\/patients\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i.exec(pathname);
-  return match ? { kind: "patient", patientId: match[1] } : { kind: "practice" };
 }
 
 function toNavigationGroup(
@@ -189,6 +187,7 @@ function toNavigationItem(
 ): DashboardNavigationItem {
   return {
     href: item.href,
+    after: item.href === Routes.Clinic.Assistant ? <ClinicVoiceMenuItem /> : undefined,
     icon: item.icon,
     label: t(item.labelKey),
     badge: item.badgeKey ? t(item.badgeKey) : undefined,

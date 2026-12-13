@@ -51,6 +51,12 @@ services:
       Vitarish__Search__Password: ${VITARISH_TEST_ELASTIC_PASSWORD:?VITARISH_TEST_ELASTIC_PASSWORD is required}
       Vitarish__Intelligence__OpenAi__ApiKey: ${VITARISH_TEST_OPENAI_API_KEY:?VITARISH_TEST_OPENAI_API_KEY is required}
       Vitarish__Intelligence__DefaultResponseModel: ${VITARISH_DEFAULT_RESPONSE_MODEL:?VITARISH_DEFAULT_RESPONSE_MODEL is required}
+      Vitarish__Intelligence__AgentRuntime__Voice__Port: "${VITARISH_TEST_VOICE_PORT:-3004}"
+      Vitarish__Intelligence__AgentRuntime__Voice__Enabled: "${VITARISH_TEST_VOICE_ENABLED:-false}"
+      Vitarish__Intelligence__AgentRuntime__Voice__SpokenConfirmation: "${VITARISH_TEST_VOICE_SPOKEN_CONFIRMATION:-false}"
+      Vitarish__Intelligence__AgentRuntime__Voice__Origin: "https://${VITARISH_TEST_VOICE_HOST:-disabled.invalid}"
+      Vitarish__Intelligence__AgentRuntime__Voice__Participants__0__Practice: "${VITARISH_TEST_VOICE_PRACTICE:-}"
+      Vitarish__Intelligence__AgentRuntime__Voice__Participants__0__User: "${VITARISH_TEST_VOICE_USER:-}"
       Vitarish__Intelligence__AgentRuntime__BaseUrl: http://agent-runtime:3003
       Vitarish__Intelligence__AgentRuntime__ToolCallbackUrl: http://main:8080/api/modules/intelligence/internal/agent/tools/execute
       Vitarish__Intelligence__AgentRuntime__SharedSecret: ${VITARISH_TEST_AGENT_RUNTIME_SHARED_SECRET:?VITARISH_TEST_AGENT_RUNTIME_SHARED_SECRET is required}
@@ -96,6 +102,7 @@ services:
     <<: *app-runtime
     image: ${VITARISH_TEST_OWNER_WEB_IMAGE:?VITARISH_TEST_OWNER_WEB_IMAGE is required}
     environment:
+      DARMAN_VOICE_ENABLED: "${VITARISH_TEST_VOICE_ENABLED:-false}"
       VITARISH_LOCALE_COOKIE_DOMAIN: ${VITARISH_TEST_SITE_DOMAIN:?VITARISH_TEST_SITE_DOMAIN is required}
     expose: [3000]
     healthcheck: *node-healthcheck
@@ -150,6 +157,10 @@ services:
       timeout: 5s
       retries: 12
     environment:
+      DARMAN_VOICE_ENABLED: "${VITARISH_TEST_VOICE_ENABLED:-false}"
+      DARMAN_VOICE_PORT: "${VITARISH_TEST_VOICE_PORT:-3004}"
+      DARMAN_VOICE_NAME: "${VITARISH_TEST_VOICE_NAME:-}"
+      DARMAN_VOICE_MODEL: "${VITARISH_TEST_VOICE_MODEL:-}"
       OPENAI_API_KEY: ${VITARISH_TEST_OPENAI_API_KEY:?VITARISH_TEST_OPENAI_API_KEY is required}
       AGENT_RUNTIME_SHARED_SECRET: ${VITARISH_TEST_AGENT_RUNTIME_SHARED_SECRET:?VITARISH_TEST_AGENT_RUNTIME_SHARED_SECRET is required}
       AGENT_RUNTIME_INTELLIGENCE_HEALTH_URL: http://main:8080/api/modules/clinic/internal/assistant/health

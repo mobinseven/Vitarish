@@ -1,3 +1,4 @@
+export { ClinicVoice, ClinicVoiceMenuItem, ClinicVoiceToolbar, useClinicVoiceAvailable } from "./features/clinic-assistant/ClinicVoice";
 export type { NavigationIntent } from "./navigation";
 export { useOwnerReservations } from "./hooks/appointments/reservations/useOwnerReservations";
 export {

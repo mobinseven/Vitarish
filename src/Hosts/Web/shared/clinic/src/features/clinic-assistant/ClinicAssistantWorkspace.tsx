@@ -5,7 +5,8 @@ import { Alert, Button, Card, Separator, Tooltip } from "@heroui/react";
 import { useAuthSession } from "@vitarish/auth";
 import type { ReactNode } from "react";
 import { AgentChatWorkspace, ConfirmDialog, FaIcon, HeaderIcon } from "@vitarish/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { VoiceWorkspaceContext } from "./voiceContext";
+import { useCallback, useContext, useLayoutEffect, useEffect, useRef, useState } from "react";
 import { clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
 import { formatDate, formatDateTime, useLocalizedText } from "../../localization";
 import type { NavigationIntent } from "../../navigation";
@@ -94,6 +95,11 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
     timelineMemory.set(userId, timeline);
   }, [timeline, userId]);
   const focus = timeline.focus;
+  const voice = useContext(VoiceWorkspaceContext);
+  useLayoutEffect(() => {
+    voice?.focus(focus?.patientId);
+    return () => voice?.focus(undefined);
+  }, [focus?.patientId, voice]);
 
   const operationsConversation = useOperationsAssistantConversation(true);
   const operations = useClinicAssistantConversationSurface(operationsConversation, "practice", operationsMemoryKey);
@@ -105,6 +111,7 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
     patientConversation,
     focus ? `patient:${focus.segmentId}` : "patient:none",
     focus ? patientSurfaceMemoryKey(userId, focus.segmentId) : undefined,
+    focus?.patientId,
   );
   const active = focus ? patient : operations;
   const activeConversation = focus ? patientConversation : operationsConversation;

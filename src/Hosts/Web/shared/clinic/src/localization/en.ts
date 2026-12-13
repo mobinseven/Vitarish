@@ -2,6 +2,33 @@ import { surgeriesEnMessages } from "./surgeries";
 
 export const clinicEnMessages = {
   clinic: {
+    voice: {
+      screenReview: "Use the on-screen action card to review and confirm.",
+      idle: "Voice assistant",
+      connecting: "Connecting",
+      listening: "Listening",
+      thinking: "Thinking",
+      speaking: "Speaking",
+      muted: "Muted",
+      failed: "Disconnected. Check any pending action before retrying.",
+      review: "Review the action and repeat the phrase to confirm",
+      microphone: "Microphone",
+      stop: "End conversation",
+      expand: "Open voice assistant",
+      minimize: "Minimize",
+      mute: "Mute microphone",
+      unmute: "Unmute microphone",
+      background: "Voice stays active when minimized.",
+      start: "Start voice conversation",
+      disclosure: "Your microphone audio and relevant clinic information will be sent to OpenAI. Start only in a private setting.",
+      switchContext: "Continue the voice conversation in this context?",
+      switchPhrase: "Switch patient",
+      switchPrompt: "Listening on this device. Say “{phrase}” to continue.",
+      completed: "Action completed",
+      rejected: "Confirmation unsuccessful. Check the action on screen.",
+      practice: "Practice",
+      patient: "Patient",
+    },
     schedule: {
       title: "Schedule",
       description: "Browse visits by day, week or month, and book new ones.",
