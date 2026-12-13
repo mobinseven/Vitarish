@@ -15,7 +15,7 @@ import { destinationForPath } from "@/app/navigationRegistry";
 import { Routes } from "@/app/routes";
 import { signInHrefReturningTo, useAuthSession } from "@vitarish/auth";
 import { useTenantAuthorization } from "@vitarish/auth";
-import { resolveClinicAssistantScope } from "./clinicAssistantScope";
+import { isClinicAssistantPage, resolveClinicAssistantScope } from "./clinicAssistantScope";
 import { ClinicAssistantAside, ClinicVoiceMenuItem, ClinicVoiceToolbar, useClinicVoiceAvailable } from "@vitarish/clinic";
 import { useLocalizedText, type MessageKey } from "@/localization";
 import { darmanLogotypes } from "@/components/branding/darmanLogotypes";
@@ -76,7 +76,7 @@ export function DashboardShell({
   const [operationsAssistantOpen, setOperationsAssistantOpen] = useState(false);
   const navigateToClinicScreen = useClinicNavigation();
   // The assistant page is the same conversation in full; a second live copy beside it would drift apart.
-  const isAssistantPage = pathname === Routes.Clinic.Assistant || pathname.startsWith(`${Routes.Clinic.Assistant}/`);
+  const isAssistantPage = isClinicAssistantPage(pathname);
   const showOperationsAssistant = clinicOperationsAssistant && canUseOperationsAssistant && !isAssistantPage;
   const clinicAssistantScope = useMemo(() => resolveClinicAssistantScope(pathname), [pathname]);
   const operationsAssistant = showOperationsAssistant ? <ClinicAssistantAside isOpen={operationsAssistantOpen} scope={clinicAssistantScope} onNavigate={navigateToClinicScreen} onNavigateToPatient={(patientId) => router.push(Routes.Clinic.Patients.Detail(patientId))} /> : undefined;

@@ -9,3 +9,7 @@ export function resolveClinicAssistantScope(pathname: string): ClinicAssistantSc
   const [patientId] = pathname.slice(prefix.length).split("/");
   return patientId ? { kind: "patient", patientId } : { kind: "practice" };
 }
+
+export function isClinicAssistantPage(pathname: string) {
+  return pathname === Routes.Clinic.Assistant || pathname.startsWith(`${Routes.Clinic.Assistant}/`);
+}
