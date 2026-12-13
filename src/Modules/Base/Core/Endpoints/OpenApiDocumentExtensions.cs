@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
@@ -23,6 +25,17 @@ public static class OpenApiDocumentExtensions
                 if (convention?.Deprecated == true)
                 {
                     operation.Deprecated = true;
+                }
+                QueryDependencies? dependencies = context.Description.ActionDescriptor.EndpointMetadata
+                    .OfType<QueryDependencies>().SingleOrDefault();
+                if (dependencies is not null)
+                {
+                    var resources = new JsonArray();
+                    foreach (string resource in dependencies.Resources)
+                        resources.Add(JsonValue.Create(resource));
+
+                    operation.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+                    operation.Extensions.Add(QueryDependencies.ExtensionName, new JsonNodeExtension(resources));
                 }
                 return Task.CompletedTask;
             });

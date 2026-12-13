@@ -1,0 +1,10 @@
+{
+  "extension": "x-vitarish-reads",
+  "resources": {
+    "appointments.reservations": "Reservations",
+    "appointments.shifts": "Shifts",
+    "appointments.services": "Services",
+    "clinic.surgeries": "Surgeries",
+    "clinic.patients": "Patients"
+  }
+}

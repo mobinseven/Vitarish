@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Security.Cryptography;
 using System.Text;
+using Vitarish.Appointments.Contracts;
 using Vitarish.Clinic.Application.Commands.Patients;
 using Vitarish.Clinic.Application.Commands.Visits;
 using Vitarish.Clinic.Application.Queries.Patients;
@@ -82,7 +83,8 @@ public static class ClinicApiEndpointMapping
             .RequireAuthorization(ClinicAuthorizationPolicies.PlanSurgeries);
         _ = group.MapModuleGet(ClinicApiRoutes.Surgeries, ListSurgeriesAsync, "ClinicListSurgeries", typeof(SurgeryResponse[]))
             .RequireAuthorization(SeaAuthorizationPolicies.Read);
-        _ = group.MapModuleGet(ClinicApiRoutes.SurgeryCalendar, ListSurgeryCalendarAsync, "ClinicListSurgeryCalendar", typeof(SurgeryCalendarEntryResponse[]))
+        _ = group.MapModuleGet(ClinicApiRoutes.SurgeryCalendar, ListSurgeryCalendarAsync, ClinicApiOperations.ListSurgeryCalendar, typeof(SurgeryCalendarEntryResponse[]))
+            .WithMetadata(new QueryDependencies(ClinicResources.Surgeries, ClinicResources.Patients))
             .RequireAuthorization(SeaAuthorizationPolicies.Read);
         _ = group.MapModuleGet(ClinicApiRoutes.SurgeryConflicts, FindSurgeryConflictsAsync, "ClinicFindSurgeryConflicts", typeof(SurgeryConflictResponse[]))
             .RequireAuthorization(SeaAuthorizationPolicies.Read);
@@ -90,7 +92,9 @@ public static class ClinicApiEndpointMapping
             .RequireAuthorization(SeaAuthorizationPolicies.Read);
         _ = group.MapModuleGet(ClinicApiRoutes.SurgeryById, GetSurgeryAsync, "ClinicGetSurgery", typeof(SurgeryCalendarEntryResponse))
             .RequireAuthorization(SeaAuthorizationPolicies.Read);
-        _ = group.MapModuleGet(ClinicApiRoutes.DashboardAppointments, ListDashboardAppointmentsAsync, "ClinicListDashboardAppointments", typeof(DashboardAppointmentResponse[]))
+        _ = group.MapModuleGet(ClinicApiRoutes.DashboardAppointments, ListDashboardAppointmentsAsync, ClinicApiOperations.ListDashboardAppointments, typeof(DashboardAppointmentResponse[]))
+            .WithMetadata(new QueryDependencies(AppointmentResources.Reservations, AppointmentResources.Shifts,
+                AppointmentResources.Services, ClinicResources.Patients))
             .RequireAuthorization(SeaAuthorizationPolicies.Read);
         _ = group.MapModuleGet(ClinicApiRoutes.SetupProgress, GetSetupProgressAsync, ClinicApiOperations.GetSetupProgress, typeof(ClinicSetupProgressResponse));
         _ = group.MapModulePost(ClinicApiRoutes.SetupDismissal, DismissSetupGuideAsync, ClinicApiOperations.DismissSetupGuide, successStatusCode: StatusCodes.Status204NoContent)
@@ -116,7 +120,8 @@ public static class ClinicApiEndpointMapping
         _ = group.MapModulePost(ClinicApiRoutes.RejectPatientAssistantAction, RejectPatientAssistantActionAsync, "ClinicRejectPatientAssistantAction", typeof(RejectClinicAssistantActionResponse));
         _ = group.MapModulePost(ClinicApiRoutes.RejectLegacyPatientAgentAction, RejectPatientAssistantActionAsync, "ClinicRejectPatientAgentAction", typeof(RejectClinicAssistantActionResponse));
         _ = group.MapModulePost(ClinicApiRoutes.OperationsAssistant, RunCanonicalOperationsAssistantAsync, "ClinicRunOperationsAssistant", typeof(RunClinicAssistantResponse));
-        _ = group.MapModuleGet(ClinicApiRoutes.OperationsTodayAppointmentCount, GetTodayAppointmentCountAsync, ClinicApiOperations.GetTodayAppointmentCount, typeof(TodayAppointmentCountResponse));
+        _ = group.MapModuleGet(ClinicApiRoutes.OperationsTodayAppointmentCount, GetTodayAppointmentCountAsync, ClinicApiOperations.GetTodayAppointmentCount, typeof(TodayAppointmentCountResponse))
+            .WithMetadata(new QueryDependencies(AppointmentResources.Reservations));
         _ = group.MapModulePost(ClinicApiRoutes.LegacyOperationsAgent, RunLegacyOperationsAgentAsync, "ClinicRunOperationsAgent", typeof(RunClinicAssistantResponse));
         _ = group.MapModulePost(ClinicApiRoutes.ResolveClinicAssistantCandidate, ResolveClinicAssistantCandidateAsync, "ClinicResolveClinicAssistantCandidate", typeof(ResolveClinicAssistantCandidateResponse));
         _ = group.MapModulePost(ClinicApiRoutes.LegacyResolvePatientAgentCandidate, ResolveClinicAssistantCandidateAsync, "ClinicResolvePatientAgentCandidate", typeof(ResolveClinicAssistantCandidateResponse));

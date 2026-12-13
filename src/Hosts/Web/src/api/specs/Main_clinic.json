@@ -1230,7 +1230,11 @@
               }
             }
           }
-        }
+        },
+        "x-vitarish-reads": [
+          "clinic.surgeries",
+          "clinic.patients"
+        ]
       }
     },
     "/api/modules/clinic/surgeries/conflicts": {
@@ -1632,7 +1636,13 @@
               }
             }
           }
-        }
+        },
+        "x-vitarish-reads": [
+          "appointments.reservations",
+          "appointments.shifts",
+          "appointments.services",
+          "clinic.patients"
+        ]
       }
     },
     "/api/modules/clinic/setup/progress": {
@@ -2964,7 +2974,10 @@
               }
             }
           }
-        }
+        },
+        "x-vitarish-reads": [
+          "appointments.reservations"
+        ]
       }
     },
     "/api/modules/clinic/agent/operations": {
