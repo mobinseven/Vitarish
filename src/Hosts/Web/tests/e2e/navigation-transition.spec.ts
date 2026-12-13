@@ -3,7 +3,8 @@ import { Routes } from "../../apps/private-practice-owner/src/app/routes";
 import { twoHostE2eClinicOrigin, twoHostE2eLandingOrigin, twoHostE2eForwardedForHeaderName, twoHostE2eLocaleEnvironmentKey, twoHostE2eOwnerUsernameEnvironmentKey, twoHostE2ePasswordEnvironmentKey, twoHostE2eSignInOrigin } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
 import { navigationTransitionQueryKey, navigationTransitionPolicy, navigationTransitionVersion, navigationTransitionStorageKey, withNavigationTransition, parseNavigationTransition, type NavigationTransitionContext } from "../../shared/ui/src/navigation/transitionContext";
-import { navigationTransitionDocument, navigationTransitionStates } from "../../shared/ui/src/navigation/transitionDocument";
+import { navigationWaitingMessages } from "../../shared/ui/src/navigation/navigationMessages";
+import { navigationTransitionDocument, navigationTransitionStates } from "../../shared/ui/src/navigation/transitionContract";
 import { authenticationAntiforgeryGet, authenticationContinuationBegin, authenticationLogoutPost, authenticationTenantHandoffRedeem } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { generatedOperationPath } from "./generatedOperationPath";
@@ -123,6 +124,12 @@ test("navigation-transition preserves the presentation attempt through correlate
     const attempt = await page.evaluate(runtimeKey => (window as unknown as Record<string, { context: NavigationTransitionContext }>)[runtimeKey].context, navigationTransitionDocument.runtime);
     expect(attempt.locale).toBe(locale);
     await expect(page.locator(`#${navigationTransitionDocument.surfaceId}`)).toBeVisible();
+    const status = page.locator(`#${navigationTransitionDocument.statusId}`);
+    const message = status.locator(".text-shimmer__text:visible");
+    await expect(status).toHaveCSS("opacity", "1");
+    await expect(message).toHaveCount(1);
+    const copy = await message.innerText();
+    expect(navigationWaitingMessages.map(item => item[locale])).toContain(copy);
     await page.screenshot({ path: testInfo.outputPath("00-home-departure.png") });
     releaseIssuance();
     const handoff = await issuedHandoff.promise;
@@ -131,6 +138,15 @@ test("navigation-transition preserves the presentation attempt through correlate
     await page.waitForURL(url => url.origin === twoHostE2eClinicOrigin && url.pathname === Routes.Login.Index, { waitUntil: "commit" });
     await expect.poll(() => page.evaluate(runtimeKey => (window as unknown as Record<string, { context: NavigationTransitionContext }>)[runtimeKey]?.context.attempt, navigationTransitionDocument.runtime)).toBe(attempt.attempt);
     await expect(page.locator(`#${navigationTransitionDocument.surfaceId}`)).toHaveAttribute(navigationTransitionDocument.modeAttribute, attempt.mode);
+    await expect(status).toHaveCSS("opacity", "1");
+    await expect(message).toHaveText(copy);
+    await expect(status.locator("canvas")).toHaveCount(0);
+    const offset = await message.evaluate(async element => {
+      await document.fonts.ready;
+      const rect = element.getBoundingClientRect();
+      return Math.max(Math.abs(rect.x + rect.width / 2 - innerWidth / 2), Math.abs(rect.y + rect.height / 2 - innerHeight / 2));
+    });
+    expect(offset).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath("01-before-react.png") });
     releaseChunks();
     expect((await redeemed).status()).toBe(200);

@@ -1,5 +1,5 @@
-import { navigationTransitionMessages } from "./navigationMessages";
-import { LoadingSpinner } from "../feedback/LoadingSpinner";
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
+import { navigationTransitionMessages, navigationWaitingMessages } from "./navigationMessages";
 import { navigationTransitionPolicy, navigationTransitionQueryKey, navigationTransitionStorageKey, navigationTransitionVersion, validateNavigationTransitionEnvelope, removeNavigationTransitionQuery, type parseNavigationTransition, type NavigationTransitionContext } from "./transitionContext";
 import { supportedLocales, defaultLocale, getLocaleDirection, type SupportedLocale } from "@vitarish/localization";
 import { themeModeAttribute, resolvedThemeModes, themePreferenceStorageKey } from "../themeMode";
@@ -13,6 +13,7 @@ function bootstrapNavigationTransition(
   owner: typeof navigationTransitionDocument,
   states: typeof navigationTransitionStates,
   policy: typeof navigationTransitionPolicy,
+  messageCount: number,
   queryKey: string,
   storageKey: string,
   version: typeof navigationTransitionVersion,
@@ -55,7 +56,7 @@ function bootstrapNavigationTransition(
   let controller = new AbortController();
   const pending = new Set<string>([owner.shellParticipant]);
   const content = () => document.querySelector<HTMLElement>(`[${owner.contentAttribute}]`);
-  const cover = () => { const element = content(); if (element) element.inert = !surface.hidden && state !== states.Ready; };
+  const cover = () => { const element = content(); if (element) element.inert = !surface.hidden && state !== states.Ready && state !== states.InteractionRequired; };
   const observer = new MutationObserver(cover);
   observer.observe(document.body, { childList: true });
   cover();
@@ -71,11 +72,11 @@ function bootstrapNavigationTransition(
     clear();
     setState(outcome);
     surface.setAttribute("aria-busy", "false");
-    const fade = outcome === states.Ready && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fade = (outcome === states.Ready || outcome === states.InteractionRequired) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     surface.hidden = !fade;
     if (fade) {
       const finishedAttempt = context.attempt;
-      revealTimer = setTimeout(() => { if (state === states.Ready && context.attempt === finishedAttempt) surface.hidden = true; }, policy.revealMilliseconds);
+      revealTimer = setTimeout(() => { if (state === outcome && context.attempt === finishedAttempt) surface.hidden = true; }, policy.revealMilliseconds);
     }
     cover();
     observer.disconnect();
@@ -98,6 +99,10 @@ function bootstrapNavigationTransition(
   };
   const armTimers = () => {
     const elapsed = Date.now() - context.started;
+    // The random attempt and clock already travel across hosts. Never reroll during hydration.
+    const choice = Number.parseInt(context.attempt.slice(0, 8), 16) % messageCount;
+    surface.setAttribute(owner.messageAttribute, String(choice));
+    surface.style.setProperty(owner.elapsedProperty, `-${elapsed}ms`);
     slowTimer = setTimeout(() => { surface.setAttribute(owner.slowAttribute, "true"); }, Math.max(0, policy.slowMilliseconds - elapsed));
     recoveryTimer = setTimeout(recover, Math.max(0, policy.recoveryMilliseconds - elapsed));
   };
@@ -146,16 +151,19 @@ function bootstrapNavigationTransition(
 
 export function NavigationTransitionDocument({ nonce, signInHref, homeHref }: { nonce?: string; signInHref: string; homeHref: string }) {
   // The parser has two source-owned constants; bind them in its serialized scope.
-  const script = `(()=>{const policy=${JSON.stringify(navigationTransitionPolicy)};const version=${navigationTransitionVersion};(${bootstrapNavigationTransition.toString()})(${JSON.stringify(navigationTransitionDocument)},${JSON.stringify(navigationTransitionStates)},policy,${JSON.stringify(navigationTransitionQueryKey)},${JSON.stringify(navigationTransitionStorageKey)},version,${JSON.stringify(themeModeAttribute)},${JSON.stringify(resolvedThemeModes)},${JSON.stringify(themePreferenceStorageKey)},${JSON.stringify(Object.fromEntries(supportedLocales.map(locale => [locale, getLocaleDirection(locale)])))},${JSON.stringify(defaultLocale)},value=>(${validateNavigationTransitionEnvelope.toString()})(value,Date.now(),policy,version,${JSON.stringify(supportedLocales)},${JSON.stringify(Object.values(resolvedThemeModes))}),${removeNavigationTransitionQuery.toString()});})()`;
+  const script = `(()=>{const policy=${JSON.stringify(navigationTransitionPolicy)};const version=${navigationTransitionVersion};(${bootstrapNavigationTransition.toString()})(${JSON.stringify(navigationTransitionDocument)},${JSON.stringify(navigationTransitionStates)},policy,${navigationWaitingMessages.length},${JSON.stringify(navigationTransitionQueryKey)},${JSON.stringify(navigationTransitionStorageKey)},version,${JSON.stringify(themeModeAttribute)},${JSON.stringify(resolvedThemeModes)},${JSON.stringify(themePreferenceStorageKey)},${JSON.stringify(Object.fromEntries(supportedLocales.map(locale => [locale, getLocaleDirection(locale)])))},${JSON.stringify(defaultLocale)},value=>(${validateNavigationTransitionEnvelope.toString()})(value,Date.now(),policy,version,${JSON.stringify(supportedLocales)},${JSON.stringify(Object.values(resolvedThemeModes))}),${removeNavigationTransitionQuery.toString()});})()`;
   return <>
     <style nonce={nonce}>{navigationTransitionStyles}</style>
     <div id={navigationTransitionDocument.surfaceId} className="vitarish-navigation-transition" {...{ [navigationTransitionDocument.stateAttribute]: navigationTransitionStates.Failed }} role="status" aria-live="polite" aria-busy="false" suppressHydrationWarning>
       <div className="flex max-w-sm flex-col items-center gap-5 px-6 text-center">
-        <LoadingSpinner />
         <p id={navigationTransitionDocument.statusId}>
           {supportedLocales.map(locale => <span key={locale} {...{ [navigationTransitionDocument.localeAttribute]: locale }}>
-            <span className="vitarish-navigation-waiting">{navigationTransitionMessages[locale].waiting}</span>
-            <span className="vitarish-navigation-slow">{navigationTransitionMessages[locale].slow}</span>
+            {navigationWaitingMessages.map((message, index) => (
+              <span key={index} {...{ [navigationTransitionDocument.messageAttribute]: index }}>
+                <TextShimmer>{message[locale]}</TextShimmer>
+              </span>
+            ))}
+            <span className="vitarish-navigation-slow"><TextShimmer>{navigationTransitionMessages[locale].slow}</TextShimmer></span>
             <span className="vitarish-navigation-failure">{navigationTransitionMessages[locale].recovery}</span>
           </span>)}
         </p>

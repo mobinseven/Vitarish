@@ -1,5 +1,7 @@
 "use client";
 
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
+
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Tooltip } from "@heroui/react";
 import {
@@ -61,8 +63,8 @@ export function AuthorizationGuard({
     }
 
     return (
-      <StandaloneCenteredPage>
-        <p className="text-muted">{t("auth.guard.loading")}</p>
+      <StandaloneCenteredPage className="text-center">
+        <TextShimmer role="status">{t("auth.guard.loading")}</TextShimmer>
       </StandaloneCenteredPage>
     );
   }

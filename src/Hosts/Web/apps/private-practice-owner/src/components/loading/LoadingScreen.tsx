@@ -1,8 +1,10 @@
 "use client";
 
+import { TextShimmer } from "@heroui-pro/react/text-shimmer";
+
 import { useNavigationTransitionParticipant } from "@vitarish/ui/navigation-runtime";
 import { useLocalizedText } from "@/localization";
-import { LoadingSpinner, StandaloneCenteredPage } from "@vitarish/ui";
+import { StandaloneCenteredPage } from "@vitarish/ui";
 
 export function LoadingScreen() {
   const { t } = useLocalizedText();
@@ -11,11 +13,10 @@ export function LoadingScreen() {
 
   return (
     <StandaloneCenteredPage
-      className="bg-background"
-      aria-label={t("common.states.loading")}
+      className="bg-background text-center"
       role="status"
     >
-      <LoadingSpinner />
+      <TextShimmer>{t("common.states.loading")}</TextShimmer>
     </StandaloneCenteredPage>
   );
 }

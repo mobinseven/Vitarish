@@ -16,7 +16,7 @@ vi.mock("@vitarish/auth", () => ({
 vi.mock("@vitarish/localization", () => ({ useLocalizedText: () => ({ t: (key: string) => key }) }));
 vi.mock("@vitarish/ui", () => ({
   CenteredRegion: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  LoadingSpinner: () => <span>Loading</span>, FaIcon: () => null,
+  FaIcon: () => null,
 }));
 
 describe("PlatformAdminAccessBoundary", () => {
