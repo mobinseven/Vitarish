@@ -10,6 +10,7 @@ import { AuthenticationSearchParams, AuthenticationWebRoutes } from "../../share
 import { authenticationContinuationBegin, authenticationTenantHandoffRedeem, authenticationAntiforgeryGet, authenticationBrowserSessionsGet, authenticationLoginPassword, authenticationLogoutPost, authenticationSessionGet } from "../../shared/auth/src/api/generated/authentication/authentication";
 import { REQUEST_ID_HEADER, TENANT_HOST_HEADER } from "../../shared/api-client/src/apiFetch";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
+import { submitEmailCodeOnSharedHost } from "./emailCodeSignIn";
 import { submitPasswordOnSignInHost } from "./signInHost";
 import { twoHostE2eClinicOrigin, twoHostE2eOwnerUsernameEnvironmentKey, twoHostE2eForwardedForHeaderName, twoHostE2eKnowledgeOrigin, twoHostE2ePasswordEnvironmentKey, twoHostE2ePatientsOrigin, twoHostE2ePlatformAdminOrigin, twoHostE2eProjectManagementOrigin, twoHostE2eProofScreenshotEnvironmentKey, twoHostE2eSignInOrigin } from "../../scripts/two-host-e2e-artifacts.mjs";
 import { generatedOperationPath } from "./generatedOperationPath";
@@ -31,14 +32,29 @@ const knowledgeMemberUsername = /public const string KnowledgeMemberUserName = "
 const patientsProfileEntry = new URL(PatientRoutes.Login.Index, twoHostE2ePatientsOrigin);
 patientsProfileEntry.searchParams.set(AuthenticationSearchParams.ReturnUrl, PatientRoutes.Profile);
 
-test("expired clinic entry creates a new correlated request after one central sign-in", async ({ page }) => {
+test("expired clinic entry restarts after central password sign-in", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ [twoHostE2eForwardedForHeaderName]: "198.51.100.238" });
+  await verifyClinicRestart(page, AuthenticationWebRoutes.SignInPassword, async href => {
+    const result = await submitPasswordOnSignInHost(page, process.env[twoHostE2eOwnerUsernameEnvironmentKey]!,
+      process.env[twoHostE2ePasswordEnvironmentKey]!, href);
+    expect(result.status()).toBe(200);
+  });
+});
+
+test("expired clinic entry restarts after central email code verification", async ({ page }) => {
+  const email = /public const string ClinicOwnerEmail = "([^"]+)";/.exec(fixtureSource)?.[1];
+  expect(email).toBeTruthy();
+  await page.setExtraHTTPHeaders({ [twoHostE2eForwardedForHeaderName]: "198.51.100.239" });
+  await verifyClinicRestart(page, AuthenticationWebRoutes.SignInEmail, href => submitEmailCodeOnSharedHost(page, email!, href));
+});
+
+async function verifyClinicRestart(page: Page, method: string, signIn: (href: string) => Promise<void>) {
   const expired = /public const string ExpiredClinicContinuation = "([^"]+)";/.exec(fixtureSource)?.[1];
   expect(expired).toBeTruthy();
   const continuation = new URL(AuthenticationWebRoutes.Continue, twoHostE2eSignInOrigin);
   continuation.searchParams.set(AuthenticationSearchParams.Request, expired!);
-  const login = new URL(AuthenticationWebRoutes.SignInPassword, twoHostE2eSignInOrigin);
+  const login = new URL(method, twoHostE2eSignInOrigin);
   login.searchParams.set(AuthenticationSearchParams.ReturnUrl, continuation.pathname + continuation.search);
-  await page.setExtraHTTPHeaders({ [twoHostE2eForwardedForHeaderName]: "198.51.100.238" });
   const requests: string[] = [];
   const begin = generatedOperationPath(authenticationContinuationBegin);
   const redeem = generatedOperationPath(authenticationTenantHandoffRedeem);
@@ -47,15 +63,13 @@ test("expired clinic entry creates a new correlated request after one central si
     if (url.origin === twoHostE2eClinicOrigin && response.ok() && [begin, redeem].includes(url.pathname))
       requests.push(url.pathname);
   });
-  const result = await submitPasswordOnSignInHost(page, process.env[twoHostE2eOwnerUsernameEnvironmentKey]!,
-    process.env[twoHostE2ePasswordEnvironmentKey]!, login.href);
-  expect(result.status()).toBe(200);
+  await signIn(login.href);
   await expect.poll(() => requests, { timeout: 60_000 }).toEqual([begin, redeem]);
   await expect(page).toHaveURL(url => url.origin === twoHostE2eClinicOrigin &&
     url.pathname !== AuthenticationWebRoutes.Handoff && !url.pathname.startsWith(AuthenticationWebRoutes.SignIn));
   expect((await page.request.get(twoHostE2eClinicOrigin + generatedOperationPath(authenticationSessionGet))).status()).toBe(200);
   expect(await post(page, generatedOperationPath(authenticationLogoutPost), { logoutId: null, returnUrl: null })).toBe(200);
-});
+}
 
 test("one central browser signs in across apps and app logout revokes the whole family", async ({ browser }) => {
   test.setTimeout(360_000);

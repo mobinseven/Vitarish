@@ -76,6 +76,7 @@ internal static class E2eFixtureSeeder
     public const string DarmanNoClinicUserName = "e2e-darman-no-clinic";
     // Public test identifier. This row starts expired and cannot issue a handoff.
     public const string ExpiredClinicContinuation = "expired-clinic-continuation-for-browser-e2e";
+    public const string ClinicOwnerEmail = "e2e-owner@example.test";
     public const string DarmanFrontPageHost = "darman.localhost";
     public const string SignInUserName = "e2e-sign-in-user";
     public const string PatientName = "E2E Patient";
@@ -122,7 +123,7 @@ internal static class E2eFixtureSeeder
             users,
             UserName,
             Guid.Parse("7b0f8d4d-3d6c-4d43-9f5e-9d5d3f9e6f4c"),
-            "e2e-owner@example.test",
+            ClinicOwnerEmail,
             "E2E",
             "Owner",
             password);
