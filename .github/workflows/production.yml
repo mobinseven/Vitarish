@@ -457,7 +457,9 @@ jobs:
     name: Deploy affected production services
     needs: [changes, required, publish, production_browser_dependencies]
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy_services != '[]' && needs.required.result == 'success' && needs.production_browser_dependencies.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, production-runner]
+    env:
+      DEPLOYMENT_SSH_HOST: 127.0.0.1
     timeout-minutes: 45
     environment: production
     permissions:
@@ -527,6 +529,7 @@ jobs:
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          PUBLIC_INGRESS_IPV4: ${{ secrets.PRODUCTION_SSH_HOST }}
         run: |
           set -euo pipefail
           umask 077
@@ -534,6 +537,8 @@ jobs:
           printf 'PRODUCTION_SSH_DIR=%s\n' "$ssh_dir" >> "$GITHUB_ENV"
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          entries="$(ssh-keygen -F "$DEPLOYMENT_SSH_HOST" -f "$ssh_dir/known_hosts" || ssh-keygen -F "$PUBLIC_INGRESS_IPV4" -f "$ssh_dir/known_hosts")"
+          printf '%s\n' "$entries" | awk -v host="$DEPLOYMENT_SSH_HOST" '$1 !~ /^#/ && NF >= 3 { if ($1 ~ /^@/) exit 1; print host, $2, $3; found=1 } END { if (!found) exit 1 }' > "$ssh_dir/known_hosts"
           # The evidence scripts also invoke ssh. Keep credentials out of the runner's home.
           for client in ssh scp; do
             printf '#!/bin/bash\nexec %q -F /dev/null -i %q -o IdentitiesOnly=yes -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null "$@"\n' \
@@ -544,7 +549,7 @@ jobs:
       - name: Transfer the release and deploy production
         env:
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
-          SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
+          SSH_HOST: ${{ env.DEPLOYMENT_SSH_HOST }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -Eeuo pipefail
@@ -574,7 +579,7 @@ jobs:
         working-directory: src/Hosts/Web
         env:
           PUBLIC_INGRESS_IPV4: ${{ secrets.PRODUCTION_SSH_HOST }}
-          SSH_TARGET: root@${{ secrets.PRODUCTION_SSH_HOST }}
+          SSH_TARGET: root@${{ env.DEPLOYMENT_SSH_HOST }}
           COMMIT_SHA: ${{ github.sha }}
         run: node scripts/capture-production-browser-evidence.mjs "$PUBLIC_INGRESS_IPV4" "$SSH_TARGET" "$COMMIT_SHA"
       - name: Remove production SSH credentials
