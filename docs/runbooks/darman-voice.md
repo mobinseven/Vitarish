@@ -62,6 +62,8 @@ In the enabled run the runner grants the pilot to the disposable clinic owner at
 
 The relay requires a runtime that advertises fresh approval capture. On read-back completion the runtime clears the provider's buffered input and binds approval to the first speech item that starts after the provider acknowledges the clear. A delayed transcript from an earlier item cannot complete the proposal. During a mixed-version release, an updated relay paired with an older runtime leaves approval on the action card. Release the relay and runtime together.
 
+The runtime waits for the provider to acknowledge 24 kHz PCM, input transcription and server-side voice detection before reporting that it is ready. A missing acknowledgement ends setup at its deadline. An incompatible acknowledgement closes the session. Check the runtime log for those categories when the browser disconnects before listening.
+
 For the live run, use an isolated deployment of the revision under test. Record the browser and device, select a real microphone and speaker, and check that the browser exposes a local Persian synthesis voice. Use the approved live provider credentials via the deployment secret store. Enable both gates only for the synthetic clinic owner. Seed a uniquely named synthetic patient, a provider, a service and a bookable slot for tomorrow at 10:00 in the clinic time zone. Open the calendar on that day in a second authenticated tab and query the slot in Clinic to establish an empty baseline.
 
 1. Start voice and ask in Persian to book the seeded patient for tomorrow at ten. Verify that Clinic prepares one proposal with the correct patient, service, provider and clinic-local date and time. The baseline count must stay zero.
