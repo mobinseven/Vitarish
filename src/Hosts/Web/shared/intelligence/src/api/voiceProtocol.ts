@@ -20,3 +20,15 @@ export const VoiceProtocol = {
   Outcome: "outcome",
   ConfirmationSeconds: 15,
 } as const;
+export const DictationProtocol = {
+  Subprotocol: "vitarish.live-transcription.v1",
+  Start: "start",
+  Stop: "stop",
+  Started: "started",
+  Preview: "preview",
+  Segment: "segment",
+  Completed: "completed",
+  Failed: "failed",
+  Canceled: "canceled",
+  PcmMediaType: "audio/pcm;rate=24000",
+} as const;

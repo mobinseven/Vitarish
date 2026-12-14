@@ -12,6 +12,7 @@ public static class RealtimeTranscriptionMessageTypes
     public const string Start = "start";
     public const string Stop = "stop";
     public const string Started = "started";
+    public const string Preview = "preview";
     public const string Segment = "segment";
     public const string Completed = "completed";
     public const string Failed = "failed";

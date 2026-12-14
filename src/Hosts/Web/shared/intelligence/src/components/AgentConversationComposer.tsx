@@ -73,7 +73,14 @@ export function AgentConversationComposer({
           {actions}
         </>
       }
-      context={context}
+      context={dictation.preview ? (
+        <>
+          {context}
+          <p dir="auto" className="max-h-28 overflow-auto whitespace-pre-wrap text-sm text-muted">
+            {dictation.preview}
+          </p>
+        </>
+      ) : context}
       direction={direction}
       footer={footer}
       helperIcon={helperIcon}

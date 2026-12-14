@@ -3,6 +3,11 @@ import { readFile, writeFile } from "node:fs/promises";
 
 const source = new URL("../../../Modules/Intelligence/", import.meta.url);
 const protocol = await readFile(new URL("Contracts/VoiceProtocol.cs", source), "utf8");
+const dictation = await readFile(new URL("Contracts/RealtimeTranscriptionContracts.cs", source), "utf8");
+const settings = await readFile(new URL("Application/LiveTranscription/LiveTranscriptionSettings.cs", source), "utf8");
+const pcm = settings.match(/public const string PcmMediaType = ("[^"]+");/)?.[1];
+const messages = [...dictation.matchAll(/public const string (\w+) = ("[^"]+");/g)];
+if (!pcm || !messages.length) throw new Error("Missing dictation protocol");
 const policy = await readFile(new URL("Application/Agents/VoiceConfirmation.cs", source), "utf8");
 const seconds = policy.match(/public const int WindowSeconds = (\d+);/)?.[1];
 const fields = [...protocol.matchAll(/public const string (\w+) = ("[^"]+");/g)];
@@ -14,6 +19,10 @@ const output = [
   ...fields.map(([, key, value]) => `  ${key}: ${value},`),
   `  ConfirmationSeconds: ${seconds},`,
   "} as const;",
+  "export const DictationProtocol = {",
+  ...messages.map(([, key, value]) => `  ${key}: ${value},`),
+  `  PcmMediaType: ${pcm},`,
+  "} as const;",
   "",
 ].join("\n");
 const target = new URL("../shared/intelligence/src/api/voiceProtocol.ts", import.meta.url);
@@ -22,4 +31,17 @@ if (process.argv.includes("--check")) {
     throw new Error("Run npm run generate:voice from the Web host.");
 } else {
   await writeFile(target, output);
+}
+
+// Each host serving a dictation composer must serve the same origin-local processor.
+const processor = "voice-capture.js";
+const capture = await readFile(new URL(`../apps/private-practice-owner/public/${processor}`, import.meta.url), "utf8");
+for (const host of ["knowledge-qa-demo", "vitarish-pm"]) {
+  const asset = new URL(`../apps/${host}/public/${processor}`, import.meta.url);
+  if (process.argv.includes("--check")) {
+    if ((await readFile(asset, "utf8")).replaceAll("\r\n", "\n") !== capture.replaceAll("\r\n", "\n"))
+      throw new Error("Run npm run generate:voice from the Web host.");
+  } else {
+    await writeFile(asset, capture);
+  }
 }

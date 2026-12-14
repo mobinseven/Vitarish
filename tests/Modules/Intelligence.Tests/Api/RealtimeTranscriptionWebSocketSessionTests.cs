@@ -5,10 +5,13 @@ using System.Text.Json;
 using System.Threading.Channels;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Vitarish.Intelligence.Domain.Options;
 using Vitarish.Intelligence.Api;
 using Vitarish.Intelligence.Application.Abstractions;
 using Vitarish.Intelligence.Application.LiveTranscription;
 using Vitarish.Intelligence.Contracts;
+using Vitarish.Intelligence.Infrastructure.Services.OpenAi;
 
 namespace Intelligence.Tests.Api;
 
@@ -20,7 +23,7 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
     public async Task Valid_frames_emit_one_ordered_segment_and_one_completed_terminal()
     {
         FakeWebSocket socket = new([
-            TextFrame("""{"type":"start","language":"fa-IR","mimeType":"audio/webm;codecs=opus"}"""),
+            TextFrame("""{"type":"start","language":"fa-IR","mimeType":"audio/pcm;rate=24000"}"""),
             BinaryFrame([1, 2, 3]),
             TextFrame("""{"type":"stop"}""")
         ]);
@@ -34,11 +37,14 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
             .ToArray();
         messages.Select(message => message.Type).Should().Equal(
             RealtimeTranscriptionMessageTypes.Started,
+            RealtimeTranscriptionMessageTypes.Preview,
             RealtimeTranscriptionMessageTypes.Segment,
             RealtimeTranscriptionMessageTypes.Completed);
         messages.Select(message => message.SessionId).Distinct().Should().ContainSingle();
         messages[1].Sequence.Should().Be(0);
-        messages[1].Text.Should().Be("confirmed");
+        messages[1].Text.Should().Be(" tentative");
+        messages[2].Sequence.Should().Be(0);
+        messages[2].Text.Should().Be("confirmed");
         messages.Count(IsTerminal).Should().Be(1);
         provider.ReceivedAudio.Should().Equal(new byte[] { 1, 2, 3 });
         socket.CloseStatus.Should().Be(WebSocketCloseStatus.NormalClosure);
@@ -62,6 +68,82 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
         message.Error!.Code.Should().Be(RealtimeTranscriptionErrorCode.InvalidStart);
         provider.CallCount.Should().Be(0);
         socket.CloseStatus.Should().Be(WebSocketCloseStatus.PolicyViolation);
+    }
+
+    [Fact]
+    public void Missing_server_key_disables_capabilities_and_session_creation()
+    {
+        var provider = new OpenAiLiveTranscriptionProvider(Options.Create(new AiOptions()));
+        LiveTranscriptionSettings settings = new();
+        var capabilities = new LiveTranscriptionCapabilitiesQuery(provider, settings).Execute();
+        capabilities.Available.Should().BeFalse();
+        capabilities.MimeTypes.Should().Equal("audio/pcm;rate=24000");
+        var factory = new LiveTranscriptionSessionFactory(provider, settings, TimeProvider.System);
+        var creation = factory.Create(new("fa-IR", LiveTranscriptionSettings.PcmMediaType),
+            (_, _) => throw new InvalidOperationException(), CancellationToken.None);
+        creation.Error!.Code.Should().Be(LiveTranscriptionErrorCode.ProviderUnavailable);
+    }
+
+    [Theory]
+    [InlineData("fa-IR", "fa")]
+    [InlineData("en-US", "en")]
+    public async Task Realtime_handshake_requires_the_requested_transcription_model(string language, string expected)
+    {
+        FakeWebSocket socket = new([
+            TextFrame("""{"type":"session.created"}"""),
+            TextFrame("""{"type":"session.updated","session":{"type":"transcription","audio":{"input":{"transcription":{"model":"gpt-live-transcribe"}}}}}""")
+        ]);
+        await OpenAiLiveTranscriptionProvider.ConfigureAsync(socket, language, CancellationToken.None);
+        using var update = JsonDocument.Parse(socket.SentMessages.Single());
+        var input = update.RootElement.GetProperty("session").GetProperty("audio").GetProperty("input");
+        input.GetProperty("format").GetProperty("rate").GetInt32().Should().Be(24000);
+        input.GetProperty("format").GetProperty("type").GetString().Should().Be("audio/pcm");
+        input.GetProperty("transcription").GetProperty("language").GetString().Should().Be(expected);
+        input.GetProperty("transcription").GetProperty("model").GetString().Should().Be("gpt-live-transcribe");
+        input.GetProperty("turn_detection").ValueKind.Should().Be(JsonValueKind.Null);
+        FakeWebSocket wrong = new([TextFrame("""{"type":"session.updated","session":{"type":"conversation"}}""")]);
+        await FluentActions.Awaiting(() => OpenAiLiveTranscriptionProvider.ConfigureAsync(wrong, language, CancellationToken.None))
+            .Should().ThrowAsync<TranscriptionProviderException>();
+    }
+
+    [Fact]
+    public async Task Realtime_audio_is_cleared_after_send_and_only_the_matching_final_is_confirmed()
+    {
+        FakeWebSocket socket = new([
+            TextFrame("""{"type":"conversation.item.input_audio_transcription.delta","item_id":"a","delta":"Hi"}"""),
+            TextFrame("""{"type":"input_audio_buffer.committed","item_id":"a"}"""),
+            TextFrame("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","transcript":"Hi!"}""")
+        ]);
+        var audio = Channel.CreateUnbounded<byte[]>();
+        byte[] frame = Enumerable.Repeat((byte)1, 4800).ToArray();
+        audio.Writer.TryWrite(frame).Should().BeTrue();
+        audio.Writer.Complete();
+        List<TranscriptionProviderEvent> events = [];
+        await OpenAiLiveTranscriptionProvider.StreamAsync(socket, audio.Reader,
+            (e, _) => { events.Add(e); return ValueTask.CompletedTask; }, CancellationToken.None);
+        events.Should().Equal(new TranscriptionProviderEvent(TranscriptionProviderEventKind.Preview, "Hi"),
+            TranscriptionProviderEvent.FinalSegment("Hi!"));
+        frame.Should().OnlyContain(value => value == 0);
+        socket.SentMessages.Should().HaveCount(2);
+        using var sent = JsonDocument.Parse(socket.SentMessages.First());
+        sent.RootElement.GetProperty("audio").GetBytesFromBase64().Should().OnlyContain(value => value == 1);
+        Encoding.UTF8.GetString(socket.SentMessages.Last()).Should().Be("""{"type":"input_audio_buffer.commit"}""");
+    }
+
+    [Theory]
+    [InlineData("""{"type":"error","error":{"message":"private"}}""")]
+    [InlineData("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"b","transcript":"private"}""")]
+    public async Task Unexpected_provider_events_do_not_publish_or_expose_content(string failure)
+    {
+        FakeWebSocket socket = new([TextFrame("""{"type":"input_audio_buffer.committed","item_id":"a"}"""), TextFrame(failure)]);
+        var audio = Channel.CreateUnbounded<byte[]>();
+        audio.Writer.TryWrite(new byte[4800]).Should().BeTrue();
+        audio.Writer.Complete();
+        var result = await FluentActions.Awaiting(() => OpenAiLiveTranscriptionProvider.StreamAsync(socket, audio.Reader,
+            (_, _) => throw new InvalidOperationException(), CancellationToken.None))
+            .Should().ThrowAsync<TranscriptionProviderException>();
+        result.Which.Code.Should().Be(LiveTranscriptionErrorCode.ProviderUnavailable);
+        result.Which.Message.Should().NotContain("private");
     }
 
     private static RealtimeTranscriptionWebSocketSession CreateSession(
@@ -122,6 +204,7 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
                     ReceivedAudio.Enqueue(value);
                 }
 
+                await publish(new(TranscriptionProviderEventKind.Preview, " tentative"), cancellationToken);
                 await publish(
                     TranscriptionProviderEvent.FinalSegment("confirmed"),
                     cancellationToken);

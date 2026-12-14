@@ -25,6 +25,7 @@ export interface UseLiveDictationOptions {
 }
 
 export interface LiveDictationController {
+  preview?: string;
   available: boolean;
   capabilitiesLoading: boolean;
   failureCode: LiveDictationFailureCode | null;
@@ -75,6 +76,7 @@ export function useLiveDictation({
       staleTime: 60_000,
     },
   });
+  const [preview, setPreview] = useState("");
   const [language, setLanguage] = useState(preferredLanguage);
   const [lifecycle, setLifecycle] = useState<LiveDictationLifecycle>("idle");
   const [failureCode, setFailureCode] = useState<LiveDictationFailureCode | null>(null);
@@ -120,6 +122,7 @@ export function useLiveDictation({
   useEffect(() => {
     sessionRef.current?.dispose();
     sessionRef.current = null;
+    setPreview("");
     setLifecycle("idle");
     setFailureCode(null);
   }, [enabled, sessionKey]);
@@ -149,11 +152,16 @@ export function useLiveDictation({
       onFailure: (code) => {
         if (sessionRef.current === session) setFailureCode(code);
       },
+      onPreview: (delta) => {
+        if (sessionRef.current === session) setPreview(previous => previous + delta);
+      },
       onSegment: (text) => {
         if (sessionRef.current === session) onSegmentRef.current(text);
       },
       onStateChange: (state) => {
-        if (sessionRef.current === session) setLifecycle(state);
+        if (sessionRef.current !== session) return;
+        if (state === "idle" || state === "failed") setPreview("");
+        setLifecycle(state);
       },
     });
     sessionRef.current = session;
@@ -170,6 +178,7 @@ export function useLiveDictation({
 
   return {
     available,
+    preview,
     capabilitiesLoading: enabled && capabilitiesQuery.isLoading,
     failureCode: failureCode ?? (!available && !capabilitiesQuery.isLoading ? unavailableCode : null),
     isActive,

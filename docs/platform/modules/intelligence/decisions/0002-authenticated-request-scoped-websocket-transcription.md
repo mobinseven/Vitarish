@@ -32,7 +32,7 @@ The WebSocket is a transport adapter around an Application-owned session. It is 
 The dependency flow is:
 
 ```text
-Clinic React hook / browser MediaRecorder
+Shared React hook / browser AudioWorklet
         |
         v
 Protected Intelligence WebSocket + capability query
@@ -44,7 +44,7 @@ Intelligence Application live-transcription session
 Application-owned provider-neutral transcription port
         |
         v
-Google Speech-to-Text V2 Infrastructure adapter
+OpenAI Realtime transcription Infrastructure adapter
 ```
 
 ### Trust and privacy boundary
@@ -63,7 +63,7 @@ The protocol is ordered and deliberately small:
 1. After upgrade, the first client text message must be `start` with one advertised language and MIME type.
 2. The server opens the provider stream and replies with `started` only after the provider stream is ready.
 3. The client sends binary audio messages in WebSocket order.
-4. The server sends only confirmed `segment` messages. Each segment has a strictly increasing sequence number.
+4. The PCM capability opts the browser into provisional `preview` deltas. They carry the upcoming sequence number and never mutate the draft. Only confirmed `segment` messages advance the sequence.
 5. The client explicitly sends one `stop` text message. The server completes provider input and drains confirmed results.
 6. The server sends exactly one terminal `completed`, `failed`, or `canceled` message and then closes normally when the transport remains writable.
 
@@ -75,8 +75,8 @@ The capability response exposes only availability, supported languages, supporte
 
 - API transport owns control-frame parsing, WebSocket message bounds, protocol phase validation, trusted-origin validation, and close behavior.
 - Application owns allowed language/MIME policy, bounded audio buffering, total payload, maximum duration, network-idle outcome, provider-operation timeout, segment sequence, session transitions, and the single terminal outcome.
-- Infrastructure owns Google request chunking, Google stream cleanup, provider cancellation, provider response validation, and mapping provider failures to stable Application errors.
-- The browser hook owns MediaRecorder timeslicing, client resource cleanup, ordered Blob conversion/sending, stale-session suppression, and preservation of the latest editable draft.
+- Infrastructure owns OpenAI session negotiation, stream cleanup, provider cancellation, provider response validation, and mapping provider failures to stable Application errors.
+- The browser hook owns AudioWorklet capture, client resource cleanup, ordered Blob conversion/sending, stale-session suppression, and preservation of the latest editable draft.
 
 The retry owner is the clinician. No layer automatically retries a live stream because replaying transient audio would require retained content and could duplicate transcript segments.
 
@@ -109,7 +109,7 @@ Rejected because browser support and correlation/cleanup are more complex than o
 
 Rejected because groups, reconnect state, hub lifetime, and additional protocol machinery are not required for a single request-scoped stream.
 
-### Direct browser-to-Google streaming
+### Direct browser-to-provider streaming
 
 Rejected because it would expose provider authorization and configuration to an untrusted client and bypass module authorization, limits, redaction, and provider abstraction.
 
@@ -123,9 +123,9 @@ Rejected because dictation is transient input, not a clinical attachment. Retent
 - Endpoint metadata tests must prove protected authentication and documented OpenAPI exclusion for the WebSocket upgrade route.
 - Security tests must cover unauthenticated upgrades, missing/untrusted origins, malformed protocol input, and bounded payload rejection.
 - Application tests must cover state transitions, ordering, cancellation, idle/duration/provider timeouts, limits, cleanup, and one terminal outcome.
-- Adapter tests must cover Google model/config mapping, final-only results, request chunking, cancellation, and stable provider failures without content leakage.
+- Adapter tests must cover OpenAI model/config mapping, preview isolation, ordered PCM frames, cancellation, and stable provider failures without content leakage.
 - React tests must cover support and permission gating, start/stop states, edit preservation, ordered insertion, failure preservation, read-only gating, and cleanup.
-- Pre-release validation must exercise HTTPS in supported Chrome and Edge with `fa-IR` and `en-US` against the configured Google Speech-to-Text V2 project.
+- Pre-release validation must exercise HTTPS in supported Chrome and Edge with `fa-IR` and `en-US` against the configured OpenAI project.
 
 ## Notes
 

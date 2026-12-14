@@ -11,7 +11,7 @@ using Vitarish.Intelligence.Domain.Options;
 using Vitarish.Intelligence.Api;
 using Vitarish.Intelligence.Infrastructure.DependencyInjection;
 using Vitarish.Intelligence.Infrastructure.Services.Dispatching;
-using Vitarish.Intelligence.Infrastructure.Services.Google;
+using Vitarish.Intelligence.Infrastructure.Services.OpenAi;
 using Vitarish.Intelligence.Infrastructure.Services.Agents;
 using Vitarish.Intelligence.Infrastructure.Data;
 using Vitarish.Entities.Server.Extensions;
@@ -111,7 +111,7 @@ public class IntelligenceModule : Modules.Base.Core.Module, IIntelligenceModule
         _ = builder.Services.AddSingleton(sp =>
             sp.GetRequiredService<IOptions<LiveTranscriptionSettings>>().Value);
         builder.Services.TryAddSingleton(TimeProvider.System);
-        _ = builder.Services.AddSingleton<ITranscriptionProvider, GoogleLiveTranscriptionProvider>();
+        _ = builder.Services.AddSingleton<ITranscriptionProvider, OpenAiLiveTranscriptionProvider>();
         _ = builder.Services.AddSingleton<LiveTranscriptionCapabilitiesQuery>();
         _ = builder.Services.AddSingleton<LiveTranscriptionSessionFactory>();
         _ = builder.Services.AddSingleton(new RealtimeTranscriptionOriginPolicy(

@@ -1,11 +1,9 @@
 import { audioSocketUrl } from "./audioSocketUrl";
 import { VoiceProtocol as wire } from "../voiceProtocol";
 import { getIntelligenceGetAgentConversationCapabilitiesQueryKey } from "../generated/intelligence/intelligence";
-import { acquireMicrophone, releaseMicrophone } from "./microphone";
+import { acquireMicrophone, releaseMicrophone, capture, sampleRate } from "./microphone";
 
 export type VoicePhase = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "muted" | "failed" | "review";
-const capture = "voice-capture";
-const sampleRate = 24000;
 const maxBuffer = 96000;
 
 export function voiceUrl() {

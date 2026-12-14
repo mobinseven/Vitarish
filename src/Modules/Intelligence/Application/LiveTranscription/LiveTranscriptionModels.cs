@@ -3,6 +3,7 @@ namespace Vitarish.Intelligence.Application.LiveTranscription;
 public enum TranscriptionProviderEventKind
 {
     Ready,
+    Preview,
     FinalSegment
 }
 
@@ -20,7 +21,7 @@ public sealed record LiveTranscriptionProviderRequest(string Language, string Mi
 
 public sealed record LiveTranscriptionRequest(string Language, string MimeType);
 
-public sealed record LiveTranscriptionSegment(long Sequence, string Text);
+public sealed record LiveTranscriptionSegment(long Sequence, string Text, bool IsPreview = false);
 
 public enum LiveTranscriptionSessionState
 {
