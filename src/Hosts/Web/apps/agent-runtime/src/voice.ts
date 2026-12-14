@@ -123,7 +123,10 @@ Use ${selectionToolName} only for an explicitly numbered patient choice. Stay si
     resolve?.("Session closed");
     session.close();
   });
-  session.on("error", () => socket.terminate());
+  session.on("error", () => {
+    if (!ready) console.warn("Voice provider reported an error during session setup.");
+    socket.terminate();
+  });
   session.on("audio", event => { if (ready && !muted && !reviewing) send(event.data); });
   session.on("audio_stopped", () => { if (ready) send({ type: wire.Listening }); });
   session.on("audio_interrupted", () => { if (ready && !reviewing) send({ type: wire.Interrupted }); });

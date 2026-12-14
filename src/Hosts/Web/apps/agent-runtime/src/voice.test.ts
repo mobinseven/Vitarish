@@ -37,13 +37,13 @@ async function openVoiceSockets() {
     for (const socket of server.clients) socket.terminate();
     server.close();
   };
-  return { main, provider, frames, requests, start, close };
+  const update = () => requests.find(item => item.type === "session.update")?.session;
+  return { main, provider, frames, requests, start, close, update };
 }
 
 it("waits for provider audio configuration before forwarding PCM, captions and interruption", async () => {
-  const { main, provider, frames, requests, start, close } = await openVoiceSockets();
+  const { main, provider, frames, requests, start, close, update } = await openVoiceSockets();
   try {
-    const update = () => requests.find(item => item.type === "session.update")?.session;
     await expect.poll(update).toBeDefined();
     const ready = JSON.stringify({ type: wire.Ready, [wire.FreshApprovalProperty]: true });
     expect(frames).not.toContain(ready);
@@ -88,9 +88,8 @@ it("waits for provider audio configuration before forwarding PCM, captions and i
 });
 
 it("closes the browser relay if the provider disables input transcription", async () => {
-  const { main, provider, frames, requests, start, close } = await openVoiceSockets();
+  const { main, provider, frames, start, close, update } = await openVoiceSockets();
   try {
-    const update = () => requests.find(item => item.type === "session.update")?.session;
     await expect.poll(update).toBeDefined();
     const disconnected = once(main, "close");
     const configured = update();
