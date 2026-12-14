@@ -167,7 +167,7 @@ const availabilityFixture = {
   expectation: {
     serviceName: "Benchmark Consultation",
     countTerms: { en: ["appointment"], fa: ["نوبت"] },
-    availabilityTerms: { en: ["2 available seats"], fa: ["۲ نوبت خالی"] },
+    availabilityTerms: { en: ["2 available seats tomorrow"], fa: ["فردا ۲ نوبت خالی"] },
   },
 };
 const schedulingAnswers = {
@@ -177,6 +177,7 @@ const schedulingAnswers = {
 for (const [answers, expected] of [
   [schedulingAnswers, [true, true, true, true]],
   [{ ...schedulingAnswers, en: schedulingAnswers.en.replace("2 available seats", "1 available seat") }, [false, false, true, true]],
+  [{ ...schedulingAnswers, en: schedulingAnswers.en.replace("tomorrow", "today") }, [false, false, true, true]],
   [{ ...schedulingAnswers, fa: schedulingAnswers.fa.replace("Benchmark Consultation", "benchmark consultation") }, [true, true, false, false]],
 ]) {
   const availability = await benchmark({
