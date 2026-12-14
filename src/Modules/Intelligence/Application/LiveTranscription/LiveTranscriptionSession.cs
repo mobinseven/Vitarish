@@ -270,6 +270,8 @@ public sealed class LiveTranscriptionSession : IAsyncDisposable
         finally
         {
             _audio.Writer.TryComplete();
+            while (_audio.Reader.TryRead(out byte[]? pending))
+                Array.Clear(pending);
             _monitorCancellation.Cancel();
             _ready.TrySetResult(false);
             await ObserveMonitorCompletionAsync(durationMonitor, idleMonitor, providerMonitor)
@@ -305,7 +307,8 @@ public sealed class LiveTranscriptionSession : IAsyncDisposable
             return;
         }
 
-        string text = providerEvent.Text?.Trim() ?? string.Empty;
+        bool preview = providerEvent.Kind == TranscriptionProviderEventKind.Preview;
+        string text = (preview ? providerEvent.Text : providerEvent.Text?.Trim()) ?? string.Empty;
         if (text.Length == 0)
         {
             return;
@@ -321,10 +324,10 @@ public sealed class LiveTranscriptionSession : IAsyncDisposable
                     "The transcription provider emitted a segment outside an active session.");
             }
 
-            sequence = _nextSequence++;
+            sequence = preview ? _nextSequence : _nextSequence++;
         }
 
-        await _publishSegment(new LiveTranscriptionSegment(sequence, text), cancellationToken)
+        await _publishSegment(new LiveTranscriptionSegment(sequence, text, preview), cancellationToken)
             .ConfigureAwait(false);
     }
 

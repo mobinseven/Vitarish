@@ -1,3 +1,6 @@
+export const capture = "voice-capture";
+export const sampleRate = 24000;
+
 let owner: object | undefined;
 
 export function acquireMicrophone(client: object) {

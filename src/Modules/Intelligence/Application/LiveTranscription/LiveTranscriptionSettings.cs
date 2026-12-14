@@ -2,11 +2,13 @@ namespace Vitarish.Intelligence.Application.LiveTranscription;
 
 public sealed class LiveTranscriptionSettings
 {
+    public const string PcmMediaType = "audio/pcm;rate=24000";
+
     public bool Enabled { get; set; } = true;
 
     public string[] Languages { get; set; } = ["fa-IR", "en-US"];
 
-    public string[] MimeTypes { get; set; } = ["audio/webm;codecs=opus", "audio/webm"];
+    public string[] MimeTypes { get; set; } = [PcmMediaType];
 
     public int MaxFrameBytes { get; set; } = 64 * 1024;
 
@@ -37,14 +39,19 @@ public sealed class LiveTranscriptionSettings
             throw new InvalidOperationException("Live transcription requires at least one non-empty MIME type.");
         }
 
+        if (MimeTypes.Any(value => value != PcmMediaType))
+        {
+            throw new InvalidOperationException("Remove legacy WebM overrides before using realtime PCM transcription.");
+        }
+
         if (MimeTypes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != MimeTypes.Length)
         {
             throw new InvalidOperationException("Live transcription MIME types must be unique.");
         }
 
-        if (MaxFrameBytes is < 1024 or > 1024 * 1024)
+        if (MaxFrameBytes is < 1024 or > 1024 * 1024 || MaxFrameBytes % sizeof(short) != 0)
         {
-            throw new InvalidOperationException("Live transcription MaxFrameBytes must be between 1 KiB and 1 MiB.");
+            throw new InvalidOperationException("Live transcription MaxFrameBytes must be even and between 1 KiB and 1 MiB.");
         }
 
         if (MaxTotalBytes < MaxFrameBytes || MaxTotalBytes > 100L * 1024 * 1024)

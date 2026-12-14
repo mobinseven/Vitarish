@@ -1,3 +1,4 @@
+import { DictationProtocol as wire } from "../api/voiceProtocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildLiveTranscriptionSocketUrl,
@@ -38,6 +39,50 @@ describe("live transcription browser adapter", () => {
       "audio/webm",
     ])).toBe("audio/webm");
     expect(selectSupportedLiveTranscriptionMimeType(["audio/ogg"])).toBeNull();
+  });
+
+  it("streams PCM, previews deltas without touching the draft, and releases capture on stop", async () => {
+    const socket = new FakeWebSocket();
+    const track = { stop: vi.fn(), onended: null };
+    const close = vi.fn(async () => {});
+    const port = { onmessage: vi.fn(), close: vi.fn() };
+    vi.stubGlobal("MediaRecorder", undefined);
+    vi.stubGlobal("AudioContext", class {
+      resume = vi.fn();
+      close = close;
+      audioWorklet = { addModule: vi.fn() };
+      createMediaStreamSource = () => ({ connect: () => ({ connect: vi.fn() }) });
+    });
+    vi.stubGlobal("AudioWorkletNode", class { port = port; disconnect = vi.fn(); });
+    expect(selectSupportedLiveTranscriptionMimeType([wire.PcmMediaType])).toBe(wire.PcmMediaType);
+    const onPreview = vi.fn();
+    const onSegment = vi.fn();
+    const onFailure = vi.fn();
+    const client = new LiveTranscriptionClient(
+      { ...configuration(), mimeType: wire.PcmMediaType },
+      { onPreview, onSegment, onFailure, onStateChange: vi.fn() },
+      { ...dependencies(socket, new FakeMediaRecorder(), track),
+        getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+    );
+    const started = client.start();
+    await vi.waitFor(() => expect(socket.onopen).toBeTruthy());
+    socket.open();
+    socket.receive({ sessionId: "s", type: wire.Started });
+    await started;
+    port.onmessage({ data: new Int16Array([1]).buffer });
+    socket.receive({ sequence: 0, sessionId: "s", type: wire.Preview, text: " سلام" });
+    expect(onPreview).toHaveBeenCalledWith(" سلام");
+    expect(onSegment).not.toHaveBeenCalled();
+    await client.stop();
+    expect(close).toHaveBeenCalledOnce();
+    expect(port.close).toHaveBeenCalledOnce();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(socket.sent[1]).toBeInstanceOf(ArrayBuffer);
+    expect([...new Int16Array(socket.sent[1] as ArrayBuffer)]).toEqual([1]);
+    socket.receive({ sequence: 0, sessionId: "s", type: wire.Segment, text: "سلام." });
+    socket.receive({ sessionId: "s", type: wire.Completed });
+    expect(onSegment).toHaveBeenCalledExactlyOnceWith("سلام.");
+    expect(onFailure).not.toHaveBeenCalled();
   });
 
   it("preserves the latest draft while appending confirmed segments", () => {

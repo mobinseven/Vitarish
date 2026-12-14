@@ -166,6 +166,11 @@ export function PatientProcedureEventItemComposer({
                       </ChatAttachmentGroup>
                     </PromptInput.Attachments>
                   ) : null}
+                  {dictation.preview ? (
+                    <p dir="auto" className="max-h-28 overflow-auto whitespace-pre-wrap text-sm text-muted">
+                      {dictation.preview}
+                    </p>
+                  ) : null}
                   <PromptInput.TextArea
                     className="text-base"
                     aria-label={t("clinic.procedures.items.noteLabel")}

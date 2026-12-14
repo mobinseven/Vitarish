@@ -83,7 +83,7 @@ export function LiveDictation({ controller }: LiveDictationProps) {
             isIconOnly
             isPending={isBusy}
             size="sm"
-            variant={isRecording ? "danger" : "ghost"}
+            variant={isRecording ? "danger-soft" : "ghost"}
             onPress={() => {
               if (controller.isActive) void controller.stop();
               else if (canChooseLanguage) setIsChoosingLanguage(true);

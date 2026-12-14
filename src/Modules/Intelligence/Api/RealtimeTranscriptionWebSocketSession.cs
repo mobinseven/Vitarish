@@ -240,7 +240,7 @@ internal sealed class RealtimeTranscriptionWebSocketSession(
         CancellationToken cancellationToken)
     {
         await _writer.SendAsync(new RealtimeTranscriptionServerMessage(
-            RealtimeTranscriptionMessageTypes.Segment,
+            segment.IsPreview ? RealtimeTranscriptionMessageTypes.Preview : RealtimeTranscriptionMessageTypes.Segment,
             sessionId,
             segment.Sequence,
             segment.Text), cancellationToken).ConfigureAwait(false);
@@ -302,7 +302,7 @@ internal sealed class RealtimeTranscriptionWebSocketSession(
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 

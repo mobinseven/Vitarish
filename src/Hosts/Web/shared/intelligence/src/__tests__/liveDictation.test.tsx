@@ -87,7 +87,7 @@ describe("LiveDictation", () => {
 
     const stop = screen.getByRole("button", { name: "Stop voice dictation" });
     expect(stop).toHaveAttribute("aria-pressed", "true");
-    expect(stop).toHaveClass("text-danger", "animate-pulse");
+    expect(stop).toHaveClass("button--danger-soft", "text-danger", "animate-pulse");
     expect(screen.getByRole("status")).toHaveTextContent(
       "Recording. Select stop when you are finished.",
     );

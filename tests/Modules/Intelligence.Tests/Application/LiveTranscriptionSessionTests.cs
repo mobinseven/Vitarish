@@ -212,7 +212,7 @@ public sealed class LiveTranscriptionSessionTests
     }
 
     [Theory]
-    [InlineData("de-DE", "audio/webm;codecs=opus", LiveTranscriptionErrorCode.UnsupportedLanguage)]
+    [InlineData("de-DE", "audio/pcm;rate=24000", LiveTranscriptionErrorCode.UnsupportedLanguage)]
     [InlineData("fa-IR", "audio/ogg", LiveTranscriptionErrorCode.UnsupportedMediaType)]
     public void Factory_rejects_unadvertised_start_values(
         string language,
@@ -247,7 +247,7 @@ public sealed class LiveTranscriptionSessionTests
                 settings ?? CreateSettings(),
                 timeProvider ?? TimeProvider.System)
             .Create(
-                new LiveTranscriptionRequest("fa-IR", "audio/webm;codecs=opus"),
+                new LiveTranscriptionRequest("fa-IR", "audio/pcm;rate=24000"),
                 (segment, _) =>
                 {
                     onSegment(segment);

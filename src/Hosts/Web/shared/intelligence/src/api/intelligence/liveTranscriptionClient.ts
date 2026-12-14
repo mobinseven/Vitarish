@@ -1,8 +1,9 @@
 import { audioSocketUrl } from "./audioSocketUrl";
-import { acquireMicrophone, releaseMicrophone } from "./microphone";
+import { DictationProtocol as wire } from "../voiceProtocol";
+import { acquireMicrophone, releaseMicrophone, capture, sampleRate } from "./microphone";
 import { getIntelligenceGetLiveTranscriptionCapabilitiesQueryKey } from "../generated/intelligence/intelligence";
 
-export const liveTranscriptionSubprotocol = "vitarish.live-transcription.v1";
+export const liveTranscriptionSubprotocol = wire.Subprotocol;
 
 export type LiveDictationLifecycle =
   | "idle"
@@ -48,6 +49,7 @@ export interface LiveTranscriptionClientConfiguration {
 
 export interface LiveTranscriptionClientCallbacks {
   onFailure: (code: LiveDictationFailureCode) => void;
+  onPreview?: (delta: string) => void;
   onSegment: (text: string) => void;
   onStateChange: (state: LiveDictationLifecycle) => void;
 }
@@ -74,6 +76,7 @@ interface WebSocketLike {
   onerror: ((event: Event) => void) | null;
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
   onopen: ((event: Event) => void) | null;
+  bufferedAmount?: number;
   readyState: number;
   close: (code?: number, reason?: string) => void;
   send: (data: string | ArrayBuffer | ArrayBufferView | Blob) => void;
@@ -138,7 +141,7 @@ export function getDictationBrowserFailureCode(): LiveDictationFailureCode | nul
   }
 
   if (!window.isSecureContext) return "InsecureContext";
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+  if (!navigator.mediaDevices?.getUserMedia || (!supportsPcm() && typeof MediaRecorder === "undefined")) {
     return "BrowserUnsupported";
   }
 
@@ -146,14 +149,19 @@ export function getDictationBrowserFailureCode(): LiveDictationFailureCode | nul
   return null;
 }
 
+function supportsPcm() {
+  return typeof AudioContext !== "undefined" && typeof AudioWorkletNode !== "undefined";
+}
+
 export function selectSupportedLiveTranscriptionMimeType(
   mimeTypes: readonly string[],
 ): string | null {
+  if (supportsPcm() && mimeTypes.includes(wire.PcmMediaType)) return wire.PcmMediaType;
   if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
     return null;
   }
 
-  return mimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType)) ?? null;
+  return mimeTypes.find((mimeType) => mimeType !== wire.PcmMediaType && MediaRecorder.isTypeSupported(mimeType)) ?? null;
 }
 
 export function buildLiveTranscriptionSocketUrl(
@@ -168,6 +176,8 @@ export class LiveTranscriptionClient {
   private readonly started: Promise<void>;
   private resolveStarted: (() => void) | undefined;
   private rejectStarted: ((error: Error) => void) | undefined;
+  private context?: AudioContext;
+  private processor?: AudioWorkletNode;
   private recorder: MediaRecorderLike | undefined;
   private socket: WebSocketLike | undefined;
   private stream: MediaStreamLike | undefined;
@@ -201,18 +211,38 @@ export class LiveTranscriptionClient {
 
     try {
       acquireMicrophone(this);
+      if (this.configuration.mimeType === wire.PcmMediaType) {
+        const context = this.context = new AudioContext({ sampleRate });
+        await context.resume();
+        if (this.terminal) return await this.started;
+        await context.audioWorklet.addModule(`/${capture}.js`);
+        if (this.terminal) return await this.started;
+      }
       this.stream = await this.browser.getUserMedia();
       if (this.terminal) {
         this.stopTracks();
         return await this.started;
       }
 
-      this.recorder = this.browser.createMediaRecorder(
-        this.stream,
-        this.configuration.mimeType,
-      );
-      this.recorder.ondataavailable = (event) => this.enqueueAudio(event.data);
-      this.recorder.onerror = () => this.fail("InvalidAudio");
+      if (this.context) {
+        const stream = this.stream as MediaStream;
+        stream.getAudioTracks()[0].onended = () => this.fail("MicrophoneUnavailable");
+        this.processor = new AudioWorkletNode(this.context, capture);
+        this.processor.onprocessorerror = () => this.fail("InvalidAudio");
+        this.processor.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
+          if (this.lifecycle !== "recording" || this.terminal) return;
+          if (!this.socket || (this.socket.bufferedAmount ?? 0) > sampleRate * 4) {
+            this.fail("NetworkUnavailable");
+            return;
+          }
+          this.enqueueAudio(data);
+        };
+      } else {
+        // Older Main deployments advertise WebM until the release switches over.
+        this.recorder = this.browser.createMediaRecorder(this.stream, this.configuration.mimeType);
+        this.recorder.ondataavailable = (event) => this.enqueueAudio(event.data);
+        this.recorder.onerror = () => this.fail("InvalidAudio");
+      }
 
       this.socket = this.browser.createWebSocket(
         this.configuration.socketUrl,
@@ -266,7 +296,7 @@ export class LiveTranscriptionClient {
       this.socket.send(JSON.stringify({
         language: this.configuration.language,
         mimeType: this.configuration.mimeType,
-        type: "start",
+        type: wire.Start,
       }));
     } catch {
       this.fail("NetworkUnavailable");
@@ -294,7 +324,7 @@ export class LiveTranscriptionClient {
       return;
     }
 
-    if (message.type === "started") {
+    if (message.type === wire.Started) {
       this.handleStarted(message.sessionId);
       return;
     }
@@ -304,11 +334,11 @@ export class LiveTranscriptionClient {
       return;
     }
 
-    if (message.type === "segment") {
+    if (message.type === wire.Segment || message.type === wire.Preview) {
       this.handleSegment(message);
-    } else if (message.type === "completed") {
+    } else if (message.type === wire.Completed) {
       this.handleCompleted();
-    } else if (message.type === "failed" || message.type === "canceled") {
+    } else if (message.type === wire.Failed || message.type === wire.Canceled) {
       this.fail(readServerFailureCode(message));
     } else {
       this.fail("ProtocolViolation");
@@ -316,7 +346,7 @@ export class LiveTranscriptionClient {
   }
 
   private handleStarted(sessionId: string): void {
-    if (this.lifecycle !== "connecting" || this.sessionId || !sessionId || !this.recorder) {
+    if (this.lifecycle !== "connecting" || this.sessionId || !sessionId || (!this.recorder && !this.processor)) {
       this.fail("ProtocolViolation");
       return;
     }
@@ -324,7 +354,10 @@ export class LiveTranscriptionClient {
     this.sessionId = sessionId;
     this.clearTimer();
     try {
-      this.recorder.start(1_000);
+      if (this.context && this.processor) {
+        this.context.createMediaStreamSource(this.stream as MediaStream)
+          .connect(this.processor).connect(this.context.destination);
+      } else this.recorder?.start(1_000);
     } catch {
       this.fail("CodecUnavailable");
       return;
@@ -341,14 +374,18 @@ export class LiveTranscriptionClient {
       || !Number.isSafeInteger(message.sequence)
       || message.sequence !== this.nextSequence
       || typeof message.text !== "string"
-      || !message.text.trim()
+      || !(message.type === wire.Preview ? message.text : message.text.trim())
     ) {
       this.fail("ProtocolViolation");
       return;
     }
 
-    this.nextSequence += 1;
     try {
+      if (message.type === wire.Preview) {
+        this.callbacks.onPreview?.(message.text);
+        return;
+      }
+      this.nextSequence += 1;
       this.callbacks.onSegment(message.text.trim());
     } catch {
       this.fail("UnexpectedFailure");
@@ -367,12 +404,12 @@ export class LiveTranscriptionClient {
     this.setLifecycle("idle");
   }
 
-  private enqueueAudio(blob: Blob): void {
-    if (this.terminal || blob.size === 0) return;
+  private enqueueAudio(frame: Blob | ArrayBuffer): void {
+    if (this.terminal) return;
 
     this.sendChain = this.sendChain
       .then(async () => {
-        const audio = await blob.arrayBuffer();
+        const audio = frame instanceof ArrayBuffer ? frame : await frame.arrayBuffer();
         if (this.terminal || audio.byteLength === 0) return;
         if (this.sentBytes + audio.byteLength > this.configuration.limits.maxTotalBytes) {
           this.fail("PayloadTooLarge");
@@ -400,6 +437,7 @@ export class LiveTranscriptionClient {
   }
 
   private async stopAndFlushAsync(): Promise<void> {
+    if (this.context) this.stopTracks();
     const recorder = this.recorder;
     if (recorder && recorder.state !== "inactive") {
       await new Promise<void>((resolve) => {
@@ -426,7 +464,7 @@ export class LiveTranscriptionClient {
     }
 
     try {
-      this.socket.send(JSON.stringify({ type: "stop" }));
+      this.socket.send(JSON.stringify({ type: wire.Stop }));
     } catch {
       this.fail("NetworkUnavailable");
     }
@@ -460,6 +498,13 @@ export class LiveTranscriptionClient {
   }
 
   private stopTracks(): void {
+    this.processor?.port.close();
+    this.processor?.disconnect();
+    this.processor = undefined;
+    if (this.context) {
+      void this.context.close().catch(() => this.fail("InvalidAudio"));
+      this.context = undefined;
+    }
     releaseMicrophone(this);
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.stream = undefined;
