@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { OpenAIRealtimeWebSocket } from "@openai/agents/realtime";
 import type { Page } from "@playwright/test";
 import { WebSocket, WebSocketServer } from "ws";
-import { authorized, connectVoice } from "../../apps/agent-runtime/src/voice";
+import { authorized, connectVoice, providerSessionUpdated } from "../../apps/agent-runtime/src/voice";
 import { VoiceProtocol } from "../../shared/intelligence/src/api/voiceProtocol";
 
 declare global {
@@ -46,6 +46,7 @@ export async function startVoiceProvider(port: number, sharedSecret: string) {
       if (event.type === "session.update") {
         clinicTool = event.session.tools?.find((tool: { parameters?: { properties?: { message?: unknown } } }) =>
           tool.parameters?.properties?.message)?.name;
+        emit({ type: providerSessionUpdated, session: event.session });
       }
       if (event.type !== "input_audio_buffer.append" || !utterance ||
           !Buffer.from(event.audio, "base64").some(byte => byte !== 0)) return;

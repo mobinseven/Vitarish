@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { OpenAIRealtimeWebSocket } from "@openai/agents/realtime";
 import { WebSocket, WebSocketServer } from "ws";
 import { expect, it } from "vitest";
-import { authorized, connectVoice } from "./voice";
+import { authorized, connectVoice, providerSessionUpdated } from "./voice";
 
 it("denies missing or mismatched private service authorization", () => {
   expect(authorized(undefined, undefined)).toBe(false);
@@ -11,7 +11,7 @@ it("denies missing or mismatched private service authorization", () => {
   expect(authorized("Bearer mock", "mock")).toBe(true);
 });
 
-it("uses the real SDK to forward PCM, live captions and interruption over local sockets", async () => {
+async function openVoiceSockets() {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(server, "listening");
   const address = server.address();
@@ -26,11 +26,30 @@ it("uses the real SDK to forward PCM, live captions and interruption over local 
   main.on("message", data => frames.push(data.toString()));
   const start = connectVoice(runtime, "local-only", "local-model", transport);
   const [provider] = await providerConnected;
-  const requests: Array<{ type: string; audio?: string }> = [];
+  const requests: Array<{
+    type: string;
+    audio?: string;
+    session?: { audio?: { input?: Record<string, unknown>; output?: Record<string, unknown> } };
+  }> = [];
   provider.on("message", (data: Buffer) => requests.push(JSON.parse(data.toString())));
+  const close = () => {
+    main.terminate();
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+  };
+  const update = () => requests.find(item => item.type === "session.update")?.session;
+  return { main, provider, frames, requests, start, close, update };
+}
+
+it("waits for provider audio configuration before forwarding PCM, captions and interruption", async () => {
+  const { main, provider, frames, requests, start, close, update } = await openVoiceSockets();
   try {
+    await expect.poll(update).toBeDefined();
+    const ready = JSON.stringify({ type: wire.Ready, [wire.FreshApprovalProperty]: true });
+    expect(frames).not.toContain(ready);
+    provider.send(JSON.stringify({ type: providerSessionUpdated, event_id: "configured", session: update() }));
     await start;
-    await expect.poll(() => frames).toContain(JSON.stringify({ type: wire.Ready, [wire.FreshApprovalProperty]: true }));
+    await expect.poll(() => frames).toContain(ready);
     const pcm = Buffer.from([1, 0, 2, 0]);
     main.send(pcm);
     await expect.poll(() => requests.find(item => item.type === "input_audio_buffer.append")?.audio)
@@ -64,8 +83,25 @@ it("uses the real SDK to forward PCM, live captions and interruption over local 
     main.send(JSON.stringify({ type: wire.Mute }));
     await expect.poll(() => requests.filter(item => item.type === "input_audio_buffer.clear")).toHaveLength(2);
   } finally {
-    main.terminate();
-    for (const socket of server.clients) socket.terminate();
-    server.close();
+    close();
+  }
+});
+
+it("closes the browser relay if the provider disables input transcription", async () => {
+  const { main, provider, frames, start, close, update } = await openVoiceSockets();
+  try {
+    await expect.poll(update).toBeDefined();
+    const disconnected = once(main, "close");
+    const configured = update();
+    provider.send(JSON.stringify({
+      type: providerSessionUpdated,
+      event_id: "incompatible",
+      session: { ...configured, audio: { ...configured?.audio, input: { ...configured?.audio?.input, transcription: null } } },
+    }));
+    await disconnected;
+    await start;
+    expect(frames).toEqual([]);
+  } finally {
+    close();
   }
 });
