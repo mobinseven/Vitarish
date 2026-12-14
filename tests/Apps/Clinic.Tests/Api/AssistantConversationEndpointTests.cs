@@ -246,7 +246,7 @@ public sealed class AssistantConversationEndpointTests
             original with { PatientId = Guid.NewGuid() }, original with { PracticeId = "other" },
             original with { ConversationId = "other" }, original with { RequestedByUserId = "other" },
             original with { ActionPolicyRevision = 2 }, original with { ReviewPayload = "[]" },
-            original with { Status = AssistantActionStatus.Completed }
+            original with { Status = AssistantActionStatus.Confirming }, original with { Status = AssistantActionStatus.Completed }
         })
         {
             current = changed;

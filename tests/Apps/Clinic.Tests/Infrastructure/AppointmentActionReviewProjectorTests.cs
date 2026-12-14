@@ -22,7 +22,7 @@ using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionRe
 
 namespace Vitarish.Clinic.Tests.Infrastructure;
 
-public sealed class AppointmentCancellationActionReviewProjectorTests
+public sealed class AppointmentActionReviewProjectorTests
 {
     private static readonly Guid ProposalId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000001");
     private static readonly Guid ReservationId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000002");
@@ -45,7 +45,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, reservation));
 
-        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, reservation);
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, reservation);
         AssistantAction action = CompositeCancellationAction(ReservationId);
 
         AssistantAction? bound = await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default);
@@ -75,7 +75,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
     public async Task Legacy_cancellation_review_uses_its_matching_proposal_entity_and_returns_unavailable_when_missing()
     {
         Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
-        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
         AssistantAction action = LegacyCancellationAction(entityId: null);
 
         AssistantAction projected = await projector.ProjectAsync(PracticeContext(), action);
@@ -98,7 +98,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
                 ReservationId,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, reservation));
-        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, reservation);
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, reservation);
 
         AssistantAction? bound = await projector.BindTargetAsync(PracticeContext(), LegacyCancellationAction(ReservationId), ReservationId, default);
         bound.Should().NotBeNull();
@@ -122,7 +122,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
         scheduling.Setup(capability => capability.GetAppointmentAsync(
                 It.IsAny<AgentSchedulingContext>(), ReservationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, Reservation(Guid.NewGuid())));
-        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
 
         AssistantAction action = CompositeCancellationAction(ReservationId);
         (await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default)).Should().BeNull();
@@ -138,7 +138,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
     public async Task Selection_mismatch_is_rejected_for_both_cancellation_tools_before_any_lookup()
     {
         Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
-        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, Reservation(ReservationId));
         Guid differentSelection = Guid.NewGuid();
 
         foreach (AssistantAction action in new[] { CompositeCancellationAction(ReservationId), LegacyCancellationAction(ReservationId) })
@@ -162,7 +162,7 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, reservation))
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(status))
             .ReturnsAsync(new AgentSchedulingResult<ReservationReadDto>(status));
-        AppointmentCancellationActionReviewProjector projector = Projector(scheduling.Object, reservation);
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, reservation);
         AssistantAction action = CompositeCancellationAction(ReservationId);
 
         AssistantAction? bound = await projector.BindTargetAsync(PracticeContext(), action, ReservationId, default);
@@ -217,7 +217,41 @@ public sealed class AppointmentCancellationActionReviewProjectorTests
             .Should().Contain(CancelReservationOperation);
     }
 
-    private static AppointmentCancellationActionReviewProjector Projector(
+    [Fact]
+    public async Task Voice_booking_review_resolves_authorized_records_and_replaces_model_supplied_details()
+    {
+        AppointmentActionReviewProjector projector = Projector(Mock.Of<IAppointmentSchedulingAgentCapability>(), Reservation(ReservationId));
+        AssistantContext context = PracticeContext() with { IsVoice = true };
+        JsonObject payload = new()
+        {
+            [OperationProperty] = CreateReservationOperation,
+            [PayloadProperty] = JsonSerializer.SerializeToNode(new ReservationWriteDto
+            {
+                ShiftId = ShiftId,
+                Date = new DateOnly(2026, 11, 30),
+                ReservingPartyId = PatientId.ToString("D")
+            }, PayloadJsonOptions),
+            [ClinicAssistantActionReviewFields.AppointmentReview] = new JsonObject
+            {
+                [ClinicAssistantAppointmentFields.PatientName] = "Untrusted suggestion"
+            }
+        };
+        AssistantAction booking = Action(AppointmentAdministrationToolName, payload.ToJsonString());
+
+        AssistantAction reviewed = await projector.ProjectAsync(context, booking);
+        JsonNode? details = JsonNode.Parse(reviewed.ReviewPayload)?[ClinicAssistantActionReviewFields.AppointmentReview];
+        AppointmentActionReviewProjector.HasVoiceReview(reviewed).Should().BeTrue();
+        (details?[ClinicAssistantAppointmentFields.PatientName]?.GetValue<string>()).Should().Be("Sara Example");
+        (details?[ClinicAssistantAppointmentFields.ServiceName]?.GetValue<string>()).Should().Be("Consultation");
+        (details?[ClinicAssistantAppointmentFields.ProviderName]?.GetValue<string>()).Should().Be("Dr Example");
+        (details?[ClinicAssistantAppointmentFields.Date]?.GetValue<string>()).Should().Be("2026-11-30");
+        (details?[ClinicAssistantAppointmentFields.ShiftStartTime]?.GetValue<string>()).Should().Be("09:30");
+
+        AssistantAction denied = await projector.ProjectAsync(context with { PracticeId = "other" }, booking);
+        AppointmentActionReviewProjector.HasVoiceReview(denied).Should().BeFalse();
+    }
+
+    private static AppointmentActionReviewProjector Projector(
         IAppointmentSchedulingAgentCapability scheduling,
         ReservationReadDto reservation)
     {

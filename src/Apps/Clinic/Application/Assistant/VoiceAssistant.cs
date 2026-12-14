@@ -28,13 +28,20 @@ public sealed class VoiceAssistant(IAssistantContextFactory contextFactory, ISen
         AssistantContext context = await VoiceContextAsync(patient, conversation, ct);
         AssistantResult result = await sender.Send(new RunAssistant(context, new AssistantInput(message)), ct);
         if (result.Outcome != AssistantRunOutcome.Succeeded) throw new InvalidOperationException();
-        VoiceProposal[] proposals = result.Actions
-            .Where(action => action.Status == AssistantActionStatus.Proposed)
-            .Select(action => new VoiceProposal(action.ActionId,
+        List<VoiceProposal> proposals = [];
+        AssistantContext reviewContext = context with { ConversationId = result.ConversationId, IsNewConversation = false };
+        foreach (AssistantAction candidate in result.Actions.Where(action => action.Status == AssistantActionStatus.Proposed))
+        {
+            AssistantActionResult reviewed = await sender.Send(new GetAssistantAction(candidate.ActionId, reviewContext), ct);
+            if (reviewed.Outcome != AssistantActionOutcome.Succeeded ||
+                reviewed.Action is not { Status: AssistantActionStatus.Proposed } action ||
+                action.ConversationId != reviewContext.ConversationId || !AppointmentActionReviewProjector.HasVoiceReview(action))
+                continue;
+            proposals.Add(new(action.ActionId,
                 string.IsNullOrWhiteSpace(action.Summary) ? action.ActionType : action.Summary,
-                action.ReviewPayload, action.ActionPolicyRevision))
-            .ToArray();
-        return (result, proposals);
+                action.ReviewPayload, action.ActionPolicyRevision));
+        }
+        return (result, [.. proposals]);
     }
 
     public async Task<bool> ConfirmAsync(Guid? patient, string conversation, VoiceProposal proposal, CancellationToken ct)
@@ -46,6 +53,7 @@ public sealed class VoiceAssistant(IAssistantContextFactory contextFactory, ISen
             action.ActionId != proposal.Id || action.PracticeId != context.PracticeId ||
             action.PatientId != context.PatientId || action.SubjectKind != context.SubjectKind ||
             action.ActionPolicyRevision != proposal.Revision || action.ReviewPayload != proposal.Review ||
+            !AppointmentActionReviewProjector.HasVoiceReview(action) ||
             action.ConversationId != conversation || action.RequestedByUserId != context.AuthenticatedUserId)
             return false;
         AssistantActionResult committed = await sender.Send(new ConfirmAssistantAction(proposal.Id, context), ct);

@@ -17,6 +17,7 @@ export const VoiceProtocol = {
   Resume: "resume",
   Challenge: "challenge",
   Played: "played",
+  FreshApprovalProperty: "freshApproval",
   Outcome: "outcome",
   ConfirmationSeconds: 15,
 } as const;

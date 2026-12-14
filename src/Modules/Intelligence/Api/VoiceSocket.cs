@@ -123,6 +123,7 @@ internal static class VoiceSocket
         }
 
         bool muted = false;
+        bool supportsFreshApproval = false;
         int turns = 0;
         long bytes = 0;
         DateTimeOffset started = DateTimeOffset.UtcNow;
@@ -160,6 +161,7 @@ internal static class VoiceSocket
                         if (type == Played && pending is not null)
                         {
                             if (!pending.FinishReadback(DateTimeOffset.UtcNow)) return;
+                            await SendAsync(runtime, new { type = Played }, token);
                         }
                         else if (type is Mute or Resume)
                         {
@@ -183,7 +185,7 @@ internal static class VoiceSocket
                         await SendAsync(browser, new { type = Result, message, reply.Display,
                             blocks = reply.Blocks.Select(IntelligenceAgentConversationResultMapper.ToResponse) }, token);
                         reviews.Clear();
-                        if (options.SpokenConfirmation && reply.Proposals.Count > 0)
+                        if (options.SpokenConfirmation && supportsFreshApproval && reply.Proposals.Count > 0)
                         {
                             foreach (VoiceProposal proposal in reply.Proposals)
                                 reviews.Enqueue(new VoiceConfirmation(proposal, message));
@@ -193,19 +195,23 @@ internal static class VoiceSocket
                     }
                     else if (type == Transcript && pending is not null)
                     {
-                        VoiceConfirmation challenge = pending;
-                        pending = null;
-                        string spoken = root.GetProperty("text").GetString() ?? string.Empty;
-                        bool accepted = challenge.Accepts(spoken, DateTimeOffset.UtcNow) &&
-                            await clinic.AuthorizeAsync(patient, token) == identity &&
-                            await clinic.ConfirmAsync(patient, conversation!, challenge.Proposal, token);
-                        logger.LogInformation("Spoken confirmation completed: {Accepted}", accepted);
-                        await SendAsync(browser, new { type = Outcome, accepted, actionId = challenge.Proposal.Id }, token);
-                        if (accepted && reviews.Count > 0) await BeginReviewAsync();
-                        else
+                        // The runtime only marks the first item that begins after the provider clears its earlier audio.
+                        if (root.TryGetProperty(FreshApprovalProperty, out JsonElement fresh) && fresh.ValueKind == JsonValueKind.True)
                         {
-                            reviews.Clear();
-                            await SendAsync(runtime, new { type = Outcome, accepted }, token);
+                            VoiceConfirmation challenge = pending;
+                            pending = null;
+                            string spoken = root.GetProperty("text").GetString() ?? string.Empty;
+                            bool accepted = challenge.Accepts(spoken, DateTimeOffset.UtcNow) &&
+                                await clinic.AuthorizeAsync(patient, token) == identity &&
+                                await clinic.ConfirmAsync(patient, conversation!, challenge.Proposal, token);
+                            logger.LogInformation("Spoken confirmation completed: {Accepted}", accepted);
+                            await SendAsync(browser, new { type = Outcome, accepted, actionId = challenge.Proposal.Id }, token);
+                            if (accepted && reviews.Count > 0) await BeginReviewAsync();
+                            else
+                            {
+                                reviews.Clear();
+                                await SendAsync(runtime, new { type = Outcome, accepted }, token);
+                            }
                         }
                     }
                     else if (type == Selection && pending is null && patient is null && !muted)
@@ -216,6 +222,9 @@ internal static class VoiceSocket
                     }
                     else if (type is Ready or Caption or Transcript or Interrupted or Thinking or Listening)
                     {
+                        if (type == Ready)
+                            supportsFreshApproval = root.TryGetProperty(FreshApprovalProperty, out JsonElement support) &&
+                                support.ValueKind == JsonValueKind.True;
                         if (type == Transcript) lastActivity = DateTimeOffset.UtcNow;
                         if (type == Interrupted)
                         {

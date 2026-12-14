@@ -30,7 +30,6 @@ import {
   clinicRejectAssistantAction,
 } from "../../shared/clinic/src/api/generated/clinic/clinic";
 import {
-  authenticationAntiforgeryGet,
   authenticationSessionGet,
 } from "../../shared/auth/src/api/generated/authentication/authentication";
 import {
@@ -54,6 +53,7 @@ import { getLocaleDirection, type SupportedLocale } from "../../shared/localizat
 import { agentToolCallbackPath, signAgentCallback } from "./agentCallback";
 import { generatedOperationPath } from "./generatedOperationPath";
 import { defaultClinicOrigin, forwardedForHeaderName, signInToClinic } from "./signInHost";
+import { callApi, sourceEnumOrdinal, sourceStringConstant, type ApiReply } from "./clinicProofApi";
 
 const repositoryRoot = resolve(process.cwd(), "../../..");
 const locale: SupportedLocale = process.env[twoHostE2eLocaleEnvironmentKey] === "fa" ? "fa" : "en";
@@ -139,7 +139,6 @@ const cancelledReservationStatus = sourceEnumOrdinal(
   "Cancelled",
 );
 
-const antiforgeryPath = generatedOperationPath(authenticationAntiforgeryGet);
 const sessionPath = generatedOperationPath(authenticationSessionGet);
 const runPath = generatedOperationPath(intelligenceRunAgentConversation);
 const streamPath = generatedOperationPath(intelligenceStreamAgentConversation);
@@ -153,7 +152,6 @@ const operationsCapability = sourceStringProperty(
 );
 const appointmentRequestFields = appointmentIdentityFields;
 
-type ApiReply = { status: number; body: unknown };
 type TurnRequest = { agentKey: string; subjectKind: string; subjectId: string; message: string; conversationId?: string; selectedRecordId?: string };
 type CallbackEnvelope = Record<string, unknown> & {
   executionId: string;
@@ -163,15 +161,6 @@ type CallbackEnvelope = Record<string, unknown> & {
   practiceId: string;
   subjectId: string;
 };
-
-function sourceStringConstant(relativePath: string, memberName: string): string {
-  const source = readFileSync(resolve(repositoryRoot, relativePath), "utf8");
-  const expression = new RegExp(`\\bconst\\s+string\\s+${memberName}\\s*=\\s*"([^"]+)"\\s*;`, "g");
-  const values = [...source.matchAll(expression)].map((match) => match[1]);
-  if (values.length !== 1 || !values[0])
-    throw new Error(`Expected one source-owned C# string constant named ${memberName} in ${relativePath}.`);
-  return values[0];
-}
 
 function sourceIntegerConstant(relativePath: string, memberName: string): number {
   const source = readFileSync(resolve(repositoryRoot, relativePath), "utf8");
@@ -191,19 +180,6 @@ function sourceGuid(relativePath: string, memberName: string): string {
   return values[0];
 }
 
-function sourceEnumOrdinal(relativePath: string, enumName: string, memberName: string): number {
-  const source = readFileSync(resolve(repositoryRoot, relativePath), "utf8");
-  const body = new RegExp(`\\benum\\s+${enumName}\\s*\\{([^}]+)\\}`).exec(source)?.[1];
-  if (!body) throw new Error(`Expected C# enum ${enumName} in ${relativePath}.`);
-  let nextValue = 0;
-  for (const entry of body.split(",").map((item) => item.replace(/\/\/.*$/u, "").trim()).filter(Boolean)) {
-    const [rawName, rawValue] = entry.split("=", 2).map((value) => value.trim());
-    if (rawName === memberName) return rawValue ? Number(rawValue) : nextValue;
-    nextValue = rawValue ? Number(rawValue) + 1 : nextValue + 1;
-  }
-  throw new Error(`Expected enum member ${enumName}.${memberName} in ${relativePath}.`);
-}
-
 function operationPath(operation: { toString(): string }, values: Record<string, string> = {}): string {
   return generatedOperationPath(operation).replace(/\$\{([^}]+)\}/g, (_match, name: string) => {
     const value = values[name];
@@ -218,27 +194,6 @@ function script(value: Record<string, unknown>): string {
 
 function messageResult(content: string, actions: unknown[] = []) {
   return { messages: [{ kind: "assistantMessage", content }], actions };
-}
-
-async function callApi(page: Page, method: string, path: string, body?: unknown): Promise<ApiReply> {
-  return page.evaluate(async ({ method: requestMethod, path: requestPath, body: requestBody, antiforgery, tenantHeader, requestIdHeader }) => {
-    const headers: Record<string, string> = { [tenantHeader]: window.location.host };
-    if (requestMethod !== "GET") {
-      const token = await (await fetch(antiforgery, { credentials: "include", headers })).json() as { headerName: string; requestToken: string };
-      headers[token.headerName] = token.requestToken;
-      headers[requestIdHeader] = `e2e-${crypto.randomUUID()}`;
-      headers["Content-Type"] = "application/json";
-    }
-    const response = await fetch(requestPath, {
-      method: requestMethod,
-      credentials: "include",
-      headers,
-      body: requestBody === undefined ? undefined : JSON.stringify(requestBody),
-    });
-    let responseBody: unknown = null;
-    try { responseBody = await response.json(); } catch { /* Empty responses still report their status. */ }
-    return { status: response.status, body: responseBody };
-  }, { method, path, body, antiforgery: antiforgeryPath, tenantHeader: TENANT_HOST_HEADER, requestIdHeader: REQUEST_ID_HEADER });
 }
 
 async function sendFromComposer(page: Page, message: string) {

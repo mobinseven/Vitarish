@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Globalization;
 using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Domain.Dto;
+using Vitarish.Appointments.Domain.Enums;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Intelligence.Application.Agents;
@@ -39,7 +40,7 @@ public sealed class AppointmentPresentation(
         {
             ReservationReadDto reservation = byReference[record.Reference];
             AppointmentReviewDetails details = await ResolveDetailsAsync(
-                reservation,
+                ToReviewTarget(reservation),
                 shiftById,
                 serviceNames,
                 providerNames,
@@ -65,11 +66,23 @@ public sealed class AppointmentPresentation(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reservation);
-        return ResolveDetailsAsync(reservation, [], [], [], [], cancellationToken);
+        return ResolveDetailsAsync(ToReviewTarget(reservation), [], [], [], [], cancellationToken);
     }
 
+    public Task<AppointmentReviewDetails> GetBookingReviewDetailsAsync(
+        ReservationWriteDto request,
+        CancellationToken cancellationToken) =>
+        ResolveDetailsAsync(new(request.ShiftId, request.ReservingPartyId, request.Date, request.Status,
+            request.EstimatedSessionLength), [], [], [], [], cancellationToken);
+
+    private static ReviewTarget ToReviewTarget(ReservationReadDto reservation) =>
+        new(reservation.ShiftId, reservation.ReservingPartyId, reservation.Date, reservation.Status, reservation.EstimatedSessionLength);
+
+    private sealed record ReviewTarget(Guid ShiftId, string? ReservingPartyId, DateOnly Date,
+        ReservationStatus Status, TimeSpan? EstimatedSessionLength);
+
     private async Task<AppointmentReviewDetails> ResolveDetailsAsync(
-        ReservationReadDto reservation,
+        ReviewTarget reservation,
         Dictionary<Guid, ShiftReadDto?> shiftById,
         Dictionary<Guid, string?> serviceNames,
         Dictionary<Guid, string?> providerNames,

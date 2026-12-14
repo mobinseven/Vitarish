@@ -12,6 +12,7 @@ import {
   captureScreenshotsEnvironmentKey,
   captureVideoEnvironmentKey,
   captureViewportEnvironmentKey,
+  voicePilotEnvironmentKey,
 } from "./spec-capture-options.mjs";
 import { signInUrlEnvironmentKey } from "../shared/journey/src/signInHost.ts";
 import { apiProxyTargetEnvironmentKey, browserApiBaseEnvironmentKey } from "./api-proxy-rewrites.mjs";
@@ -39,6 +40,7 @@ import {
   twoHostE2eLandingListenerOrigin,
   twoHostE2eSmsCapturePathEnvironmentKey,
   twoHostE2eOwnerUsernameEnvironmentKey,
+  twoHostE2eVoicePortEnvironmentKey,
 } from "./two-host-e2e-artifacts.mjs";
 import {
   discardPrebuilt,
@@ -90,6 +92,8 @@ const smtpCapturePath = resolve(artifactDirectory, "e2e-smtp-capture.eml");
 const smsCapturePath = resolve(artifactDirectory, "e2e-sms-capture.jsonl");
 const smtpPort = 2525;
 const readinessProbeTimeoutMs = 5000;
+const voiceEnabled = process.env[voicePilotEnvironmentKey] === "true";
+const voiceRuntimePort = 3996;
 const nextReadinessTimeoutMs = 300_000;
 // Spec files and flags such as --headed or --ui pass through to Playwright.
 const playwrightArguments = process.argv.slice(2);
@@ -317,11 +321,11 @@ async function stopProcessTree(child) {
 
 async function stopAll() {
   stopping = true;
+  await Promise.all(processes.slice().reverse().map(stopProcessTree));
   if (browserRouter?.listening) {
     browserRouter.closeAllConnections();
     await new Promise(resolveClose => browserRouter.close(resolveClose));
   }
-  await Promise.all(processes.slice().reverse().map(stopProcessTree));
 }
 
 function restoreNextTsconfig(tsconfigPath, originalTsconfig) {
@@ -387,6 +391,10 @@ async function run() {
     VITARISH_E2E_PASSWORD: password,
     [twoHostE2eFileTransferAuditKeyEnvironmentKey]: fileTransferAuditKey,
     Vitarish__Intelligence__AgentRuntime__SharedSecret: agentSharedSecret,
+    Vitarish__Intelligence__AgentRuntime__Voice__Enabled: String(voiceEnabled),
+    Vitarish__Intelligence__AgentRuntime__Voice__Port: String(voiceRuntimePort),
+    // Voice proofs must not retain patient or action identifiers from request paths.
+    ...(voiceEnabled ? { Logging__LogLevel__Microsoft: "Warning" } : {}),
     Vitarish__Communications__Providers__Smtp__Host: "127.0.0.1",
     Vitarish__Communications__Providers__Smtp__Port: String(smtpPort),
     Vitarish__Communications__Providers__Smtp__EnableSsl: "false",
@@ -411,6 +419,8 @@ async function run() {
     [twoHostE2eNextDistDirectoryEnvironmentKey]: appNextDistDirectory,
     [signInUrlEnvironmentKey]: twoHostE2eSignInOrigin,
     [twoHostE2eOwnerUsernameEnvironmentKey]: "e2e-owner",
+    [voicePilotEnvironmentKey]: String(voiceEnabled),
+    [twoHostE2eVoicePortEnvironmentKey]: String(voiceRuntimePort),
     VITARISH_E2E_EMAIL_CHANGE_USERNAME: "e2e-email-change-user",
     VITARISH_E2E_PASSWORD: password,
     [twoHostE2eFileTransferAuditKeyEnvironmentKey]: fileTransferAuditKey,
@@ -436,6 +446,7 @@ async function run() {
     twoHostE2eProofScreenshotEnvironmentKey,
     // These options control Playwright only and must not invalidate the Next build.
     twoHostE2eLocaleEnvironmentKey,
+    twoHostE2eVoicePortEnvironmentKey,
     captureColorSchemeEnvironmentKey,
     captureScreenshotsEnvironmentKey,
     captureVideoEnvironmentKey,
@@ -445,7 +456,7 @@ async function run() {
   }
   // Fingerprint only what is set for this runner or steers Next, not the developer's whole shell.
   const buildInputs = Object.fromEntries(
-    Object.entries(buildEnvironment).filter(([key]) => key.startsWith("NEXT_") || key.startsWith("VITARISH_") || key === "NODE_ENV" || key.startsWith("Vitarish__") || key.startsWith("WebAuthn__")),
+    Object.entries(buildEnvironment).filter(([key]) => key.startsWith("NEXT_") || key.startsWith("VITARISH_") || key === "NODE_ENV" || key === voicePilotEnvironmentKey || key.startsWith("Vitarish__") || key.startsWith("WebAuthn__")),
   );
   const appFingerprint = (appRootPath) => () => fingerprintApp({
     webRoot,

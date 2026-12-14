@@ -13,7 +13,7 @@ public sealed class ClinicPreparedActionApp(
     AssistantContext context,
     AssistantCapabilityRegistry capabilityRegistry,
     IAssistantActionCommitterRegistry committers,
-    AppointmentCancellationActionReviewProjector? cancellations = null) : IPreparedActionApp
+    AppointmentActionReviewProjector? cancellations = null) : IPreparedActionApp
 {
     public PreparedActionCaller Caller { get; } = new(
         AssistantSubjects.CanonicalAgentKey(context),
@@ -37,10 +37,10 @@ public sealed class ClinicPreparedActionApp(
         IAssistantActionCommitter committer = committers.Resolve(action.ActionType)
             ?? throw new InvalidOperationException("The action type has no committer.");
         AssistantAction clinicAction = ClinicPreparedActionMapping.ToClinic(action);
-        if (AppointmentCancellationActionReviewProjector.IsCancellation(clinicAction) &&
+        if (AppointmentActionReviewProjector.IsCancellation(clinicAction) &&
             (cancellations is null || !await cancellations.CanConfirmAsync(context, clinicAction, cancellationToken)))
             return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.CancellationTargetUnavailable,
-                AppointmentCancellationActionReviewProjector.RecoveryMessage(context));
+                AppointmentActionReviewProjector.RecoveryMessage(context));
 
         AssistantActionCommitResult result = await committer.CommitAsync(clinicAction, context, cancellationToken);
         return new(

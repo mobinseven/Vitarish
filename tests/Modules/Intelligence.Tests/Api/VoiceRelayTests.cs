@@ -24,17 +24,31 @@ public sealed class VoiceRelayTests
         Task relay = VoiceSocket.RelayAsync(browser.Server, runtime.Server, clinic, clinic.Owner,
             null, null, new VoicePilotOptions { SpokenConfirmation = true }, NullLogger.Instance, ct);
 
+        await runtime.SendAsync(new Dictionary<string, object>
+        {
+            ["type"] = VoiceProtocol.Ready,
+            [VoiceProtocol.FreshApprovalProperty] = true
+        }, ct);
+        Assert.Equal(VoiceProtocol.Ready, (await browser.ReadAsync(ct)).GetProperty("type").GetString());
         await runtime.SendAsync(new { type = VoiceProtocol.Ask, message = "book appointment" }, ct);
         JsonElement result = await browser.ReadAsync(ct);
         Assert.Equal(VoiceProtocol.Result, result.GetProperty("type").GetString());
         string phrase = (await browser.ReadAsync(ct)).GetProperty("phrase").GetString()!;
         Assert.True((await runtime.ReadAsync(ct)).GetProperty("review").GetBoolean());
         await browser.SendAsync(new { type = VoiceProtocol.Played }, ct);
-        // A subsequent audio frame on the private connection proves the read-back acknowledgement was processed.
-        await browser.Client.SendAsync(new ArraySegment<byte>(new byte[2]), WebSocketMessageType.Binary, true, ct);
-        WebSocketReceiveResult audio = await runtime.Client.ReceiveAsync(new ArraySegment<byte>(new byte[2]), ct);
-        Assert.Equal(WebSocketMessageType.Binary, audio.MessageType);
-        await (trusted ? runtime : browser).SendAsync(new { type = VoiceProtocol.Transcript, text = phrase }, ct);
+        Assert.Equal(VoiceProtocol.Played, (await runtime.ReadAsync(ct)).GetProperty("type").GetString());
+
+        await runtime.SendAsync(new { type = VoiceProtocol.Transcript, text = phrase }, ct);
+        await runtime.SendAsync(new { type = VoiceProtocol.Listening }, ct);
+        Assert.Equal(VoiceProtocol.Listening, (await browser.ReadAsync(ct)).GetProperty("type").GetString());
+        Assert.Equal(0, clinic.Commits);
+
+        await (trusted ? runtime : browser).SendAsync(new Dictionary<string, object>
+        {
+            ["type"] = VoiceProtocol.Transcript,
+            ["text"] = phrase,
+            [VoiceProtocol.FreshApprovalProperty] = true
+        }, ct);
         if (trusted)
         {
             Assert.True((await browser.ReadAsync(ct)).GetProperty("accepted").GetBoolean());

@@ -39,6 +39,37 @@ try {
 
 The mock flow makes no provider request. Run `npm run generate:voice -- --check` to verify the WebSocket contract. After changing its C# owner, run `npm run generate:voice`. OpenAPI does not describe the duplex protocol.
 
+### Spoken appointment proof
+
+Run the disabled and enabled cases in separate host lifetimes. From the Web workspace with dependencies installed and API clients generated:
+
+```powershell
+$previousVoiceSetting = [Environment]::GetEnvironmentVariable("DARMAN_VOICE_ENABLED")
+try {
+  Remove-Item Env:DARMAN_VOICE_ENABLED -ErrorAction SilentlyContinue
+  npm run test:e2e:two-host -- tests/e2e/clinic-voice.spec.ts
+  if ($LASTEXITCODE -ne 0) { throw "Disabled voice proof failed." }
+
+  $env:DARMAN_VOICE_ENABLED = "true"
+  npm run test:e2e:two-host -- tests/e2e/clinic-voice.spec.ts
+  if ($LASTEXITCODE -ne 0) { throw "Enabled voice proof failed." }
+} finally {
+  [Environment]::SetEnvironmentVariable("DARMAN_VOICE_ENABLED", $previousVoiceSetting)
+}
+```
+
+In the enabled run the runner grants the pilot to the disposable clinic owner at the loopback origin. The test substitutes the realtime provider and text model, and supplies a synthetic microphone stream and a controllable local read-back device. Capture, the runtime's Clinic delegation, the authenticated relay, Clinic's proposal and confirmation, reservation queries and the calendar all use their normal paths. Inspect the authenticated calendar capture from the enabled run. Review any failure before attempting live verification. The host stops and discards its stores at the end of each run.
+
+The relay requires a runtime that advertises fresh approval capture. On read-back completion the runtime clears the provider's buffered input and binds approval to the first speech item that starts after the provider acknowledges the clear. A delayed transcript from an earlier item cannot complete the proposal. During a mixed-version release, an updated relay paired with an older runtime leaves approval on the action card. Release the relay and runtime together.
+
+For the live run, use an isolated deployment of the revision under test. Record the browser and device, select a real microphone and speaker, and check that the browser exposes a local Persian synthesis voice. Use the approved live provider credentials via the deployment secret store. Enable both gates only for the synthetic clinic owner. Seed a uniquely named synthetic patient, a provider, a service and a bookable slot for tomorrow at 10:00 in the clinic time zone. Open the calendar on that day in a second authenticated tab and query the slot in Clinic to establish an empty baseline.
+
+1. Start voice and ask in Persian to book the seeded patient for tomorrow at ten. Verify that Clinic prepares one proposal with the correct patient, service, provider and clinic-local date and time. The baseline count must stay zero.
+2. Listen to the read-back and speak the displayed one-time phrase after it finishes. Observe completion in Clinic, then wait for the booking to appear in the open calendar without focusing or refreshing that tab. Query the slot independently for exactly one reservation matching the review. Repeat the spoken approval and compare with the stored reservation.
+3. Use a fresh bookable slot and proposal for a rejected attempt. After read-back say a generic affirmation and confirm that the count stays unchanged. If a connection drops during confirmation, use the action and reservation queries to reconcile the outcome before attempting another booking.
+
+Report the revision, browser/device, language, review accuracy, command outcome, baseline and final counts, and calendar result. Record the last completed boundary and first failure if the scenario stops. Keep audio, transcripts, displayed phrases, identifiers and tool arguments out of logs and issue attachments. Stop the session, revert both test gates and remove the synthetic practice data through its owning workflows or discard the isolated deployment. Keep live evidence separate from the automated run.
+
 ## Stop and recovery
 
 Set both activation flags to false and redeploy Main, owner Web and agent-runtime. To reinstate browser-level microphone denial on clinic hosts, restore the previous ingress policy too. Recreate containers when changing environment variables. Verify open sockets close, microphone tracks stop, new admission fails, and text conversations still work. Check session open, close, cancellation and failure categories in Main. Reconcile uncertain mutations through the action card and the clinic record before any further attempt. Disabling voice preserves completed actions and conversation history.

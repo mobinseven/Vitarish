@@ -30,7 +30,7 @@ it("uses the real SDK to forward PCM, live captions and interruption over local 
   provider.on("message", (data: Buffer) => requests.push(JSON.parse(data.toString())));
   try {
     await start;
-    await expect.poll(() => frames).toContain(JSON.stringify({ type: wire.Ready }));
+    await expect.poll(() => frames).toContain(JSON.stringify({ type: wire.Ready, [wire.FreshApprovalProperty]: true }));
     const pcm = Buffer.from([1, 0, 2, 0]);
     main.send(pcm);
     await expect.poll(() => requests.find(item => item.type === "input_audio_buffer.append")?.audio)
@@ -51,11 +51,18 @@ it("uses the real SDK to forward PCM, live captions and interruption over local 
     main.send(JSON.stringify({ type: wire.Reply, answer: "proposal", review: true }));
     await expect.poll(() => requests.some(item => item.type === "conversation.item.create")).toBe(true);
     const text = "confirm request 1234";
+    main.send(JSON.stringify({ type: wire.Played }));
+    await expect.poll(() => requests.some(item => item.type === "input_audio_buffer.clear")).toBe(true);
+    provider.send(JSON.stringify({ type: "input_audio_buffer.cleared", event_id: "cleared" }));
     provider.send(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", event_id: "e",
       item_id: "u", content_index: 0, transcript: text }));
-    await expect.poll(() => frames).toContain(JSON.stringify({ type: wire.Transcript, text }));
+    await expect.poll(() => frames).toContain(JSON.stringify({ type: wire.Transcript, text, [wire.FreshApprovalProperty]: false }));
+    provider.send(JSON.stringify({ type: "input_audio_buffer.speech_started", event_id: "fresh", item_id: "approval", audio_start_ms: 1000 }));
+    provider.send(JSON.stringify({ type: "conversation.item.input_audio_transcription.completed", event_id: "approval-transcript",
+      item_id: "approval", content_index: 0, transcript: text }));
+    await expect.poll(() => frames).toContain(JSON.stringify({ type: wire.Transcript, text, [wire.FreshApprovalProperty]: true }));
     main.send(JSON.stringify({ type: wire.Mute }));
-    await expect.poll(() => requests.some(item => item.type === "input_audio_buffer.clear")).toBe(true);
+    await expect.poll(() => requests.filter(item => item.type === "input_audio_buffer.clear")).toHaveLength(2);
   } finally {
     main.terminate();
     for (const socket of server.clients) socket.terminate();
