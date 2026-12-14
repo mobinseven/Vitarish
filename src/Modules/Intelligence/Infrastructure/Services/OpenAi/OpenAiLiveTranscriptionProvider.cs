@@ -109,10 +109,11 @@ public sealed class OpenAiLiveTranscriptionProvider(IOptions<AiOptions> options)
         Func<TranscriptionProviderEvent, CancellationToken, ValueTask> publish, CancellationToken token)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task sending = SendAudioAsync(socket, audio, lifetime.Token);
+        var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task sending = SendAudioAsync(socket, audio, commitStarted, lifetime.Token);
         if (sending.IsCompleted && !sending.IsCompletedSuccessfully)
             await sending.ConfigureAwait(false);
-        Task receiving = ReceiveTextAsync(socket, sending, publish, lifetime.Token);
+        Task receiving = ReceiveTextAsync(socket, commitStarted.Task, sending, publish, lifetime.Token);
         Task first = await Task.WhenAny(sending, receiving).ConfigureAwait(false);
         if (!first.IsCompletedSuccessfully)
             await lifetime.CancelAsync().ConfigureAwait(false);
@@ -121,7 +122,8 @@ public sealed class OpenAiLiveTranscriptionProvider(IOptions<AiOptions> options)
         await Task.WhenAll(sending, receiving).ConfigureAwait(false);
     }
 
-    private static async Task SendAudioAsync(WebSocket socket, ChannelReader<byte[]> audio, CancellationToken token)
+    private static async Task SendAudioAsync(WebSocket socket, ChannelReader<byte[]> audio,
+        TaskCompletionSource commitStarted, CancellationToken token)
     {
         long total = 0;
         await foreach (byte[] frame in audio.ReadAllAsync(token).ConfigureAwait(false))
@@ -147,6 +149,7 @@ public sealed class OpenAiLiveTranscriptionProvider(IOptions<AiOptions> options)
             }
         }
         if (total < MinimumBytes) throw InvalidAudio();
+        commitStarted.SetResult();
         await socket.SendAsync("""{"type":"input_audio_buffer.commit"}"""u8.ToArray().AsMemory(),
             WebSocketMessageType.Text, true, token).ConfigureAwait(false);
     }
@@ -154,7 +157,7 @@ public sealed class OpenAiLiveTranscriptionProvider(IOptions<AiOptions> options)
     private static ValueTask SendAsync(WebSocket socket, MemoryStream payload, CancellationToken token) =>
         socket.SendAsync(payload.GetBuffer().AsMemory(0, checked((int)payload.Length)), WebSocketMessageType.Text, true, token);
 
-    private static async Task ReceiveTextAsync(WebSocket socket, Task sending,
+    private static async Task ReceiveTextAsync(WebSocket socket, Task commitStarted, Task sending,
         Func<TranscriptionProviderEvent, CancellationToken, ValueTask> publish, CancellationToken token)
     {
         string? item = null;
@@ -171,7 +174,9 @@ public sealed class OpenAiLiveTranscriptionProvider(IOptions<AiOptions> options)
             if (id.Length is 0 or > 256 || (item ??= id) != id) throw Unavailable();
             if (type == Committed)
             {
-                if (committed || !sending.IsCompletedSuccessfully) throw Unavailable();
+                if (committed || !commitStarted.IsCompletedSuccessfully) throw Unavailable();
+                // The provider can acknowledge the commit before the local send continuation runs.
+                await sending.WaitAsync(token).ConfigureAwait(false);
                 committed = true;
                 continue;
             }

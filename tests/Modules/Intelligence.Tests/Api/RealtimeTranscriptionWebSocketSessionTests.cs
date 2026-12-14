@@ -146,6 +146,40 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
         result.Which.Message.Should().NotContain("private");
     }
 
+    [Fact]
+    public async Task Realtime_commit_acknowledgement_can_arrive_before_the_send_completes()
+    {
+        var commitSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using FakeWebSocket socket = new([
+            TextFrame("""{"type":"input_audio_buffer.committed","item_id":"a"}"""),
+            TextFrame("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","transcript":"Hi!"}""")
+        ], commitSent.Task);
+        var audio = Channel.CreateUnbounded<byte[]>();
+        audio.Writer.TryWrite(new byte[4800]).Should().BeTrue();
+        audio.Writer.Complete();
+        List<TranscriptionProviderEvent> events = [];
+
+        Task transcription = OpenAiLiveTranscriptionProvider.StreamAsync(socket, audio.Reader,
+            (e, _) => { events.Add(e); return ValueTask.CompletedTask; }, CancellationToken.None);
+        transcription.IsCompleted.Should().BeFalse();
+        events.Should().BeEmpty();
+
+        commitSent.SetResult();
+        await transcription;
+        events.Should().Equal(TranscriptionProviderEvent.FinalSegment("Hi!"));
+    }
+
+    [Fact]
+    public async Task Realtime_acknowledgement_before_client_commit_is_rejected()
+    {
+        using FakeWebSocket socket = new([TextFrame("""{"type":"input_audio_buffer.committed","item_id":"a"}""")]);
+        var audio = Channel.CreateUnbounded<byte[]>();
+        await FluentActions.Awaiting(() => OpenAiLiveTranscriptionProvider.StreamAsync(socket, audio.Reader,
+            (_, _) => throw new InvalidOperationException(), CancellationToken.None))
+            .Should().ThrowAsync<TranscriptionProviderException>();
+        socket.SentMessages.Should().BeEmpty();
+    }
+
     private static RealtimeTranscriptionWebSocketSession CreateSession(
         WebSocket socket,
         ITranscriptionProvider provider)
@@ -214,7 +248,7 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
 
     private sealed record FakeFrame(WebSocketMessageType Type, byte[] Payload);
 
-    private sealed class FakeWebSocket(IEnumerable<FakeFrame> frames) : WebSocket
+    private sealed class FakeWebSocket(IEnumerable<FakeFrame> frames, Task? commitCompletion = null) : WebSocket
     {
         private readonly Queue<FakeFrame> _frames = new(frames);
         private WebSocketState _state = WebSocketState.Open;
@@ -276,7 +310,9 @@ public sealed class RealtimeTranscriptionWebSocketSessionTests
             messageType.Should().Be(WebSocketMessageType.Text);
             endOfMessage.Should().BeTrue();
             SentMessages.Enqueue(buffer.ToArray());
-            return Task.CompletedTask;
+            return SentMessages.Count == 2 && commitCompletion is not null
+                ? commitCompletion.WaitAsync(cancellationToken)
+                : Task.CompletedTask;
         }
 
         private void SetClosed(WebSocketCloseStatus closeStatus, string? statusDescription)
