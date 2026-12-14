@@ -15,7 +15,7 @@ const options = { origin, fixture, sessionCookie: "scripted-session=fixture", pa
 const headerName = "X-Scripted-Antiforgery";
 const requestToken = "scripted-antiforgery-value";
 
-function scriptedMain({ truncate = false, enabled = true, invalidSequence = false, canceled = false, rotateSession = false } = {}) {
+function scriptedMain({ truncate = false, enabled = true, invalidSequence = false, canceled = false, rotateSession = false, answers } = {}) {
   const calls = [];
   const send = async (url, request) => {
     const entry = Object.entries(operations)
@@ -48,8 +48,8 @@ function scriptedMain({ truncate = false, enabled = true, invalidSequence = fals
     assert.equal(turn.subjectId, fixture.practice.subjectId);
     calls.at(-1).message = turn.message;
     const help = turn.agentKey === fixture.help.agentKey;
-    const answer = locale === "fa" ? "پاسخ آزمایشی" : "Scripted answer";
-    const result = { agentRunId: randomUUID(), conversationId: randomUUID(), result: { messages: [{ content: answer }] } };
+    const answer = answers?.[locale] ?? (locale === "fa" ? "پاسخ آزمایشی" : "Scripted answer");
+    const result = { agentRunId: randomUUID(), conversationId: randomUUID(), result: { messages: [{ content: answer }], actions: [] } };
     if (route === "buffered") return Response.json(result, rotateSession
       ? { headers: { "set-cookie": "scripted-session=renewed; Path=/; HttpOnly; Secure" } }
       : undefined);
@@ -161,6 +161,35 @@ const baseline = await benchmark({
 assert.equal(baseline.stop, "budget");
 assert.deepEqual(baseline.samples.map(({ correct }) => correct), [false, false]);
 assert.deepEqual(imperfectBaseline.calls.map(({ route }) => route), ["antiforgery", "capabilities", "buffered", "streamed"]);
+
+const availabilityFixture = {
+  ...fixture,
+  expectation: {
+    serviceName: "Benchmark Consultation",
+    countTerms: { en: ["appointment"], fa: ["نوبت"] },
+    availabilityTerms: { en: ["2 available seats"], fa: ["۲ نوبت خالی"] },
+  },
+};
+const schedulingAnswers = {
+  en: "One appointment today. Benchmark Consultation has 2 available seats tomorrow.",
+  fa: "امروز یک نوبت ثبت شده است. Benchmark Consultation فردا ۲ نوبت خالی دارد.",
+};
+for (const [answers, expected] of [
+  [schedulingAnswers, [true, true, true, true]],
+  [{ ...schedulingAnswers, en: schedulingAnswers.en.replace("2 available seats", "1 available seat") }, [false, false, true, true]],
+  [{ ...schedulingAnswers, fa: schedulingAnswers.fa.replace("Benchmark Consultation", "benchmark consultation") }, [true, true, false, false]],
+]) {
+  const availability = await benchmark({
+    ...options,
+    fixture: availabilityFixture,
+    comparisonPhase: "baseline",
+    capMicrousd: options.pairCeilingMicrousd * 4,
+  }, scriptedMain({ answers }).send);
+  assert.equal(availability.stop, "budget");
+  assert.deepEqual(availability.samples.filter(({ scenario }) => scenario === "dependentLookup")
+    .map(({ correct }) => correct), expected);
+  for (const answer of Object.values(answers)) assert.ok(!JSON.stringify(availability).includes(answer));
+}
 
 process.stdout.write(`${JSON.stringify({
   mode: "scripted",
