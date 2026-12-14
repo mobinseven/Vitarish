@@ -15,8 +15,8 @@ using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionRe
 
 namespace Vitarish.Clinic.Application.Assistant.Actions;
 
-/// <summary>Binds a cancellation proposal to its authorized target and projects the review while that target is current.</summary>
-public sealed class AppointmentCancellationActionReviewProjector(
+/// <summary>Projects Clinic-owned appointment details into the authorized action review.</summary>
+public sealed class AppointmentActionReviewProjector(
     IAppointmentSchedulingAgentCapability scheduling,
     AppointmentPresentation appointmentPresentation) : IAssistantActionReviewProjector
 {
@@ -26,6 +26,10 @@ public sealed class AppointmentCancellationActionReviewProjector(
     private const string TargetFingerprint = "cancellationTargetFingerprint";
 
     public static bool IsCancellation(AssistantAction action) => TryGetCancellationTarget(action, out _);
+
+    public static bool HasVoiceReview(AssistantAction action) =>
+        !IsBooking(action, out JsonObject? payload) ||
+        payload?[ClinicAssistantActionReviewFields.AppointmentReview] is JsonObject;
 
     public static string RecoveryMessage(AssistantContext context) =>
         CultureInfo.GetCultureInfo(context.Locale).TwoLetterISOLanguageName == "fa"
@@ -61,6 +65,13 @@ public sealed class AppointmentCancellationActionReviewProjector(
         AssistantAction action,
         CancellationToken cancellationToken = default)
     {
+        if (context.IsVoice && IsBooking(action, out JsonObject? booking) && booking is not null)
+        {
+            booking[ClinicAssistantActionReviewFields.AppointmentReview] =
+                IsAuthorizedScope(context, action) ? await ReadBookingDetailsAsync(booking, cancellationToken) : null;
+            return action with { ReviewPayload = booking.ToJsonString() };
+        }
+
         if (!IsCancellation(action) || ParseObject(action.ReviewPayload) is not { } payload)
             return action;
 
@@ -74,6 +85,38 @@ public sealed class AppointmentCancellationActionReviewProjector(
         }
         payload[ClinicAssistantActionReviewFields.AppointmentReview] = details;
         return action with { ReviewPayload = payload.ToJsonString() };
+    }
+
+    private static bool IsBooking(AssistantAction action, out JsonObject? payload)
+    {
+        payload = string.Equals(action.ActionType, AppointmentAdministrationToolName, StringComparison.Ordinal)
+            ? ParseObject(action.ReviewPayload)
+            : null;
+        return payload?[OperationProperty] is JsonValue value &&
+            value.TryGetValue(out string? operation) &&
+            string.Equals(operation, CreateReservationOperation, StringComparison.Ordinal);
+    }
+
+    private async Task<JsonObject?> ReadBookingDetailsAsync(JsonObject payload, CancellationToken cancellationToken)
+    {
+        ReservationWriteDto? request;
+        try
+        {
+            request = payload[PayloadProperty]?.Deserialize<ReservationWriteDto>(PayloadJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        if (request is null || request.ShiftId == Guid.Empty || request.Date == default ||
+            !Guid.TryParse(request.ReservingPartyId, out Guid patientId) || patientId == Guid.Empty)
+            return null;
+
+        AppointmentReviewDetails details = await appointmentPresentation.GetBookingReviewDetailsAsync(request, cancellationToken);
+        return details is { PatientName: not null, ServiceName: not null, ProviderName: not null,
+            Date: not null, ShiftStartTime: not null, TimeZone: not null, Status: not null }
+            ? ToJson(details)
+            : null;
     }
 
     private async Task<JsonObject?> ReadBoundDetailsAsync(

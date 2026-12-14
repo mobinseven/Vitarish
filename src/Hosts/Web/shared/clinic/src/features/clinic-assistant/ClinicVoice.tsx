@@ -15,9 +15,10 @@ import { AssistantPresentedSurfaces, presentsPatientCandidates } from "./Assista
 import { useQueryClient } from "@tanstack/react-query";
 import { usePatientDetail } from "../../hooks/patients/usePatientDetail";
 import { clinicAssistantActionKey, operationsAssistantActionQueryKey, publishVoiceReply, readOperationsConversationId, type ClinicAssistantReply } from "./hooks";
-import { clinicMessageCatalogs, getReactAriaLocale, useLocalizedText } from "../../localization";
+import { clinicMessageCatalogs, formatDate, formatTimeOfDay, getReactAriaLocale, useLocalizedText } from "../../localization";
 import { AssistantActionList, OperationsAssistantActionList } from "./AssistantActions";
 import { AssistantCandidateList } from "./AssistantCandidateList";
+import { readAppointmentReview } from "./AppointmentCancellationReview";
 
 interface VoiceControls {
   launchLabel: string;
@@ -171,6 +172,13 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
       },
       stream: setStream,
       caption: (text, append) => setCaption(previous => (append ? previous + text : text).slice(-2000)),
+      formatReview: value => {
+        const review = readAppointmentReview(value);
+        if (!review?.date || !review.shiftStartTime) return undefined;
+        const date = formatDate(review.date, locale, { dateStyle: "long", timeZone: "UTC" });
+        const time = formatTimeOfDay(review.shiftStartTime, locale);
+        return [review.patientName, review.serviceName, review.providerName, date, time, review.timeZone].join(". ");
+      },
       result: (value, message, blocks) => {
         const response = value as ClinicAssistantReply;
         if (!Array.isArray(response.actions) || !Array.isArray(response.messages)) throw new Error("Invalid clinic response");

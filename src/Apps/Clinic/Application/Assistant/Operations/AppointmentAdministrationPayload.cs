@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Vitarish.Clinic.Application.Assistant.Operations;
 
@@ -6,11 +7,24 @@ public static class AppointmentAdministrationPayload
 {
     public const string AppointmentAdministrationToolName = "appointment_manage";
     public const string AppointmentAdministrationWorkflowKey = "appointment-management";
+    public const string CreateReservationOperation = "create_reservation";
     public const string CancelReservationOperation = "cancel_reservation";
 
     public const string OperationProperty = "operation";
     public const string PayloadProperty = "payload";
     public const string IdProperty = "id";
+
+    public static JsonSerializerOptions PayloadJsonOptions { get; } = CreatePayloadJsonOptions();
+
+    private static JsonSerializerOptions CreatePayloadJsonOptions()
+    {
+        JsonSerializerOptions options = new(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
 
     public static bool TryReadCancellationTarget(string reviewPayload, out Guid? reservationId)
     {

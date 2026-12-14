@@ -6,6 +6,8 @@ import { patientKeys } from "./patients/patientKeys";
 import { surgeryKeys } from "./surgeries/surgeryKeys";
 
 type Resource = typeof resources[keyof typeof resources];
+const reservationChannels = new WeakMap<QueryClient, BroadcastChannel>();
+const reservationChannelName = `vitarish.clinic.${resources.Reservations}`;
 
 function scheduleDependencies() {
   const generated = clinicQueryDependencies();
@@ -18,7 +20,20 @@ function scheduleDependencies() {
 }
 
 export function observeScheduleRecovery(client: QueryClient) {
-  return bindQueryChanges<Resource>(client, scheduleDependencies()).recover();
+  const stopRecovery = bindQueryChanges<Resource>(client, scheduleDependencies()).recover();
+  if (typeof BroadcastChannel === "undefined") return stopRecovery;
+
+  // The clinic's browser origin scopes this hint. The receiving tab still reads through its authenticated API.
+  const channel = new BroadcastChannel(reservationChannelName);
+  reservationChannels.set(client, channel);
+  channel.onmessage = ({ data }) => {
+    if (data === resources.Reservations) void refresh(client, resources.Reservations);
+  };
+  return () => {
+    stopRecovery();
+    channel.close();
+    if (reservationChannels.get(client) === channel) reservationChannels.delete(client);
+  };
 }
 
 /** Include detail and edit views after successful writes, without periodically refetching forms. */
@@ -32,7 +47,10 @@ function refresh(client: QueryClient, resource: Resource) {
   ]).refresh([resource]);
 }
 
-export const refreshReservations = (client: QueryClient) => refresh(client, resources.Reservations);
+export function refreshReservations(client: QueryClient) {
+  reservationChannels.get(client)?.postMessage(resources.Reservations);
+  return refresh(client, resources.Reservations);
+}
 export const refreshSurgeries = (client: QueryClient) => refresh(client, resources.Surgeries);
 export const refreshShifts = (client: QueryClient) => refresh(client, resources.Shifts);
 export const refreshServices = (client: QueryClient) => refresh(client, resources.Services);

@@ -19,5 +19,6 @@ public static class VoiceProtocol
     public const string Resume = "resume";
     public const string Challenge = "challenge";
     public const string Played = "played";
+    public const string FreshApprovalProperty = "freshApproval";
     public const string Outcome = "outcome";
 }

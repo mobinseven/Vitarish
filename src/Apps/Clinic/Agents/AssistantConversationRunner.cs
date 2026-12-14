@@ -20,7 +20,7 @@ public sealed class AssistantConversationRunner(
     AssistantCapabilityRegistry capabilityRegistry,
     TimeProvider timeProvider,
     PresentedSurfaceCollector surfaces,
-    AppointmentCancellationActionReviewProjector cancellations,
+    AppointmentActionReviewProjector cancellations,
     ILogger<AssistantConversationRunner>? logger = null)
 {
     public async Task<AssistantResult> RunAsync(
@@ -104,7 +104,7 @@ public sealed class AssistantConversationRunner(
                             parsedResult = parsedResult with
                             {
                                 Messages = [new(AssistantMessageKind.MissingInformationRequest,
-                                    AppointmentCancellationActionReviewProjector.RecoveryMessage(persistedContext))]
+                                    AppointmentActionReviewProjector.RecoveryMessage(persistedContext))]
                             };
                         }
                     }
@@ -184,7 +184,7 @@ public sealed class AssistantConversationRunner(
                 prepared.Expiration ?? preparedAt.Add(policy.DefaultProposalLifetime ?? TimeSpan.FromMinutes(30)),
                 policy.Revision);
             AssistantAction clinicAction = ClinicPreparedActionMapping.ToClinic(action);
-            if (AppointmentCancellationActionReviewProjector.IsCancellation(clinicAction))
+            if (AppointmentActionReviewProjector.IsCancellation(clinicAction))
             {
                 AssistantAction? bound = await cancellations.BindTargetAsync(
                     context, clinicAction, selectedAppointmentId, cancellationToken);

@@ -19,6 +19,7 @@ using Vitarish.E2e.Infrastructure.Events;
 using Vitarish.Clinic.Application.Commands.Patients;
 using Vitarish.Clinic.Application.Events;
 using Vitarish.Intelligence.Application.PreparedActions;
+using Vitarish.Intelligence.Domain.Options;
 using Vitarish.Clinic.Application.Assistant.Surgeries;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vitarish.Authentication.Application.Abstractions;
@@ -141,6 +142,18 @@ await builder.RegisterHosting(new HostingCompositionOptions(
     configureInMemory,
     EphemeralCertificateFactory.Create(apiOrigin.Host),
     securityConfiguration));
+
+builder.Services.PostConfigure<AgentRuntimeOptions>(options =>
+{
+    options.Voice.AllClinicOwners = false;
+    options.Voice.Origin = webOrigin.GetLeftPart(UriPartial.Authority);
+    options.Voice.Participants = [new()
+    {
+        Practice = E2eFixtureSeeder.TenantAId.ToString(),
+        User = E2eFixtureSeeder.OwnerUserId.ToString()
+    }];
+    options.Voice.SpokenConfirmation = options.Voice.Enabled;
+});
 
 _ = builder.Services.AddSingleton(
     typeof(IOperationReceiptStore<>),

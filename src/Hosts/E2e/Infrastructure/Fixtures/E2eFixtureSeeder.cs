@@ -82,7 +82,8 @@ internal static class E2eFixtureSeeder
     public const string PatientName = "E2E Patient";
     public const string PatientFirstName = "E2E";
     public const string PatientLastName = "Patient";
-    private static readonly Guid TenantAId = Guid.Parse("9c8b6b3a-7d6e-4f75-a88d-7d3f5b1b0f92");
+    internal static readonly Guid TenantAId = Guid.Parse("9c8b6b3a-7d6e-4f75-a88d-7d3f5b1b0f92");
+    internal static readonly Guid OwnerUserId = Guid.Parse("7b0f8d4d-3d6c-4d43-9f5e-9d5d3f9e6f4c");
     private static readonly Guid TenantBId = Guid.Parse("b2d2e4a1-2fd8-4781-8d9f-6c96f2a5e7b4");
     private const string TenantAFileChecksum = "720B672F1CF84CDE6F1788EECF15D8FA940BBEE7D6610D1B2E2546E85969A726";
     private const string TenantBFileChecksum = "C869566813A0DFFB02AB1863035E73FC9F29E569B795BEF12E4EB7F6D80DFDA7";
@@ -122,7 +123,7 @@ internal static class E2eFixtureSeeder
         User user = await EnsureUserAsync(
             users,
             UserName,
-            Guid.Parse("7b0f8d4d-3d6c-4d43-9f5e-9d5d3f9e6f4c"),
+            OwnerUserId,
             ClinicOwnerEmail,
             "E2E",
             "Owner",

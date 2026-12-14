@@ -26,7 +26,7 @@ public sealed class ConfirmAssistantActionHandler(
     PreparedActionLifecycle lifecycle,
     IAssistantActionCommitterRegistry committers,
     AssistantCapabilityRegistry capabilityRegistry,
-    AppointmentCancellationActionReviewProjector cancellations) : IRequestHandler<ConfirmAssistantAction, AssistantActionResult>
+    AppointmentActionReviewProjector cancellations) : IRequestHandler<ConfirmAssistantAction, AssistantActionResult>
 {
     public async Task<AssistantActionResult> Handle(ConfirmAssistantAction request, CancellationToken cancellationToken) =>
         ClinicPreparedActionMapping.ToClinic(await lifecycle.ConfirmAsync(
@@ -103,7 +103,7 @@ public sealed class ReviseAssistantActionHandler(
         PreparedAction original,
         CancellationToken cancellationToken)
     {
-        if (AppointmentCancellationActionReviewProjector.IsCancellation(ClinicPreparedActionMapping.ToClinic(original)))
+        if (AppointmentActionReviewProjector.IsCancellation(ClinicPreparedActionMapping.ToClinic(original)))
             return null;
 
         AssistantActionPolicy? policy = capabilityRegistry.ResolveAction(original.ActionType);

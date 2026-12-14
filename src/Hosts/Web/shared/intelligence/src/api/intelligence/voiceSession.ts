@@ -18,6 +18,7 @@ type Events = {
   result: (value: unknown, message: string, blocks: unknown) => void;
   select: (position: number) => void;
   outcome: (accepted: boolean, actionId: string) => void;
+  formatReview?: (review: unknown) => string | undefined;
 };
 
 export class VoiceSession {
@@ -127,7 +128,7 @@ export class VoiceSession {
         const review = JSON.parse(frame.review);
         const details = JSON.stringify(review, null, 2).replace(/[{}[\]"]/g, "").trim();
         // Never play the exact approval phrase into the microphone. The user reads it from the review.
-        const text = [frame.summary, details].join(". ");
+        const text = this.events.formatReview?.(review) ?? [frame.summary, details].join(". ");
         const utterance = this.review = new SpeechSynthesisUtterance(text);
         this.reviewing = true;
         this.events.caption(frame.phrase, false);

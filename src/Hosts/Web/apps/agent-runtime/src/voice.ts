@@ -9,6 +9,7 @@ const clinicToolName = "ask_clinic";
 const maxQueue = 192000;
 const timeoutMs = 45000;
 const reviewInstruction = "The application is reviewing a proposal. Remain silent. Never authorize or claim success.";
+const clearInputAudio = "input_audio_buffer.clear";
 
 export function authorized(header: string | undefined, secret: string | undefined) {
   if (!secret || !header) return false;
@@ -39,6 +40,8 @@ export async function connectVoice(socket: WebSocket, apiKey: string, model: str
   };
   let muted = false;
   let reviewing = false;
+  let audioClearsPending = 0;
+  let approvalCapture: "clearing" | "listening" | { itemId: string } | undefined;
   let resolve: ((answer: string) => void) | undefined;
   let deadline: NodeJS.Timeout | undefined;
   const clinic = tool({
@@ -79,6 +82,10 @@ Use ${selectionToolName} only for an explicitly numbered patient choice. Stay si
       turnDetection: { type: "server_vad", interruptResponse: true, createResponse: true },
     } } },
   });
+  const clearProviderAudio = () => {
+    audioClearsPending++;
+    session.transport.sendEvent({ type: clearInputAudio });
+  };
   const connectTimer = setTimeout(() => socket.terminate(), 15000);
   socket.on("error", () => socket.terminate());
   socket.once("close", () => {
@@ -92,11 +99,22 @@ Use ${selectionToolName} only for an explicitly numbered patient choice. Stay si
   session.on("audio_stopped", () => send({ type: wire.Listening }));
   session.on("audio_interrupted", () => { if (!reviewing) send({ type: wire.Interrupted }); });
   session.on("transport_event", event => {
+    if (event.type === "input_audio_buffer.cleared" && audioClearsPending > 0) {
+      audioClearsPending--;
+      if (approvalCapture === "clearing" && audioClearsPending === 0) approvalCapture = "listening";
+    }
     if (muted) return;
-    if (event.type === "input_audio_buffer.speech_started" && !reviewing) send({ type: wire.Interrupted });
+    if (event.type === "input_audio_buffer.speech_started") {
+      if (!reviewing) send({ type: wire.Interrupted });
+      if (approvalCapture === "listening" && typeof event.item_id === "string")
+        approvalCapture = { itemId: event.item_id };
+    }
     if (event.type === "input_audio_buffer.speech_stopped") send({ type: wire.Thinking });
-    if (event.type === "conversation.item.input_audio_transcription.completed")
-      send({ type: wire.Transcript, text: event.transcript });
+    if (event.type === "conversation.item.input_audio_transcription.completed") {
+      const fresh = typeof approvalCapture === "object" && approvalCapture.itemId === event.item_id;
+      if (fresh) approvalCapture = undefined;
+      send({ type: wire.Transcript, text: event.transcript, [wire.FreshApprovalProperty]: fresh });
+    }
     if (!reviewing && event.type === "response.output_audio_transcript.delta")
       send({ type: wire.Caption, text: event.delta });
   });
@@ -115,20 +133,28 @@ Use ${selectionToolName} only for an explicitly numbered patient choice. Stay si
         case wire.Resume:
           muted = frame.type === wire.Mute;
           reviewing = false;
+          approvalCapture = undefined;
           if (muted) {
             session.interrupt();
-            session.transport.sendEvent({ type: "input_audio_buffer.clear" });
+            clearProviderAudio();
           }
           break;
         case wire.Reply:
           if (!resolve || typeof frame.answer !== "string") return socket.terminate();
           clearTimeout(deadline);
           reviewing = frame.review === true;
+          approvalCapture = undefined;
           resolve(reviewing ? reviewInstruction : frame.answer);
           resolve = undefined;
           break;
+        case wire.Played:
+          if (!reviewing || muted || approvalCapture) return socket.terminate();
+          approvalCapture = "clearing";
+          clearProviderAudio();
+          break;
         case wire.Outcome:
           reviewing = false;
+          approvalCapture = undefined;
           session.interrupt();
           session.sendMessage(frame.accepted === true ? "Verified clinic outcome: completed." : "Confirmation failed. Check the action on screen.");
           break;
@@ -136,5 +162,5 @@ Use ${selectionToolName} only for an explicitly numbered patient choice. Stay si
       }
     } catch { socket.terminate(); }
   });
-  send({ type: wire.Ready });
+  send({ type: wire.Ready, [wire.FreshApprovalProperty]: true });
 }

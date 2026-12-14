@@ -1,9 +1,9 @@
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { getClinicGetTodayAppointmentCountQueryKey, getClinicListDashboardAppointmentsQueryKey } from "../api/generated/clinic/clinic";
 import { appointmentKeys } from "../hooks/appointments/appointmentKeys";
 import { surgeryKeys } from "../hooks/surgeries/surgeryKeys";
-import { refreshPatients, refreshReservations } from "../hooks/scheduleChanges";
+import { observeScheduleRecovery, refreshPatients, refreshReservations } from "../hooks/scheduleChanges";
 
 it("updates every visible visit range and available capacity, leaving unrelated data fresh", async () => {
   const client = new QueryClient();
@@ -44,4 +44,29 @@ it("a patient rename invalidates both joined schedules without touching appointm
   expect(client.getQueryState(calendar)?.isInvalidated).toBe(true);
   expect(client.getQueryState(count)?.isInvalidated).toBe(false);
   client.clear();
+});
+
+it("refreshes an open calendar in a background tab when another tab completes a reservation", async () => {
+  const source = new QueryClient();
+  const calendar = new QueryClient();
+  const key = [...appointmentKeys.reservations, {}];
+  const read = vi.fn(async () => ["booked"]);
+  const unsubscribe = new QueryObserver(calendar, {
+    queryKey: key, queryFn: read, initialData: [], staleTime: Infinity,
+  }).subscribe(() => {});
+  focusManager.setFocused(false);
+  const stopSource = observeScheduleRecovery(source);
+  const stopCalendar = observeScheduleRecovery(calendar);
+  try {
+    await refreshReservations(source);
+    await vi.waitFor(() => expect(calendar.getQueryData(key)).toEqual(["booked"]));
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    stopSource();
+    stopCalendar();
+    focusManager.setFocused(undefined);
+    unsubscribe();
+    calendar.clear();
+    source.clear();
+  }
 });

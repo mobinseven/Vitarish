@@ -71,6 +71,11 @@ public sealed class VoiceSessionTests
         Assert.True(ambiguous.FinishReadback(now));
         Assert.False(ambiguous.Accepts("yes", now));
         Assert.False(ambiguous.Accepts(ambiguous.Phrase, now));
+        VoiceConfirmation wrongCode = Challenge();
+        Assert.True(wrongCode.FinishReadback(now));
+        char differentDigit = wrongCode.Phrase[^1] == '0' ? '1' : '0';
+        Assert.False(wrongCode.Accepts(wrongCode.Phrase[..^1] + differentDigit, now));
+        Assert.False(wrongCode.Accepts(wrongCode.Phrase, now));
         VoiceConfirmation expired = Challenge();
         Assert.True(expired.FinishReadback(now));
         Assert.False(expired.FinishReadback(now.AddSeconds(14)));
