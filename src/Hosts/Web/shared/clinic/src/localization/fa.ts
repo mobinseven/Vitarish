@@ -26,6 +26,7 @@ export const clinicFaMessages = {
       switchPrompt: "در حال شنیدن روی همین دستگاه. برای ادامه بگویید «{phrase}».",
       completed: "درخواست انجام شد",
       rejected: "تأیید انجام نشد. وضعیت درخواست را بررسی کنید.",
+      surgeryNavigationError: "صفحهٔ جراحی باز نشد. وضعیت درخواست را همین‌جا بررسی کنید یا پرونده را در بخش جراحی‌ها پیدا کنید.",
       practice: "مطب",
       patient: "بیمار",
     },

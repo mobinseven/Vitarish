@@ -2,6 +2,7 @@ using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Application.Assistant.Surgeries;
 using Vitarish.Intelligence.Application.Agents;
 
@@ -121,7 +122,8 @@ public sealed class PatientSurgeryAgentCapability(
         $"and check the slot with {SurgeryAssistantActions.ConflictsTool}; a conflict is a warning to report, not a refusal. Use {SurgeryAssistantActions.ListTool} for surgery ids before editing, completing, or cancelling. " +
         "Reminders are sent automatically to the patient and every team member; cancelling also sends them the clinic's cancellation message. " +
         "Only a planned surgery can be cancelled; a mistaken completion is corrected by editing its status back to planned. " +
-        "Confirm the full change with the clinician before preparing it; preparing never applies it.";
+        $"For a request to book or register a new surgery, use {SurgeryAssistantActions.PrepareTool} once the type and scheduled time are known. " +
+        "Use the selected type's name if the clinician gives no custom title. Ask about missing or ambiguous required details. Preparation opens the review for explicit confirmation and never applies the change.";
 }
 
 /// <summary>
@@ -177,7 +179,8 @@ public sealed class SurgeryOperationsAgentCapability(
     public override bool IsAvailable(AssistantContext context) =>
         context.SubjectKind == SurgeryAssistantScope.PracticeSubject && AssistantOperationsScope.IsAuthorizedRole(context.Role);
     public override string GetInstructions() =>
-        $"Find the patient with search_patients and pass its candidate token to {SurgeryAssistantActions.OperationsPrepareTool}. Use {SurgeryAssistantActions.OperationsListTool} or {SurgeryAssistantActions.OperationsGetTool} for surgery ids, " +
+        $"For a request to book or register a new surgery, find the patient with {ClinicPresentableToolNames.SearchPatients} and pass its candidate token to {SurgeryAssistantActions.OperationsPrepareTool} once the patient, type and scheduled time are known. " +
+        $"Use the selected type's name if the clinician gives no custom title. Ask about missing or ambiguous required details. Use {SurgeryAssistantActions.OperationsListTool} or {SurgeryAssistantActions.OperationsGetTool} for surgery ids, " +
         $"{SurgeryAssistantActions.OperationsListTypesTool} for type ids, and {SurgeryAssistantActions.OperationsListStaffTool} for team user ids; check a slot with {SurgeryAssistantActions.OperationsConflictsTool} and report conflicts as warnings. " +
         "Only a planned surgery can be cancelled, which sends the patient and team the cancellation message; a mistaken completion is corrected by editing its status back to planned. " +
         "Every change is prepared for the owner's explicit confirmation; never claim it was applied during the run.";

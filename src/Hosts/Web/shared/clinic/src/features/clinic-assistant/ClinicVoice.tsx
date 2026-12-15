@@ -9,16 +9,20 @@ import { listenLocally, VoiceSession, toGuidedSurface, type GuidedSurfaceBlockRe
 import { FaIcon, voiceLauncherClassName } from "@vitarish/ui";
 import { VoiceWorkspaceContext, type VoiceWorkspace } from "./voiceContext";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
+import { clinicGetAssistantAction, clinicGetPatientAssistantAction, clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
+import { ClinicAssistantActionStatus } from "../../api/generated/clinic/model/clinicAssistantActionStatus";
+import type { ConfirmClinicAssistantActionResponse } from "../../api/generated/clinic/model/confirmClinicAssistantActionResponse";
 import { useAuthSession } from "@vitarish/auth";
 import { AssistantPresentedSurfaces, presentsPatientCandidates } from "./AssistantPresentedSurfaces";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePatientDetail } from "../../hooks/patients/usePatientDetail";
 import { clinicAssistantActionKey, operationsAssistantActionQueryKey, publishVoiceReply, readOperationsConversationId, type ClinicAssistantReply } from "./hooks";
-import { clinicMessageCatalogs, formatDate, formatTimeOfDay, getReactAriaLocale, useLocalizedText } from "../../localization";
+import { clinicMessageCatalogs, formatDate, formatDateTime, formatTimeOfDay, getReactAriaLocale, useLocalizedText } from "../../localization";
 import { AssistantActionList, OperationsAssistantActionList } from "./AssistantActions";
 import { AssistantCandidateList } from "./AssistantCandidateList";
 import { readAppointmentReview } from "./AppointmentCancellationReview";
+import { asRecord, asText } from "./actionPayload";
+import { isSurgeryCreationAction } from "./surgeryActionTypes";
 
 interface VoiceControls {
   launchLabel: string;
@@ -74,9 +78,10 @@ export function ClinicVoiceToolbar() {
   </>;
 }
 
-export function ClinicVoice({ patient: routePatient, openPatient, children }: {
+export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, children }: {
   patient?: string;
   openPatient: (id: string) => void;
+  openSurgery: (id: string) => void;
   children: ReactNode;
 }) {
   const [focus, setFocus] = useState<string>();
@@ -101,6 +106,7 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
   const [caption, setCaption] = useState("");
   const [reply, setReply] = useState<ClinicAssistantReply>();
   const [selectionError, setSelectionError] = useState(false);
+  const [surgeryNavigationError, setSurgeryNavigationError] = useState(false);
   const { data: detail } = usePatientDetail(expanded && patient ? patient : "");
   const active = phase !== "idle" && phase !== "failed";
   const label = t(`clinic.voice.${phase}`);
@@ -116,6 +122,7 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
     setExpanded(false);
     setPhase("idle");
     setSelectionError(false);
+    setSurgeryNavigationError(false);
     setSwitching(false);
   }, []);
   const workspace = useMemo<VoiceWorkspace>(() => ({
@@ -157,6 +164,19 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
     if (selectionError) setExpanded(true);
   }, [selectionError]);
 
+  const openCompletedSurgery = (voice: VoiceSession, actionId: string, receipt: ConfirmClinicAssistantActionResponse) => {
+    if (session.current !== voice || scope.current !== patient) return;
+    const id = asText(asRecord(receipt.completionPayload).entityId);
+    if (receipt.actionId !== actionId || receipt.status !== ClinicAssistantActionStatus.Completed ||
+        !id || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(id)) {
+      setSurgeryNavigationError(true);
+      setExpanded(true);
+      return;
+    }
+    stop();
+    openSurgery(id);
+  };
+
   const start = (device?: string) => {
     stop();
     setExpanded(true);
@@ -173,6 +193,16 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
       stream: setStream,
       caption: (text, append) => setCaption(previous => (append ? previous + text : text).slice(-2000)),
       formatReview: value => {
+        const payload = asRecord(value);
+        if (typeof payload.actionType === "string" && isSurgeryCreationAction(payload.actionType)) {
+          const surgery = asRecord(payload.surgery);
+          const scheduledAt = asText(surgery.scheduledAt);
+          const name = asText(asRecord(payload.patient).displayName) ?? detail?.name;
+          if (scheduledAt && name && asText(surgery.name)) {
+            return [name, surgery.name, surgery.typeName, formatDateTime(scheduledAt, locale), surgery.location]
+              .filter(part => typeof part === "string" && part).join(". ");
+          }
+        }
         const review = readAppointmentReview(value);
         if (!review?.date || !review.shiftStartTime) return undefined;
         const date = formatDate(review.date, locale, { dateStyle: "long", timeZone: "UTC" });
@@ -188,6 +218,7 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
           patientReply.current?.(patient, message, response);
         } else if (user?.userId) publishVoiceReply(user.userId, message, response);
         currentReply.current = response;
+        setSurgeryNavigationError(false);
         setReply(response);
         if (response.actions.length || response.messages.some(message => message.kind === ClinicAssistantMessageResponseKind.Failure)) setExpanded(true);
       },
@@ -204,7 +235,17 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
           : operationsAssistantActionQueryKey(actionId) });
         setCaption(t(accepted ? "clinic.voice.completed" : "clinic.voice.rejected"));
         if (!accepted) setExpanded(true);
-        if (accepted) setReply(previous => previous && ({
+        if (accepted && action && isSurgeryCreationAction(action.actionType)) {
+          const receipt = patient ? clinicGetPatientAssistantAction(patient, actionId) : clinicGetAssistantAction(actionId);
+          void receipt.then(
+            saved => openCompletedSurgery(next, actionId, saved),
+            () => {
+              if (session.current !== next || scope.current !== patient) return;
+              setSurgeryNavigationError(true);
+              setExpanded(true);
+            },
+          );
+        } else if (accepted) setReply(previous => previous && ({
           ...previous, actions: previous.actions.filter(action => action.id !== actionId),
         }));
       },
@@ -248,6 +289,12 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
     } catch { if (current === session.current) setSelectionError(true); }
   };
   const actions = reply?.actions.map(action => action.id) ?? [];
+  const onConfirmed = (action: { actionId: string; actionType: string }, receipt: ConfirmClinicAssistantActionResponse) => {
+    const voice = session.current;
+    if (!voice || currentReply.current !== reply || !isSurgeryCreationAction(action.actionType) ||
+        receipt.status !== ClinicAssistantActionStatus.Completed) return;
+    openCompletedSurgery(voice, action.actionId, receipt);
+  };
   const visual = phase === "muted" || phase === "failed" || phase === "review" ? "idle" : phase;
   const muted = phase === "muted";
   const muteLabel = t(muted ? "clinic.voice.unmute" : "clinic.voice.mute");
@@ -309,8 +356,9 @@ export function ClinicVoice({ patient: routePatient, openPatient, children }: {
                 {selectionError && !reply?.candidates?.length && <p role="alert">{t("clinic.operationsAssistant.candidates.expired")}</p>}
                 {reply?.guidedSurface && <AssistantPresentedSurfaces surfaces={reply.guidedSurface.surfaces} onSelectCandidate={select} />}
                 {reply?.candidates && !presentsPatientCandidates(reply.guidedSurface?.surfaces ?? []) && <AssistantCandidateList candidates={reply.candidates} hasError={selectionError} onSelect={select} />}
-                {actions.length > 0 && (patient ? <AssistantActionList patientId={patient} actionIds={actions} /> :
-                  <OperationsAssistantActionList actionIds={actions} />)}
+                {surgeryNavigationError && <p role="alert">{t("clinic.voice.surgeryNavigationError")}</p>}
+                {actions.length > 0 && (patient ? <AssistantActionList patientId={patient} actionIds={actions} onConfirmed={onConfirmed} /> :
+                  <OperationsAssistantActionList actionIds={actions} onConfirmed={onConfirmed} />)}
               </div>
             </Sheet.Body>
             <Sheet.Footer className="flex items-center justify-center gap-3">

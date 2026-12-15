@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { today } from "@internationalized/date";
+import { parseZonedDateTime, today } from "@internationalized/date";
 import { Routes } from "../../apps/private-practice-owner/src/app/routes";
 import {
   twoHostE2eAgentSharedSecretEnvironmentKey,
@@ -15,10 +15,14 @@ import {
   appointmentsCreateService, appointmentsCreateServiceProvider, appointmentsCreateServiceType,
   appointmentsCreateShift, appointmentsListReservations,
 } from "../../shared/clinic/src/api/generated/appointments/appointments";
-import { clinicFindOrCreatePatient } from "../../shared/clinic/src/api/generated/clinic/clinic";
+import {
+  clinicCreateSurgeryCatalog, clinicFindOrCreatePatient, getClinicListPatientSurgeriesQueryKey,
+} from "../../shared/clinic/src/api/generated/clinic/clinic";
 import { ClinicAssistantMessageResponseKind } from "../../shared/clinic/src/api/generated/clinic/model/clinicAssistantMessageResponseKind";
+import type { SurgeryCatalogDto } from "../../shared/clinic/src/api/generated/clinic/model/surgeryCatalogDto";
+import type { SurgeryResponse } from "../../shared/clinic/src/api/generated/clinic/model/surgeryResponse";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
-import { formatDate, formatTimeOfDay } from "../../shared/clinic/src/localization";
+import { formatDate, formatDateTime, formatTimeOfDay } from "../../shared/clinic/src/localization";
 import { intelligenceRunAgentConversation } from "../../shared/intelligence/src/api/generated/intelligence/intelligence";
 import { VoiceProtocol } from "../../shared/intelligence/src/api/voiceProtocol";
 import { localeCookieName } from "../../shared/localization/src/localeCookie";
@@ -57,6 +61,9 @@ test("the disabled voice pilot denies even an authenticated clinic owner before 
 
 const appointmentPayload = "src/Apps/Clinic/Application/Assistant/Operations/AppointmentAdministrationPayload.cs";
 const appointmentTool = sourceStringConstant(appointmentPayload, "AppointmentAdministrationToolName");
+const preparePatientSurgery = sourceStringConstant(
+  "src/Apps/Clinic/Infrastructure/Assistant/Capabilities/Surgery/PatientSurgeryAgentCapability.cs", "PrepareTool",
+);
 const createReservation = sourceStringConstant(appointmentPayload, "CreateReservationOperation");
 const scriptPrefix = sourceStringConstant("src/Hosts/E2e/Infrastructure/Events/E2eScriptedAgentRunner.cs", "ScriptPrefix");
 const activeShift = sourceEnumOrdinal("src/Modules/Appointments/Contracts/Enums/ShiftStatus.cs", "ShiftStatus", "Active");
@@ -213,6 +220,96 @@ test.describe("enabled clinic voice", () => {
       expect(afterReplay.length === 1 && afterReplay[0].id === booked[0].id).toBe(true);
       const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
       if (proof) await calendar.screenshot({ path: proof, mask: [calendarBooking], maskColor: "#e5e7eb" });
+    } finally {
+      await context.close();
+      await runtime.close();
+    }
+  });
+
+  test("Persian voice confirms a surgery and opens the saved record", async ({ page, context }) => {
+    const sharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
+    const port = Number(process.env[twoHostE2eVoicePortEnvironmentKey]);
+    const password = process.env[twoHostE2ePasswordEnvironmentKey];
+    const owner = process.env[twoHostE2eOwnerUsernameEnvironmentKey];
+    if (!owner || !password || !sharedSecret || !Number.isInteger(port)) throw new Error("Run through the two-host runner.");
+
+    await installVoiceDevices(page);
+    await page.setExtraHTTPHeaders({ [forwardedForHeaderName]: voiceOwnerIp });
+    await signInToClinic(page, owner, password);
+    await context.addCookies([{ name: localeCookieName, value: "fa", url: defaultClinicOrigin }]);
+    await page.goto(Routes.Clinic.Assistant);
+    const firstName = "بیمار";
+    const lastName = "آزمایش جراحی";
+    const patientName = `${firstName} ${lastName}`;
+    const patient = await post(page, clinicFindOrCreatePatient, {
+      firstName, lastName, identificationCode: `E2E-VOICE-${randomUUID()}`, phone: null, email: null, tags: [],
+    }) as { id: string };
+    const catalog = await post(page, clinicCreateSurgeryCatalog, {
+      name: "نوع جراحی نمونه", tools: [], defaultTeamRoles: [], reminderPolicies: [],
+    }) as SurgeryCatalogDto;
+    const surgeryPath = getClinicListPatientSurgeriesQueryKey(patient.id)[0];
+    const listSurgeries = async () => {
+      const response = await callApi(page, "GET", surgeryPath);
+      expect(response.status).toBe(200);
+      return response.body as SurgeryResponse[];
+    };
+    const tomorrow = today(practiceTimeZone).add({ days: 1 });
+    const scheduledAt = parseZonedDateTime(`${tomorrow}T10:00[${practiceTimeZone}]`).toAbsoluteString();
+    const surgeryName = "عمل جراحی نمونه";
+    const location = "اتاق نمونه";
+    const messages = clinicMessageCatalogs.fa.clinic;
+    const runtime = await startVoiceProvider(port, sharedSecret);
+    try {
+      await page.goto(Routes.Clinic.Patients.Detail(patient.id));
+      const launcher = page.getByRole("button", { name: messages.voice.expand, exact: true })
+        .or(page.getByRole("row", { name: messages.voice.expand, exact: true }));
+      await launcher.press("Enter");
+      const sheet = page.getByRole("dialog", { name: messages.voice.idle });
+      await sheet.getByRole("button", { name: messages.voice.start, exact: true }).click();
+      await expect(sheet.getByText(messages.voice.listening, { exact: true })).toBeVisible();
+      const request = `برای ${patientName} فردا ساعت ده ${surgeryName} را ثبت کن`;
+      const delegation = scriptPrefix + JSON.stringify({
+        calls: [{ tool: preparePatientSurgery, arguments: { catalogId: catalog.id, name: surgeryName, scheduledAt, location } }],
+        result: {
+          messages: [{
+            kind: ClinicAssistantMessageResponseKind.AssistantMessage.replace(/^./u, first => first.toLowerCase()),
+            content: "پیشنهاد برنامه‌ریزی جراحی",
+          }],
+          actions: [],
+        },
+      });
+      const prepare = async () => {
+        await runtime.speak(page, request, delegation);
+        const approval = sheet.getByText(/^تأیید درخواست [0-9]{4}$/u);
+        await expect(approval).toBeVisible();
+        const phrase = (await approval.textContent())!.trim();
+        const readback = await page.evaluate(() => window.voiceProof.reviewText());
+        expect(readback).toContain(patientName);
+        expect(readback).toContain(surgeryName);
+        expect(readback).toContain(catalog.name);
+        expect(readback).toContain(formatDateTime(scheduledAt, "fa", { timeZone: practiceTimeZone }));
+        expect(readback).toContain(location);
+        expect(readback).not.toContain(phrase);
+        expect(await listSurgeries()).toHaveLength(0);
+        await page.evaluate(() => window.voiceProof.finishReview());
+        return phrase;
+      };
+
+      await prepare();
+      await runtime.speak(page, "بله");
+      await expect(sheet.getByText(messages.voice.rejected, { exact: true })).toBeVisible();
+      expect(await listSurgeries()).toHaveLength(0);
+      const phrase = await prepare();
+      await runtime.speak(page, phrase);
+      await expect(page.getByRole("heading", { name: surgeryName, exact: true })).toBeVisible();
+      const surgeries = await listSurgeries();
+      expect(surgeries).toHaveLength(1);
+      expect(surgeries[0]).toMatchObject({ name: surgeryName, catalogId: catalog.id, patientId: patient.id, location });
+      expect(Date.parse(surgeries[0].scheduledAt)).toBe(Date.parse(scheduledAt));
+      await expect(page).toHaveURL(new URL(Routes.Clinic.Surgeries.Detail(surgeries[0].id), defaultClinicOrigin).href);
+      await expect(sheet).not.toBeVisible();
+      const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
+      if (proof) await page.screenshot({ path: proof });
     } finally {
       await context.close();
       await runtime.close();
