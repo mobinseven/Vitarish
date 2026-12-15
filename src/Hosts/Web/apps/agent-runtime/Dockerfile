@@ -31,6 +31,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/agent-runtime/.next/static .
 
 WORKDIR /app/apps/agent-runtime
 USER nextjs
+RUN node --input-type=module -e "await import('ws')"
 
 EXPOSE 3003
 
