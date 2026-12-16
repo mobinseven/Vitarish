@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Domain.Surgery;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Clinic.Application.Assistant;
@@ -119,7 +120,8 @@ internal static class SurgeryAssistantSchemas
         "{\"type\":\"object\",\"properties\":{" + PlanFields + "," + LegacyFields + "},\"required\":[\"catalogId\",\"name\",\"scheduledAt\"],\"additionalProperties\":false}";
 
     public static readonly string PracticePlan =
-        "{\"type\":\"object\",\"properties\":{\"candidateToken\":{\"type\":\"string\",\"description\":\"The patient's opaque token from search_patients.\"}," + PlanFields + "},\"required\":[\"candidateToken\",\"catalogId\",\"name\",\"scheduledAt\"],\"additionalProperties\":false}";
+        "{\"type\":\"object\",\"properties\":{\"candidateToken\":{\"type\":\"string\",\"description\":\"The patient's opaque token from " +
+        ClinicPresentableToolNames.SearchPatients + ".\"}," + PlanFields + "},\"required\":[\"candidateToken\",\"catalogId\",\"name\",\"scheduledAt\"],\"additionalProperties\":false}";
 
     public static readonly string Edit =
         "{\"type\":\"object\",\"properties\":{\"surgeryId\":{\"type\":\"string\"}," + PlanFields +
