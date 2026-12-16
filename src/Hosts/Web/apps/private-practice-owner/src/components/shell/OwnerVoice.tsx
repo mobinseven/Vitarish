@@ -13,5 +13,6 @@ export function OwnerVoice({ children }: { children: React.ReactNode }) {
   const scope = resolveClinicAssistantScope(usePathname());
   if (!isAuthenticated || !hasAccess || !user?.userId) return children;
   return <ClinicVoice key={user.userId} patient={scope.kind === "patient" ? scope.patientId : undefined}
-    openPatient={id => router.push(Routes.Clinic.Patients.Detail(id))}>{children}</ClinicVoice>;
+    openPatient={id => router.push(Routes.Clinic.Patients.Detail(id))}
+    openSurgery={id => router.push(Routes.Clinic.Surgeries.Detail(id))}>{children}</ClinicVoice>;
 }

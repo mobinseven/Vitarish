@@ -26,6 +26,7 @@ export const clinicEnMessages = {
       switchPrompt: "Listening on this device. Say “{phrase}” to continue.",
       completed: "Action completed",
       rejected: "Confirmation unsuccessful. Check the action on screen.",
+      surgeryNavigationError: "Could not open the surgery. Check the action’s status on screen or look for the record in Surgeries.",
       practice: "Practice",
       patient: "Patient",
     },

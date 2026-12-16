@@ -7,6 +7,7 @@ import { FaIcon } from "@vitarish/ui";
 import { useState } from "react";
 import { clinicGetAssistantAction } from "../../api/generated/clinic/clinic";
 import { ClinicAssistantActionStatus as ActionStatus } from "../../api/generated/clinic/model/clinicAssistantActionStatus";
+import type { ConfirmClinicAssistantActionResponse } from "../../api/generated/clinic/model/confirmClinicAssistantActionResponse";
 import { ClinicProfileActionCard, ManageActionCard, StaffInviteActionCard, StaffRemovalActionCard } from "./ManageActionCard";
 import { readAppointmentReview } from "./AppointmentCancellationReview";
 import { appointmentManagementOperationIds, datedShiftFailureCodes, operationsActionTypes, operationsReviewActionTypes } from "./operationsActionTypes";
@@ -39,6 +40,8 @@ import {
   AssistantActivity,
   AssistantErrorState,
 } from "./AssistantStates";
+
+type ConfirmedActionCallback = (action: AssistantAction, receipt: ConfirmClinicAssistantActionResponse) => void;
 
 export function AssistantActionStatus({
   status,
@@ -74,9 +77,11 @@ export function AssistantActionStatus({
 export function AssistantActionReview({
   action,
   patientId,
+  onConfirmed,
 }: {
   action: AssistantAction;
   patientId: string;
+  onConfirmed?: ConfirmedActionCallback;
 }) {
   const { t } = useLocalizedText();
   const confirm = useConfirmAssistantAction(patientId);
@@ -117,9 +122,10 @@ export function AssistantActionReview({
   const update = async (kind: "confirm" | "reject") => {
     setRequestError(false);
     try {
-      await (kind === "confirm"
-        ? confirm.mutateAsync(action.actionId)
-        : reject.mutateAsync(action.actionId));
+      if (kind === "confirm") {
+        const receipt = await confirm.mutateAsync(action.actionId);
+        onConfirmed?.(action, receipt);
+      } else await reject.mutateAsync(action.actionId);
     } catch {
       // A transport failure does not change the authoritative business status.
       setRequestError(true);
@@ -182,25 +188,29 @@ export function AssistantActionReview({
 function AssistantActionLoader({
   patientId,
   actionId,
+  onConfirmed,
 }: {
   patientId: string;
   actionId: string;
+  onConfirmed?: ConfirmedActionCallback;
 }) {
   const action = useAssistantAction(patientId, actionId);
   if (action.isLoading) return <AssistantActivity />;
   if (action.error || !action.data)
     return <AssistantErrorState onRetry={() => void action.refetch()} />;
   return (
-    <AssistantActionReview patientId={patientId} action={action.data} />
+    <AssistantActionReview patientId={patientId} action={action.data} onConfirmed={onConfirmed} />
   );
 }
 
 export function AssistantActionList({
   patientId,
   actionIds,
+  onConfirmed,
 }: {
   patientId: string;
   actionIds: string[];
+  onConfirmed?: ConfirmedActionCallback;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -209,6 +219,7 @@ export function AssistantActionList({
           key={actionId}
           patientId={patientId}
           actionId={actionId}
+          onConfirmed={onConfirmed}
         />
       ))}
     </div>
@@ -218,8 +229,10 @@ export function AssistantActionList({
 export function OperationsAssistantActionReview({
   action,
   onReplaced,
+  onConfirmed,
 }: {
   action: AssistantAction;
+  onConfirmed?: ConfirmedActionCallback;
   /** Called when the owner's edit replaced this proposal with a new one. */
   onReplaced?: (originalId: string, replacementId: string) => void;
 }) {
@@ -245,7 +258,10 @@ export function OperationsAssistantActionReview({
   const update = async (kind: "confirm" | "reject") => {
     setRequestError(false);
     try {
-      await (kind === "confirm" ? confirm.mutateAsync(action.actionId) : reject.mutateAsync(action.actionId));
+      if (kind === "confirm") {
+        const receipt = await confirm.mutateAsync(action.actionId);
+        onConfirmed?.(action, receipt);
+      } else await reject.mutateAsync(action.actionId);
     } catch {
       setRequestError(true);
     }
@@ -305,15 +321,15 @@ export function OperationsAssistantActionReview({
   );
 }
 
-function OperationsAssistantActionLoader({ actionId }: { actionId: string }) {
+function OperationsAssistantActionLoader({ actionId, onConfirmed }: { actionId: string; onConfirmed?: ConfirmedActionCallback }) {
   const action = useOperationsAssistantAction(actionId);
   if (action.isLoading) return <AssistantActivity />;
   if (action.error || !action.data) return <AssistantErrorState onRetry={() => void action.refetch()} />;
-  return <OperationsAssistantActionReview action={action.data} />;
+  return <OperationsAssistantActionReview action={action.data} onConfirmed={onConfirmed} />;
 }
 
-export function OperationsAssistantActionList({ actionIds }: { actionIds: string[] }) {
-  return <div className="flex flex-col gap-3">{actionIds.map((actionId) => <OperationsAssistantActionLoader key={actionId} actionId={actionId} />)}</div>;
+export function OperationsAssistantActionList({ actionIds, onConfirmed }: { actionIds: string[]; onConfirmed?: ConfirmedActionCallback }) {
+  return <div className="flex flex-col gap-3">{actionIds.map((actionId) => <OperationsAssistantActionLoader key={actionId} actionId={actionId} onConfirmed={onConfirmed} />)}</div>;
 }
 
 function reviewState(action: AssistantAction): ActionReviewItemState {
