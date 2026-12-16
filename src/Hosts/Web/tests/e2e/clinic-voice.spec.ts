@@ -18,6 +18,7 @@ import {
 import {
   clinicCreateSurgeryCatalog, clinicFindOrCreatePatient, getClinicListPatientSurgeriesQueryKey,
 } from "../../shared/clinic/src/api/generated/clinic/clinic";
+import type { ClinicAssistantCandidateResponse } from "../../shared/clinic/src/api/generated/clinic/model/clinicAssistantCandidateResponse";
 import { ClinicAssistantMessageResponseKind } from "../../shared/clinic/src/api/generated/clinic/model/clinicAssistantMessageResponseKind";
 import type { SurgeryCatalogDto } from "../../shared/clinic/src/api/generated/clinic/model/surgeryCatalogDto";
 import type { SurgeryResponse } from "../../shared/clinic/src/api/generated/clinic/model/surgeryResponse";
@@ -61,8 +62,12 @@ test("the disabled voice pilot denies even an authenticated clinic owner before 
 
 const appointmentPayload = "src/Apps/Clinic/Application/Assistant/Operations/AppointmentAdministrationPayload.cs";
 const appointmentTool = sourceStringConstant(appointmentPayload, "AppointmentAdministrationToolName");
-const preparePatientSurgery = sourceStringConstant(
-  "src/Apps/Clinic/Infrastructure/Assistant/Capabilities/Surgery/PatientSurgeryAgentCapability.cs", "PrepareTool",
+const searchPatients = sourceStringConstant(
+  "src/Apps/Clinic/Application/Assistant/Presentation/ClinicAssistantPresentations.cs", "SearchPatients",
+);
+const candidateTokenField = "candidateToken" satisfies keyof ClinicAssistantCandidateResponse;
+const prepareSurgery = sourceStringConstant(
+  "src/Apps/Clinic/Infrastructure/Assistant/Capabilities/Surgery/PatientSurgeryAgentCapability.cs", "OperationsPrepareTool",
 );
 const createReservation = sourceStringConstant(appointmentPayload, "CreateReservationOperation");
 const scriptPrefix = sourceStringConstant("src/Hosts/E2e/Infrastructure/Events/E2eScriptedAgentRunner.cs", "ScriptPrefix");
@@ -226,7 +231,7 @@ test.describe("enabled clinic voice", () => {
     }
   });
 
-  test("Persian voice confirms a surgery and opens the saved record", async ({ page, context }) => {
+  test("Persian voice confirms a surgery and opens the saved record", async ({ page, context }, testInfo) => {
     const sharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
     const port = Number(process.env[twoHostE2eVoicePortEnvironmentKey]);
     const password = process.env[twoHostE2ePasswordEnvironmentKey];
@@ -239,7 +244,7 @@ test.describe("enabled clinic voice", () => {
     await context.addCookies([{ name: localeCookieName, value: "fa", url: defaultClinicOrigin }]);
     await page.goto(Routes.Clinic.Assistant);
     const firstName = "بیمار";
-    const lastName = "آزمایش جراحی";
+    const lastName = "نمونه جراحی";
     const patientName = `${firstName} ${lastName}`;
     const patient = await post(page, clinicFindOrCreatePatient, {
       firstName, lastName, identificationCode: `E2E-VOICE-${randomUUID()}`, phone: null, email: null, tags: [],
@@ -260,16 +265,23 @@ test.describe("enabled clinic voice", () => {
     const messages = clinicMessageCatalogs.fa.clinic;
     const runtime = await startVoiceProvider(port, sharedSecret);
     try {
-      await page.goto(Routes.Clinic.Patients.Detail(patient.id));
       const launcher = page.getByRole("button", { name: messages.voice.expand, exact: true })
         .or(page.getByRole("row", { name: messages.voice.expand, exact: true }));
-      await launcher.press("Enter");
+      await launcher.filter({ visible: true }).first().press("Enter");
       const sheet = page.getByRole("dialog", { name: messages.voice.idle });
       await sheet.getByRole("button", { name: messages.voice.start, exact: true }).click();
       await expect(sheet.getByText(messages.voice.listening, { exact: true })).toBeVisible();
       const request = `برای ${patientName} فردا ساعت ده ${surgeryName} را ثبت کن`;
       const delegation = scriptPrefix + JSON.stringify({
-        calls: [{ tool: preparePatientSurgery, arguments: { catalogId: catalog.id, name: surgeryName, scheduledAt, location } }],
+        calls: [
+          { tool: searchPatients, arguments: { search: patientName } },
+          {
+            tool: prepareSurgery,
+            arguments: { catalogId: catalog.id, name: surgeryName, scheduledAt, location },
+            // The search tool returns the .NET result with its original property casing.
+            argumentFromPreviousResult: { name: candidateTokenField, path: ["Candidates", 0, "CandidateToken"] },
+          },
+        ],
         result: {
           messages: [{
             kind: ClinicAssistantMessageResponseKind.AssistantMessage.replace(/^./u, first => first.toLowerCase()),
@@ -308,8 +320,7 @@ test.describe("enabled clinic voice", () => {
       expect(Date.parse(surgeries[0].scheduledAt)).toBe(Date.parse(scheduledAt));
       await expect(page).toHaveURL(new URL(Routes.Clinic.Surgeries.Detail(surgeries[0].id), defaultClinicOrigin).href);
       await expect(sheet).not.toBeVisible();
-      const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
-      if (proof) await page.screenshot({ path: proof });
+      await page.screenshot({ path: testInfo.outputPath("saved-surgery.png") });
     } finally {
       await context.close();
       await runtime.close();

@@ -10,6 +10,7 @@ namespace Vitarish.E2e.Infrastructure.Events;
 /// The calls run through the same guarded tools a real run would call back into, so tool authorization, result
 /// parsing and prepared-action persistence are exercised for real. Any other message fails like an unreachable
 /// provider, as the E2E host has no model.
+/// A call can bind an argument from a previous call's JSON result within the same execution.
 /// A script may also script the provider interval of a streamed turn: <c>steps</c> run in order before the result,
 /// each either reporting one provisional answer segment (honored only when the turn declared an answer stream and
 /// runs no tools, as the real runtime does) or holding the provider silent until a named gate is released.
@@ -85,6 +86,7 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, Present
             }
 
             List<AgentToolExecution> executions = [];
+            AgentToolResult? previousResult = null;
             foreach ((ScriptCall call, int index) in (script.Calls ?? []).Select((call, index) => (call, index)))
             {
                 IAgentTool? tool = tools.FirstOrDefault(candidate =>
@@ -93,9 +95,16 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, Present
                     return Failure(AgentRunErrorCode.UnknownTool, $"The E2E script called an unavailable tool '{call.Tool}'.");
                 string callId = $"e2e-call-{index + 1}";
                 string arguments = call.Arguments.ValueKind == JsonValueKind.Undefined ? "{}" : call.Arguments.GetRawText();
+                if (call.ArgumentFromPreviousResult is { } binding)
+                {
+                    if (previousResult is not { IsError: false } ||
+                        !TryBindArgument(arguments, previousResult.Output, binding, out arguments))
+                        return Failure(AgentRunErrorCode.InvalidRequest, "The scripted argument could not be read from the previous tool result.");
+                }
                 if (progress is not null)
                     await progress.StageAsync(new(AgentTurnStage.ToolStarted, index + 1), cancellationToken);
                 AgentToolResult toolResult = await tool.ExecuteAsync(new AgentToolCall(callId, call.Tool, arguments), context, cancellationToken);
+                previousResult = toolResult;
                 if (progress is not null)
                     await progress.StageAsync(new(AgentTurnStage.ToolCompleted, index + 1), cancellationToken);
                 executions.Add(new AgentToolExecution(call.Tool, callId, toolResult.Output, toolResult.IsError, arguments));
@@ -142,6 +151,40 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, Present
         }
     }
 
+    private static bool TryBindArgument(string arguments, string output, ScriptArgumentBinding binding, out string bound)
+    {
+        bound = arguments;
+        if (string.IsNullOrWhiteSpace(binding.Name) || binding.Path is not { Count: > 0 })
+            return false;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(output);
+            JsonElement value = document.RootElement;
+            foreach (JsonElement segment in binding.Path)
+            {
+                if (value.ValueKind == JsonValueKind.Object && segment.ValueKind == JsonValueKind.String &&
+                    value.TryGetProperty(segment.GetString()!, out JsonElement property))
+                {
+                    value = property;
+                }
+                else if (value.ValueKind == JsonValueKind.Array && segment.ValueKind == JsonValueKind.Number &&
+                    segment.TryGetInt32(out int index) && index >= 0 && index < value.GetArrayLength())
+                {
+                    value = value[index];
+                }
+                else return false;
+            }
+            var input = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(arguments, ScriptJson);
+            if (input is null || !input.TryAdd(binding.Name, value)) return false;
+            bound = JsonSerializer.Serialize(input, ScriptJson);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static JsonElement ReportResult(IReadOnlyDictionary<string, TrackSnapshot> snapshot) =>
         JsonSerializer.SerializeToElement(new
         {
@@ -163,7 +206,8 @@ internal sealed class E2eScriptedAgentRunner(E2eScriptedTurnState state, Present
         bool Report = false,
         IReadOnlyList<string>? PresentListFields = null);
 
-    private sealed record ScriptCall(string Tool, JsonElement Arguments);
+    private sealed record ScriptCall(string Tool, JsonElement Arguments, ScriptArgumentBinding? ArgumentFromPreviousResult = null);
+    private sealed record ScriptArgumentBinding(string Name, IReadOnlyList<JsonElement> Path);
 
     private sealed record ScriptStep(string? AnswerDelta = null, string? Hold = null);
 }
