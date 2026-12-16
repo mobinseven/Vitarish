@@ -71,9 +71,9 @@ const publicShift = sourceEnumOrdinal("src/Modules/Appointments/Contracts/Enums/
 const bookingStartTime = "10:00:00";
 const practiceTimeZone = sourceStringConstant("src/Modules/Parties/Domain/Profiles/TenantBusinessProfile.cs", "DefaultTimeZoneId");
 
-async function post<T>(page: Page, operation: (request: T) => unknown, body: T): Promise<unknown> {
+async function post<T>(page: Page, operation: (request: T) => unknown, body: T, expectedStatus = 200): Promise<unknown> {
   const reply = await callApi(page, "POST", generatedOperationPath(operation), body);
-  expect(reply.status).toBe(200);
+  expect(reply.status).toBe(expectedStatus);
   return reply.body;
 }
 
@@ -246,7 +246,7 @@ test.describe("enabled clinic voice", () => {
     }) as { id: string };
     const catalog = await post(page, clinicCreateSurgeryCatalog, {
       name: "نوع جراحی نمونه", tools: [], defaultTeamRoles: [], reminderPolicies: [],
-    }) as SurgeryCatalogDto;
+    }, 201) as SurgeryCatalogDto;
     const surgeryPath = getClinicListPatientSurgeriesQueryKey(patient.id)[0];
     const listSurgeries = async () => {
       const response = await callApi(page, "GET", surgeryPath);
