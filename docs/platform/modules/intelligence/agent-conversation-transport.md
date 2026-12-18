@@ -74,6 +74,10 @@ Pass a local JSON file to `node scripts/agent-turn-benchmark.mjs <approved-test-
 
 Set `fixture.expectation` from the seed. Include `appointmentCount`, `serviceName`, and the expected `shiftAction`. Supply `countTerms` and `helpTerms` with English and Persian lists of accepted answer phrases. The runner records the check result and discards the answer body.
 
+To check the next-day scheduling case, create a service in a disposable practice with public shifts today and tomorrow in the practice's time zone. Give both shifts two seats, confirm one synthetic booking today, and leave tomorrow's shift empty. Use the normal authenticated scheduling screens to create the fixture and record the stored service name. Recheck the fixture if the run crosses midnight in the practice's time zone.
+
+Set `appointmentCount` to `1` for this fixture and add `fixture.expectation.availabilityTerms` with accepted phrases that include the day and the available capacity in both English and Persian, such as `2 available seats tomorrow` and `فردا ۲ نوبت خالی`. Both transport samples must contain the stored service name with its original spelling and an accepted phrase for that locale. Without the optional phrases, existing configurations retain the service-name check. This check uses the final turn response and requires no access to stored conversation history.
+
 Set `comparisonPhase` to `baseline` for the existing behavior or `candidate` for the proposed change. The baseline records known incorrect answers and continues with fresh turns so the comparison includes the failures. The candidate stops at the first incorrect answer. Both stop on an uncertain transport outcome.
 
 For a streamed HTTP 403 before execution, supply the prior report as `resumeReport` and the verified image digest as `mainImage`. The runner keeps completed samples and records the rejected attempt separately. Run against the same fixture, image, model, and comparison phase with a fresh authenticated session.
