@@ -48,13 +48,13 @@ internal sealed class PatientViewQueryShape(EntitySearchPatternFactory searchPat
             foreach (string fragment in fragments)
             {
                 query = query.Where(patient =>
-                    patient.Name.ToLower().Contains(fragment)
-                    || (patient.Description != null && patient.Description.ToLower().Contains(fragment))
-                    || (patient.IdentificationCode != null && patient.IdentificationCode.ToLower().Contains(fragment))
-                    || (patient.FirstName != null && patient.FirstName.ToLower().Contains(fragment))
-                    || (patient.LastName != null && patient.LastName.ToLower().Contains(fragment))
-                    || (patient.Email != null && patient.Email.ToLower().Contains(fragment))
-                    || (patient.Phone != null && patient.Phone.ToLower().Contains(fragment)));
+                    ClinicDbContext.NormalizeSearchText(patient.Name).Contains(fragment)
+                    || (patient.Description != null && ClinicDbContext.NormalizeSearchText(patient.Description).Contains(fragment))
+                    || (patient.IdentificationCode != null && ClinicDbContext.NormalizeSearchText(patient.IdentificationCode).Contains(fragment))
+                    || (patient.FirstName != null && ClinicDbContext.NormalizeSearchText(patient.FirstName).Contains(fragment))
+                    || (patient.LastName != null && ClinicDbContext.NormalizeSearchText(patient.LastName).Contains(fragment))
+                    || (patient.Email != null && ClinicDbContext.NormalizeSearchText(patient.Email).Contains(fragment))
+                    || (patient.Phone != null && ClinicDbContext.NormalizeSearchText(patient.Phone).Contains(fragment)));
             }
         }
 
