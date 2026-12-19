@@ -16,7 +16,7 @@ import {
   appointmentsCreateShift, appointmentsListReservations,
 } from "../../shared/clinic/src/api/generated/appointments/appointments";
 import {
-  clinicCreateSurgeryCatalog, clinicFindOrCreatePatient, getClinicListPatientSurgeriesQueryKey,
+  clinicCountPatients, clinicCreateSurgeryCatalog, clinicFindOrCreatePatient, clinicListPatients, getClinicListPatientSurgeriesQueryKey,
 } from "../../shared/clinic/src/api/generated/clinic/clinic";
 import type { ClinicAssistantCandidateResponse } from "../../shared/clinic/src/api/generated/clinic/model/clinicAssistantCandidateResponse";
 import { ClinicAssistantMessageResponseKind } from "../../shared/clinic/src/api/generated/clinic/model/clinicAssistantMessageResponseKind";
@@ -244,11 +244,20 @@ test.describe("enabled clinic voice", () => {
     await context.addCookies([{ name: localeCookieName, value: "fa", url: defaultClinicOrigin }]);
     await page.goto(Routes.Clinic.Assistant);
     const firstName = "بیمار";
-    const lastName = "نمونه جراحی";
+    const lastName = "آزمایش جراحی";
     const patientName = `${firstName} ${lastName}`;
+    const identificationCode = `E2E-VOICE-${randomUUID()}`;
     const patient = await post(page, clinicFindOrCreatePatient, {
-      firstName, lastName, identificationCode: `E2E-VOICE-${randomUUID()}`, phone: null, email: null, tags: [],
+      firstName, lastName, identificationCode, phone: null, email: null, tags: [],
     }) as { id: string };
+    for (const search of [patientName, "ازمایش", "جراحي", "آزما‌یش", identificationCode.toLowerCase()]) {
+      expect(await post(page, clinicCountPatients, { search })).toBe(1);
+      expect(await post(page, clinicListPatients, { search })).toMatchObject([{ id: patient.id, name: patientName }]);
+    }
+    for (const search of ["آزما%ش", "آزما_ش"]) {
+      expect(await post(page, clinicCountPatients, { search })).toBe(0);
+      expect(await post(page, clinicListPatients, { search })).toEqual([]);
+    }
     const catalog = await post(page, clinicCreateSurgeryCatalog, {
       name: "نوع جراحی نمونه", tools: [], defaultTeamRoles: [], reminderPolicies: [],
     }, 201) as SurgeryCatalogDto;

@@ -3,7 +3,9 @@ using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using System.Text.Json;
+using Vitarish.Entities.Server.Infrastructure.Search;
 using Vitarish.Clinic.Domain.Models;
 using Vitarish.Requests.Application.Abstractions;
 using Vitarish.Sea.Domain.Models;
@@ -43,8 +45,28 @@ public class ClinicDbContext : DbContext, Finbuckle.MultiTenant.EntityFrameworkC
 
         this.EnforceMultiTenantOnTracking();
     }
+
+    private static readonly EntitySearchTextNormalizer SearchNormalizer = new();
+
+    internal static string NormalizeSearchText(string text) => SearchNormalizer.Normalize(text);
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // PostgreSQL translate deletes unmatched trailing source characters.
+        var pairs = SearchNormalizer.Replacements.OrderBy(pair => pair.Replacement.Length == 0).ToArray();
+        string variants = string.Concat(pairs.Select(pair => pair.Variant));
+        string replacements = string.Concat(pairs.Select(pair => pair.Replacement));
+        _ = modelBuilder.HasDbFunction(() => NormalizeSearchText(null!)).HasTranslation(arguments =>
+        {
+            SqlExpression text = arguments[0];
+            SqlConstantExpression Literal(string value) => new(value, typeof(string), text.TypeMapping);
+            SqlFunctionExpression normalized = new("pg_catalog", "normalize", [text, Literal("NFKC")],
+                true, [true, true], typeof(string), text.TypeMapping);
+            SqlFunctionExpression translated = new("translate", [normalized, Literal(variants), Literal(replacements)],
+                true, [true, true, true], typeof(string), text.TypeMapping);
+            return new SqlFunctionExpression("lower", [translated], true, [true], typeof(string), text.TypeMapping);
+        });
+
         _ = modelBuilder.Entity<PatientView>(eb =>
         {
             _ = eb.ToView("mv_Patients", nameof(Clinic));
