@@ -188,7 +188,10 @@ internal static class VoiceSocket
                         if (options.SpokenConfirmation && supportsFreshApproval && reply.Proposals.Count > 0)
                         {
                             foreach (VoiceProposal proposal in reply.Proposals)
-                                reviews.Enqueue(new VoiceConfirmation(proposal, message));
+                            {
+                                if (proposal.Review.Length is > 0 and <= MaximumReviewCharacters)
+                                    reviews.Enqueue(new VoiceConfirmation(proposal, message));
+                            }
                             await BeginReviewAsync();
                         }
                         await SendAsync(runtime, new { type = Reply, answer = reply.Answer, review = pending is not null }, token);

@@ -19,6 +19,7 @@ export const VoiceProtocol = {
   Played: "played",
   FreshApprovalProperty: "freshApproval",
   Outcome: "outcome",
+  MaximumReviewCharacters: 4096,
   ConfirmationSeconds: 15,
 } as const;
 export const DictationProtocol = {

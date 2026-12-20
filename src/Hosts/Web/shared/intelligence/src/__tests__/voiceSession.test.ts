@@ -105,6 +105,7 @@ it.each([
   { name: "missing safe formatter output", review: JSON.stringify({ patientName: "REDACTED-VOICE-SENTINEL" }), formatter: () => undefined },
   { name: "malformed review JSON", review: "{malformed", formatter: () => "Should not be spoken." },
   { name: "formatter failure", review: "{}", formatter: () => { throw new Error("local formatting failed"); } },
+  { name: "review over the protocol limit", review: JSON.stringify({ text: "x".repeat(wire.MaximumReviewCharacters) }), formatter: () => "Should not be spoken." },
 ])("fails closed for $name without sending Played", async ({ review, formatter }) => {
   const { session, track, receive, socket, events } = await setup(formatter);
   receive(wire.Ready);
@@ -117,6 +118,31 @@ it.each([
   expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: wire.Played }));
   expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: wire.Mute }));
   expect(events.caption).not.toHaveBeenCalledWith(expect.stringContaining("REDACTED-VOICE-SENTINEL"), false);
+  session.close();
+});
+
+it("plays both sides of a Persian move review larger than the previous limit", async () => {
+  const { session, track, receive, socket } = await setup(review => {
+    const move = review as { previous: { time: string }; destination: { time: string } };
+    return `${move.previous.time} to ${move.destination.time}`;
+  });
+  receive(wire.Ready);
+  await vi.waitFor(() => expect(track).toHaveProperty("onended"));
+  const speak = vi.fn();
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en", localService: true }], speak });
+  vi.stubGlobal("SpeechSynthesisUtterance", class { onend?: () => void; constructor(public text: string) {} });
+  const persianName = "سارا احمدی".repeat(16);
+  const review = JSON.stringify({
+    previous: { time: "09:30", patient: persianName }, destination: { time: "11:30", patient: persianName },
+  }).replace(/[\u0600-\u06ff]/gu, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  expect(review.length).toBeGreaterThan(1500);
+  expect(review.length).toBeLessThanOrEqual(wire.MaximumReviewCharacters);
+
+  receive(wire.Challenge, { summary: "Move appointment", review, phrase: "display-only phrase" });
+  const [utterance] = speak.mock.calls[0];
+  expect(utterance.text).toBe("09:30 to 11:30");
+  utterance.onend();
+  expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: wire.Played }));
   session.close();
 });
 

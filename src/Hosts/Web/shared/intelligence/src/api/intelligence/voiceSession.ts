@@ -124,7 +124,7 @@ export class VoiceSession {
         const language = frame.fa ? "fa" : "en";
         const voice = window.speechSynthesis?.getVoices().find(v => v.localService && v.lang.startsWith(language));
         if (!voice || typeof frame.phrase !== "string" || typeof frame.summary !== "string" ||
-            typeof frame.review !== "string" || frame.review.length > 1500) return this.mute(true);
+            typeof frame.review !== "string" || frame.review.length > wire.MaximumReviewCharacters) return this.mute(true);
         let review: unknown;
         try { review = JSON.parse(frame.review); }
         catch { return this.mute(true); }

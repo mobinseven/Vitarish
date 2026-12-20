@@ -465,7 +465,8 @@ public sealed class AppointmentActionReviewProjectorTests
             .GetValue<string>().Should().Be(original.Date.ToString("O"));
         spoken[ClinicAssistantActionReviewFields.AppointmentReview]![ClinicAssistantAppointmentFields.Date]!
             .GetValue<string>().Should().Be(targetDate.ToString("O"));
-        review.ReviewPayload.Should().NotContain(ClinicAssistantActionReviewFields.MoveTargetFingerprint);
+        review.ReviewPayload.Should().NotContain(ClinicAssistantActionReviewFields.MoveTargetFingerprint)
+            .And.NotContain(ReservationId.ToString("D"));
         (await projector.CanConfirmAsync(context, bound!, default)).Should().BeTrue();
 
         current = original with { Date = original.Date.AddDays(1) };

@@ -2,6 +2,7 @@ namespace Vitarish.Intelligence.Contracts;
 
 public static class VoiceProtocol
 {
+    public const int MaximumReviewCharacters = 4096;
     public const string RouteSuffix = "/voice";
     public const string Version = "vitarish.voice.v1";
     public const string Start = "start";

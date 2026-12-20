@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Unicode;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Appointments.Domain.Enums;
@@ -23,6 +25,10 @@ public sealed class AppointmentActionReviewProjector(
 {
     private static readonly string ReviewActionTypeProperty =
         JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType));
+    private static readonly JsonSerializerOptions VoiceReviewJson = new()
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.BasicLatin, UnicodeRanges.Arabic)
+    };
 
     public static bool IsCancellation(AssistantAction action) => TryGetCancellationTarget(action, out _);
 
@@ -140,11 +146,15 @@ public sealed class AppointmentActionReviewProjector(
         if (IsMove(action) && context.IsVoice && ParseObject(action.ReviewPayload) is { } movePayload)
         {
             MoveReviewTarget? move = await ReadBoundMoveAsync(context, action, movePayload, cancellationToken);
-            movePayload.Remove(ClinicAssistantActionReviewFields.MoveTargetFingerprint);
-            movePayload[ReviewActionTypeProperty] = RescheduleAppointmentActionType;
-            movePayload[ClinicAssistantActionReviewFields.PreviousAppointmentReview] = move?.Previous;
-            movePayload[ClinicAssistantActionReviewFields.AppointmentReview] = move?.Destination;
-            return action with { ReviewPayload = movePayload.ToJsonString() };
+            JsonObject review = new()
+            {
+                [ReviewActionTypeProperty] = RescheduleAppointmentActionType,
+                [ClinicAssistantActionReviewFields.PreviousAppointmentReview] = move?.Previous,
+                [ClinicAssistantActionReviewFields.AppointmentReview] = move?.Destination
+            };
+            if (action.ActionType == AppointmentAdministrationToolName)
+                review[OperationProperty] = MoveReservationOperation;
+            return action with { ReviewPayload = review.ToJsonString(VoiceReviewJson) };
         }
 
         if (HasBoundMove(action) && ParseObject(action.ReviewPayload) is { } screenMove)
