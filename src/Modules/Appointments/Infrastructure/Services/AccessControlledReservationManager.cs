@@ -1,3 +1,4 @@
+using Vitarish.Appointments.Application;
 using Vitarish.Entities.Contracts.Models;
 using Vitarish.Requests.Application.Abstractions;
 
@@ -17,23 +18,35 @@ internal class AccessControlledReservationManager(
 
     private static InvalidOperationException AccessDenied => new("Access denied: you do not own this reservation.");
 
+    private ReservationReadScope Reads => new(requestContext.TenantId, UserId, ElevatedAccess);
+
     public async Task<EntityResult<ReservationReadDto>> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        EntityResult<ReservationReadDto> result = await reservationManager.GetAsync(id, cancellationToken);
+        ReservationReadScope scope = Reads;
+        if (!scope.IsBound)
+            return MissingReservation(id);
 
-        return !ElevatedAccess && result.Value is not null && result.Value.ReservingPartyId != UserId
-            ? EntityResult<ReservationReadDto>.Failure(EntityError.NotFound("Reservation not found.", nameof(id)))
-            : result;
+        EntityResult<ReservationReadDto> result = await reservationManager.GetAsync(id, cancellationToken);
+        return result.Value is not null && !scope.Includes(result.Value) ? MissingReservation(id) : result;
     }
 
+    private static EntityResult<ReservationReadDto> MissingReservation(Guid id) =>
+        EntityResult<ReservationReadDto>.Failure(EntityError.NotFound("Reservation not found.", nameof(id)));
+
     public Task<EntityResult<IReadOnlyList<ReservationReadDto>>> GetListAsync(ReservationDescriptorDto descriptor, CancellationToken cancellationToken)
-        => reservationManager.GetListAsync(ScopeDescriptor(descriptor), cancellationToken);
+        => Reads.Restrict(descriptor) is { } scoped
+            ? reservationManager.GetListAsync(scoped, cancellationToken)
+            : Task.FromResult(EntityResult<IReadOnlyList<ReservationReadDto>>.Success([]));
 
     public Task<EntityResult<PartedResult<ReservationReadDto>>> GetPartedAsync(ReservationDescriptorDto descriptor, CancellationToken cancellationToken)
-        => reservationManager.GetPartedAsync(ScopeDescriptor(descriptor), cancellationToken);
+        => Reads.Restrict(descriptor) is { } scoped
+            ? reservationManager.GetPartedAsync(scoped, cancellationToken)
+            : Task.FromResult(EntityResult<PartedResult<ReservationReadDto>>.Success(new([], 0)));
 
     public Task<EntityResult<int>> CountAsync(ReservationDescriptorDto descriptor, CancellationToken cancellationToken)
-        => reservationManager.CountAsync(ScopeDescriptor(descriptor), cancellationToken);
+        => Reads.Restrict(descriptor) is { } scoped
+            ? reservationManager.CountAsync(scoped, cancellationToken)
+            : Task.FromResult(EntityResult<int>.Success(0));
 
     public Task<EntityResult<ReservationReadDto>> AddAsync(ReservationWriteDto dto, CancellationToken cancellationToken)
         => reservationManager.AddAsync(dto, cancellationToken);
@@ -224,9 +237,6 @@ internal class AccessControlledReservationManager(
 
     public Task<EntityResult> MoveReservationAsync(Guid reservationId, Guid targetShiftId, DateOnly targetDate, CancellationToken cancellationToken)
         => ElevatedAccess ? reservationManager.MoveReservationAsync(reservationId, targetShiftId, targetDate, cancellationToken) : throw ElevatedAccessRequired;
-
-    private ReservationDescriptorDto ScopeDescriptor(ReservationDescriptorDto descriptor)
-        => ElevatedAccess ? descriptor : descriptor with { ReservingPartyId = UserId };
 
     private async Task EnsureOwnershipAsync(Guid id, CancellationToken cancellationToken)
     {
