@@ -29,7 +29,11 @@ public sealed class OperationsAssistantActionCommitter(IAppointmentSchedulingAge
         if (!Operations.TryGetValue(action.ActionType, out AgentSchedulingOperation operation))
             return AssistantActionCommitResult.Failed("unsupported_action", "The scheduling action is not enabled.");
         AgentSchedulingContext schedulingContext = new(action.PracticeId, action.AgentRunId, action.ToolCallId ?? action.ActionId.ToString("N"), action.ToolName ?? action.ActionType, context.AuthenticatedUserId);
-        AgentSchedulingResult result = await scheduling.ExecutePreparedAsync(schedulingContext, operation, cancellationToken);
+        AgentSchedulingResult result = await scheduling.ExecutePreparedAsync(
+            schedulingContext,
+            operation,
+            action.OwningProposalId,
+            cancellationToken);
         return result.Status switch
         {
             AgentSchedulingStatus.Succeeded or AgentSchedulingStatus.AlreadyApplied => AssistantActionCommitResult.Completed(JsonSerializer.Serialize(result)),

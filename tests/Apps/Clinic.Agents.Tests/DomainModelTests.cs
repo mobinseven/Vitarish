@@ -24,6 +24,18 @@ public sealed class DomainModelTests
     }
 
     [Fact]
+    public void The_domain_model_names_the_guarded_appointment_and_surgery_operations()
+    {
+        ClinicAssistantDomainModel.Create().ToolNames.Should().Contain(
+            "get_operations_availability",
+            "prepare_book_appointment",
+            "prepare_reschedule_appointment",
+            "list_operations_surgery_types",
+            "prepare_operations_surgery",
+            "prepare_operations_surgery_update");
+    }
+
+    [Fact]
     public void The_production_registration_validates_every_procedure_action_with_its_committer()
     {
         AssistantCapabilityRegistry registry = LiveOperationsAssistant.RealServices().GetRequiredService<AssistantCapabilityRegistry>();

@@ -5,11 +5,14 @@ using Vitarish.Intelligence.Application.Agents;
 
 namespace Vitarish.Clinic.Application.Assistant;
 
-public sealed class VoiceAssistant(IAssistantContextFactory contextFactory, ISender sender)
+public sealed class VoiceAssistant(
+    IAssistantContextFactory contextFactory,
+    IAssistantVoiceContextFactory voiceContextFactory,
+    ISender sender)
 {
     private async Task<AssistantContext> VoiceContextAsync(Guid? patient, string? conversation, CancellationToken ct)
     {
-        AssistantContext owner = await contextFactory.CreateOperationsAsync(conversation, ct);
+        AssistantContext owner = await voiceContextFactory.CreateVoiceOperationsAsync(conversation, ct);
         if (owner.Role != AssistantOperationsScope.TenantOwnerRole) throw new UnauthorizedAccessException();
         AssistantContext context = patient is Guid id
             ? await contextFactory.CreateAsync(id, conversation, ct)
@@ -29,18 +32,32 @@ public sealed class VoiceAssistant(IAssistantContextFactory contextFactory, ISen
         AssistantResult result = await sender.Send(new RunAssistant(context, new AssistantInput(message)), ct);
         if (result.Outcome != AssistantRunOutcome.Succeeded) throw new InvalidOperationException();
         List<VoiceProposal> proposals = [];
+        bool bookingReviewUnavailable = false;
         AssistantContext reviewContext = context with { ConversationId = result.ConversationId, IsNewConversation = false };
         foreach (AssistantAction candidate in result.Actions.Where(action => action.Status == AssistantActionStatus.Proposed))
         {
             AssistantActionResult reviewed = await sender.Send(new GetAssistantAction(candidate.ActionId, reviewContext), ct);
             if (reviewed.Outcome != AssistantActionOutcome.Succeeded ||
-                reviewed.Action is not { Status: AssistantActionStatus.Proposed } action ||
-                action.ConversationId != reviewContext.ConversationId || !AppointmentActionReviewProjector.HasVoiceReview(action))
+                reviewed.Action is not { Status: AssistantActionStatus.Proposed } action)
+            {
+                bookingReviewUnavailable |= AppointmentActionReviewProjector.IsCandidateBooking(candidate);
                 continue;
+            }
+            if (action.ConversationId != reviewContext.ConversationId || !AppointmentActionReviewProjector.HasVoiceReview(action))
+            {
+                bookingReviewUnavailable |= AppointmentActionReviewProjector.IsCandidateBooking(action);
+                continue;
+            }
             proposals.Add(new(action.ActionId,
                 string.IsNullOrWhiteSpace(action.Summary) ? action.ActionType : action.Summary,
                 action.ReviewPayload, action.ActionPolicyRevision));
         }
+        if (bookingReviewUnavailable)
+            result = result with
+            {
+                Messages = [.. result.Messages, new(AssistantMessageKind.AssistantMessage,
+                    AppointmentActionReviewProjector.BookingRecoveryMessage(reviewContext))]
+            };
         return (result, [.. proposals]);
     }
 

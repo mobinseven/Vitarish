@@ -7,7 +7,6 @@ namespace Vitarish.Clinic.Agents;
 
 public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
 {
-    private const string VoiceChannel = "voice";
     public DateTimeOffset CurrentUtc => timeProvider.GetUtcNow();
 
     public AgentExecutionContext Create(AssistantContext context)
@@ -39,7 +38,7 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             metadata[AgentRuntimeExecutionEnvelope.SelectedRecordIdMetadataKey] = occurrence.ShiftId.ToString("D");
             metadata[AgentRuntimeExecutionEnvelope.SelectedRecordDateMetadataKey] = occurrence.OriginalDate.ToString("O");
         }
-        if (context.IsVoice) metadata[VoiceChannel] = bool.TrueString;
+        if (context.IsVoice) metadata[AgentRuntimeExecutionEnvelope.VoiceChannelMetadataKey] = bool.TrueString;
         return new(Guid.NewGuid().ToString("N"), metadata);
     }
 
@@ -55,6 +54,7 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             : throw new InvalidOperationException($"Agent execution metadata is missing {name}.");
 
         string subjectKind = Required("subjectKind");
+        bool isVoice = metadata.ContainsKey(AgentRuntimeExecutionEnvelope.VoiceChannelMetadataKey);
         if (!string.Equals(subjectKind, expected.SubjectKind, StringComparison.Ordinal) ||
             !string.Equals(Required("tenantId"), expected.PracticeId, StringComparison.Ordinal) ||
             !string.Equals(Required(AssistantRunMetadata.PracticeId), expected.PracticeId, StringComparison.Ordinal) ||
@@ -70,7 +70,8 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             !string.Equals(envelope.TenantId, expected.PracticeId, StringComparison.Ordinal) ||
             !string.Equals(envelope.PracticeId, expected.PracticeId, StringComparison.Ordinal) ||
             !string.Equals(envelope.AuthenticatedUserId, expected.AuthenticatedUserId, StringComparison.Ordinal) ||
-            !string.Equals(envelope.ConversationId, expected.ConversationId, StringComparison.Ordinal))
+            !string.Equals(envelope.ConversationId, expected.ConversationId, StringComparison.Ordinal) ||
+            envelope.IsVoice != isVoice)
             throw new InvalidOperationException("The signed Clinic execution envelope does not match the trusted scope.");
 
         Guid patientId = Guid.Parse(Required("patientId"));
@@ -85,7 +86,7 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             SelectedShiftOccurrence = envelope.SelectedRecordId is { } shiftId && envelope.SelectedRecordDate is { } originalDate
                 ? new ShiftOccurrenceKey(shiftId, originalDate)
                 : null,
-            IsVoice = metadata.ContainsKey(VoiceChannel)
+            IsVoice = isVoice
         };
     }
 

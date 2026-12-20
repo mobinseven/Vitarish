@@ -79,10 +79,24 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
         AgentAppointmentInput input = new(Guid.NewGuid(), new(2026, 8, 12), "patient");
 
         AgentSchedulingResult<AgentSchedulingProposal> prepared = await sut.PrepareBookAppointmentAsync(Context(), input, default);
-        AgentSchedulingResult first = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.BookAppointment, default);
-        AgentSchedulingResult replay = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.BookAppointment, default);
+        AgentSchedulingProposal proposal = prepared.Value!;
+        AgentSchedulingResult<AgentSchedulingProposal> loaded = await sut.GetPreparedProposalAsync(
+            Context(), AgentSchedulingOperation.BookAppointment, proposal.Id, default);
+        AgentSchedulingResult<AgentSchedulingProposal> wrongActor = await sut.GetPreparedProposalAsync(
+            Context() with { ActorId = "another-owner" }, AgentSchedulingOperation.BookAppointment, proposal.Id, default);
+        AgentSchedulingResult<AgentSchedulingProposal> wrongProposal = await sut.GetPreparedProposalAsync(
+            Context(), AgentSchedulingOperation.BookAppointment, Guid.NewGuid(), default);
+        AgentSchedulingResult mismatch = await sut.ExecutePreparedAsync(
+            Context(), AgentSchedulingOperation.BookAppointment, Guid.NewGuid(), default);
+        AgentSchedulingResult first = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.BookAppointment, proposal.Id, default);
+        AgentSchedulingResult replay = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.BookAppointment, proposal.Id, default);
 
         prepared.Status.Should().Be(AgentSchedulingStatus.Prepared);
+        loaded.Status.Should().Be(AgentSchedulingStatus.Prepared);
+        loaded.Value.Should().Be(proposal);
+        wrongActor.Status.Should().Be(AgentSchedulingStatus.Forbidden);
+        wrongProposal.Status.Should().Be(AgentSchedulingStatus.Conflict);
+        mismatch.Status.Should().Be(AgentSchedulingStatus.Conflict);
         first.Status.Should().Be(AgentSchedulingStatus.Succeeded);
         replay.Status.Should().Be(AgentSchedulingStatus.AlreadyApplied);
         reservations.Verify(x => x.ReserveAsync(input.ShiftId, input.Date, input.ReservingPartyId, input.EstimatedSessionLength, It.IsAny<CancellationToken>()), Times.Once);
@@ -102,7 +116,7 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
 
         AgentSchedulingResult<AgentSchedulingProposal> prepared = await sut.PrepareRescheduleAppointmentAsync(
             Context(), new(appointmentId, Guid.NewGuid(), new(2026, 8, 19)), default);
-        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.RescheduleAppointment, default);
+        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.RescheduleAppointment, prepared.Value!.Id, default);
 
         prepared.Status.Should().Be(AgentSchedulingStatus.Prepared);
         executed.Status.Should().Be(AgentSchedulingStatus.Conflict);
@@ -199,8 +213,8 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
         AgentShiftInput input = ValidShift();
 
         AgentSchedulingResult<AgentSchedulingProposal> prepared = await sut.PrepareCreateShiftAsync(Context(), input, default);
-        AgentSchedulingResult first = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CreateShift, default);
-        AgentSchedulingResult replay = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CreateShift, default);
+        AgentSchedulingResult first = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CreateShift, prepared.Value!.Id, default);
+        AgentSchedulingResult replay = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CreateShift, prepared.Value!.Id, default);
 
         prepared.Status.Should().Be(AgentSchedulingStatus.Prepared);
         first.Status.Should().Be(AgentSchedulingStatus.Succeeded);
@@ -221,7 +235,7 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
         AppointmentSchedulingAgentCapability sut = Create(shifts: shifts.Object);
 
         AgentSchedulingResult<AgentSchedulingProposal> prepared = await sut.PrepareEditShiftAsync(Context(), ValidShift(shiftId), default);
-        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.EditShift, default);
+        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.EditShift, prepared.Value!.Id, default);
 
         prepared.Status.Should().Be(AgentSchedulingStatus.Prepared);
         executed.Status.Should().Be(AgentSchedulingStatus.Conflict);
@@ -251,7 +265,7 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
 
         AgentSchedulingResult<AgentSchedulingProposal> prepared = await sut.PrepareCreateShiftAsync(
             Context(), ValidShift() with { TimeZone = "not-a-time-zone" }, default);
-        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CreateShift, default);
+        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CreateShift, prepared.Value!.Id, default);
 
         prepared.Status.Should().Be(AgentSchedulingStatus.Prepared);
         executed.Status.Should().Be(AgentSchedulingStatus.Failed);
@@ -283,7 +297,7 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
         AppointmentSchedulingAgentCapability sut = Create(new Mock<IAccessControlledReservationManager>().Object, shifts.Object);
 
         AgentSchedulingResult<AgentSchedulingProposal> prepared = await sut.PrepareCloseShiftAsync(Context(), shiftId, default);
-        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CloseShift, default);
+        AgentSchedulingResult executed = await sut.ExecutePreparedAsync(Context(), AgentSchedulingOperation.CloseShift, prepared.Value!.Id, default);
 
         prepared.Status.Should().Be(AgentSchedulingStatus.Prepared);
         executed.Status.Should().Be(AgentSchedulingStatus.Conflict);
@@ -450,7 +464,7 @@ public sealed class AppointmentSchedulingAgentCapabilityTests
         reservations.VerifyNoOtherCalls();
     }
 
-    private static AgentSchedulingContext Context() => new("practice", "agent-run", "tool-call", "confirm");
+    private static AgentSchedulingContext Context() => new("practice", "agent-run", "tool-call", "confirm", "owner");
 
     private static AgentShiftInput ValidShift(Guid id = default) => new(
         ShiftVisibility.Public,

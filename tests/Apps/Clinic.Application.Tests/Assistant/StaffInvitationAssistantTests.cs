@@ -111,7 +111,7 @@ public sealed class StaffInvitationAssistantTests
             new PreparedActionLifecycle(store, new FixedTimeProvider(Now)),
             new AssistantActionCommitterRegistry([committer]),
             registry,
-            cancellations: new(null!, null!));
+            cancellations: new(null!, null!, null!));
 
         AssistantActionResult result = await handler.Handle(
             new(store.Current.ActionId, PracticeContext(StaffRole)), CancellationToken.None);
@@ -149,7 +149,7 @@ public sealed class StaffInvitationAssistantTests
             new PreparedActionLifecycle(store, new FixedTimeProvider(Now)),
             new AssistantActionCommitterRegistry(committers),
             registry,
-            cancellations: new(null!, null!));
+            cancellations: new(null!, null!, null!));
 
         AssistantActionResult result = await handler.Handle(
             new(store.Current.ActionId, PracticeContext(StaffRole)), CancellationToken.None);
@@ -176,7 +176,7 @@ public sealed class StaffInvitationAssistantTests
             new PreparedActionLifecycle(store, new FixedTimeProvider(Now)),
             new AssistantActionCommitterRegistry([committer]),
             registry,
-            cancellations: new(null!, null!));
+            cancellations: new(null!, null!, null!));
 
         AssistantActionResult result = await handler.Handle(
             new(store.Current.ActionId, PracticeContext(AssistantOperationsScope.TenantOwnerRole)), CancellationToken.None);

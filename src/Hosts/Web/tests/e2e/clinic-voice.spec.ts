@@ -67,7 +67,7 @@ const searchPatients = sourceStringConstant(
 );
 const candidateTokenField = "candidateToken" satisfies keyof ClinicAssistantCandidateResponse;
 const prepareSurgery = sourceStringConstant(
-  "src/Apps/Clinic/Infrastructure/Assistant/Capabilities/Surgery/PatientSurgeryAgentCapability.cs", "OperationsPrepareTool",
+  "src/Apps/Clinic/Application/Assistant/Capabilities/ClinicAssistantActionToolNames.cs", "PrepareOperationsSurgery",
 );
 const createReservation = sourceStringConstant(appointmentPayload, "CreateReservationOperation");
 const scriptPrefix = sourceStringConstant("src/Hosts/E2e/Infrastructure/Events/E2eScriptedAgentRunner.cs", "ScriptPrefix");

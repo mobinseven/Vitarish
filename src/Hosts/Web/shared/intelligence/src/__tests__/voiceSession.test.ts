@@ -10,8 +10,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function setup() {
-  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), result: vi.fn(), outcome: vi.fn(), select: vi.fn() };
+async function setup(formatReview: (review: unknown) => string | undefined = () => undefined) {
+  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), result: vi.fn(), outcome: vi.fn(), select: vi.fn(), formatReview };
   const track = { enabled: true, stop: vi.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const capture = vi.fn(async () => stream);
@@ -74,7 +74,9 @@ it("only captures after authorization, discards buffered speech on interruption 
 });
 
 it("keeps the confirmation code out of audio and admits speech only after local read-back", async () => {
-  const { session, track, port, receive, socket, events } = await setup();
+  const { session, track, port, receive, socket, events } = await setup(review =>
+    typeof review === "object" && review !== null && "duration" in review ? `Appointment duration ${String(review.duration)} minutes.` : undefined,
+  );
   receive(wire.Ready);
   await vi.waitFor(() => expect(track).toHaveProperty("onended"));
   const speak = vi.fn();
@@ -96,6 +98,47 @@ it("keeps the confirmation code out of audio and admits speech only after local 
   expect(socket.send).toHaveBeenLastCalledWith(data);
   receive(wire.Outcome, { accepted: true, actionId: "reviewed" });
   expect(events.outcome).toHaveBeenCalledWith(true, "reviewed");
+  session.close();
+});
+
+it.each([
+  { name: "missing safe formatter output", review: JSON.stringify({ patientName: "REDACTED-VOICE-SENTINEL" }), formatter: () => undefined },
+  { name: "malformed review JSON", review: "{malformed", formatter: () => "Should not be spoken." },
+  { name: "formatter failure", review: "{}", formatter: () => { throw new Error("local formatting failed"); } },
+])("fails closed for $name without sending Played", async ({ review, formatter }) => {
+  const { session, track, receive, socket, events } = await setup(formatter);
+  receive(wire.Ready);
+  await vi.waitFor(() => expect(track).toHaveProperty("onended"));
+  const speak = vi.fn();
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en", localService: true }], speak });
+  receive(wire.Challenge, { summary: "Untrusted summary", review, phrase: "display-only phrase" });
+
+  expect(speak).not.toHaveBeenCalled();
+  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: wire.Played }));
+  expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: wire.Mute }));
+  expect(events.caption).not.toHaveBeenCalledWith(expect.stringContaining("REDACTED-VOICE-SENTINEL"), false);
+  session.close();
+});
+
+it("does not report Played when local review speech is interrupted or errors", async () => {
+  const { session, track, receive, socket } = await setup(() => "Verified local review.");
+  receive(wire.Ready);
+  await vi.waitFor(() => expect(track).toHaveProperty("onended"));
+  const speak = vi.fn();
+  vi.stubGlobal("SpeechSynthesisUtterance", class { onend?: () => void; onerror?: () => void; constructor(public text: string) {} });
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en", localService: true }], speak, cancel: vi.fn() });
+  receive(wire.Challenge, { summary: "Unused", review: "{}", phrase: "display-only phrase" });
+  const [utterance] = speak.mock.calls[0];
+
+  receive(wire.Interrupted);
+  utterance.onend();
+  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: wire.Played }));
+
+  receive(wire.Challenge, { summary: "Unused", review: "{}", phrase: "display-only phrase" });
+  const [interrupted] = speak.mock.calls[1];
+  interrupted.onerror();
+  interrupted.onend();
+  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: wire.Played }));
   session.close();
 });
 

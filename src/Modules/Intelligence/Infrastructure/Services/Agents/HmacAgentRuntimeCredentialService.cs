@@ -76,6 +76,7 @@ public sealed class HmacAgentRuntimeCredentialService(
         envelope.CurrentLocal,
         JsonSerializer.Serialize(envelope.Permissions.OrderBy(value => value, StringComparer.Ordinal).ToArray()),
         envelope.PatientNationalId ?? string.Empty) +
+        (envelope.IsVoice ? $"\n{JsonSerializer.Serialize(envelope.IsVoice)}" : string.Empty) +
         (envelope.SelectedRecordId is { } selectedId && envelope.SelectedRecordDate is { } selectedDate
             ? $"\n{selectedId:D}\n{selectedDate:O}"
             : string.Empty);

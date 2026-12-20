@@ -244,7 +244,7 @@ public sealed class AssistantOperationsHelpTests
                 registry,
                 time,
                 new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore()),
-                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!)),
+                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!, null!)),
             new AssistantToolResolver(manifestComposer),
             manifestComposer);
     }

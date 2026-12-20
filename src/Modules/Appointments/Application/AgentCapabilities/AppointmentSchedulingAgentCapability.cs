@@ -126,7 +126,16 @@ public interface IAppointmentSchedulingAgentCapability
     Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareCloseShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken);
     Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareCancelShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken);
     Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareArchiveShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken);
-    Task<AgentSchedulingResult> ExecutePreparedAsync(AgentSchedulingContext context, AgentSchedulingOperation operation, CancellationToken cancellationToken);
+    Task<AgentSchedulingResult<AgentSchedulingProposal>> GetPreparedProposalAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken);
+    Task<AgentSchedulingResult> ExecutePreparedAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken);
 }
 
 public sealed class AppointmentSchedulingAgentCapability(
@@ -257,14 +266,40 @@ public sealed class AppointmentSchedulingAgentCapability(
     public async Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareCancelShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken) => await PrepareShiftStatusAsync(context, AgentSchedulingOperation.CancelShift, shiftId, cancellationToken);
     public async Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareArchiveShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken) => await PrepareShiftStatusAsync(context, AgentSchedulingOperation.ArchiveShift, shiftId, cancellationToken);
 
-    public async Task<AgentSchedulingResult> ExecutePreparedAsync(AgentSchedulingContext context, AgentSchedulingOperation operation, CancellationToken cancellationToken)
+    public async Task<AgentSchedulingResult<AgentSchedulingProposal>> GetPreparedProposalAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken)
     {
-        if (!ValidContext(context)) return new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context is required.");
+        if (!ValidContext(context) || proposalId == Guid.Empty)
+            return new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context and proposal ID are required.");
+
         OperationReceipt<AgentSchedulingProposal>? proposalReceipt = await proposals.GetAsync(Key("proposal", context, operation), cancellationToken);
         AgentSchedulingProposal? proposal = proposalReceipt?.Value;
         if (proposal is null) return new(AgentSchedulingStatus.NotFound, Message: "Prepared scheduling operation was not found or expired.");
-        if (!proposal.Context.Equals(context)) return new(AgentSchedulingStatus.Forbidden, proposal.Id, Message: "Prepared operation belongs to another trusted context.");
-        if (proposal.ExpiresAt <= timeProvider.GetUtcNow()) return new(AgentSchedulingStatus.Expired, proposal.Id, Message: "Prepared scheduling operation has expired.");
+        if (!proposal.Context.Equals(context))
+            return new(AgentSchedulingStatus.Forbidden, OperationId: proposal.Id, Message: "Prepared operation belongs to another trusted context.");
+        if (proposal.Id != proposalId || proposal.Operation != operation)
+            return new(AgentSchedulingStatus.Conflict, OperationId: proposalId, Message: "The prepared scheduling proposal has changed.");
+        if (proposal.ExpiresAt <= timeProvider.GetUtcNow())
+            return new(AgentSchedulingStatus.Expired, OperationId: proposal.Id, Message: "Prepared scheduling operation has expired.");
+
+        return new(AgentSchedulingStatus.Prepared, proposal, proposal.Id);
+    }
+
+    public async Task<AgentSchedulingResult> ExecutePreparedAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken)
+    {
+        AgentSchedulingResult<AgentSchedulingProposal> proposalResult =
+            await GetPreparedProposalAsync(context, operation, proposalId, cancellationToken);
+        AgentSchedulingProposal? proposal = proposalResult.Value;
+        if (proposalResult.Status != AgentSchedulingStatus.Prepared || proposal is null)
+            return new(proposalResult.Status, proposalResult.OperationId ?? proposalId, Message: proposalResult.Message);
+
         if (proposal.ExpectedAppointmentStatus is { } expectedAppointment && proposal.EntityId is { } appointmentId)
         {
             AgentSchedulingResult<ReservationReadDto> current = await GetAppointmentAsync(context, appointmentId, cancellationToken);

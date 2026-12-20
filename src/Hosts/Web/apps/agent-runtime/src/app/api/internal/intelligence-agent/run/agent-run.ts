@@ -51,6 +51,7 @@ interface AgentRuntimeExecutionEnvelope {
   patientNationalId?: string | null;
   selectedRecordId?: string | null;
   selectedRecordDate?: string | null;
+  isVoice?: boolean;
   callbackSignature?: string | null;
 }
 
@@ -130,6 +131,7 @@ function isValidExecutionEnvelope(value: unknown): value is AgentRuntimeExecutio
   if ((selectedRecordId != null || selectedRecordDate != null) &&
       (typedEnvelope.subjectKind !== "practice" || typeof selectedRecordId !== "string" || !isGuid(selectedRecordId) ||
        typeof selectedRecordDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(selectedRecordDate))) return false;
+  if (typedEnvelope.isVoice !== undefined && typeof typedEnvelope.isVoice !== "boolean") return false;
   if (typedEnvelope.subjectKind === "practice" && (typedEnvelope.subjectId !== typedEnvelope.practiceId || typedEnvelope.tenantId !== typedEnvelope.practiceId)) return false;
   return true;
 }
@@ -424,6 +426,7 @@ function canonicalEnvelope(envelope: AgentRuntimeExecutionEnvelope): string {
     envelope.currentLocal,
     JSON.stringify([...envelope.permissions].sort()),
     envelope.patientNationalId ?? "",
+    ...(envelope.isVoice === true ? [JSON.stringify(envelope.isVoice)] : []),
     ...(envelope.selectedRecordId != null && envelope.selectedRecordDate != null
       ? [envelope.selectedRecordId, envelope.selectedRecordDate] : []),
   ].join("\n");

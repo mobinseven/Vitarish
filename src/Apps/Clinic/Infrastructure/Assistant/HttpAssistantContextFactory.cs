@@ -6,6 +6,7 @@ using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Modules.Base.Core.Identity;
 using Vitarish.Parties.Application.Profiles;
+using Vitarish.Requests.Contracts;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant;
 
@@ -16,7 +17,6 @@ public sealed class HttpAssistantContextFactory(
     ISender sender) : IAssistantContextFactory
 {
     private const string AccessClaimType = "access";
-    private const string TenantClaimType = "tenant";
     private const string DefaultLocale = "fa-IR";
     private const string DefaultPersianCalendar = "persian";
     private const string DefaultCalendar = "gregory";
@@ -34,7 +34,7 @@ public sealed class HttpAssistantContextFactory(
         HttpContext http = httpContextAccessor.HttpContext
             ?? throw new InvalidOperationException("A clinic-assistant request requires an HTTP context.");
         ClaimsPrincipal user = http.User;
-        string practiceId = user.FindFirstValue(TenantClaimType)
+        string practiceId = user.FindFirstValue(RequestContextClaimTypes.TenantId)
             ?? throw new UnauthorizedAccessException("The authenticated request has no practice scope.");
         AuthenticatedUserIdResolution userIdResolution = AuthenticatedUserIdResolver.Resolve(user);
         string authenticatedUserId = userIdResolution is AuthenticatedUserIdResolution.Success resolved
@@ -78,7 +78,7 @@ public sealed class HttpAssistantContextFactory(
         HttpContext http = httpContextAccessor.HttpContext
             ?? throw new InvalidOperationException("An operations-agent request requires an HTTP context.");
         ClaimsPrincipal user = http.User;
-        string practiceId = user.FindFirstValue(TenantClaimType)
+        string practiceId = user.FindFirstValue(RequestContextClaimTypes.TenantId)
             ?? throw new UnauthorizedAccessException("The authenticated request has no practice scope.");
         AuthenticatedUserIdResolution userIdResolution = AuthenticatedUserIdResolver.Resolve(user);
         string authenticatedUserId = userIdResolution is AuthenticatedUserIdResolution.Success resolved

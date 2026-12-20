@@ -4,7 +4,7 @@
  * with usage, tool errors, model resolution per round and structured output.
  */
 import { NextRequest } from "next/server";
-import { signAgentCallback } from "../../../../../../../../tests/e2e/agentCallback";
+import { agentEnvelopeCanonical, base64UrlHmac, signAgentCallback } from "../../../../../../../../tests/e2e/agentCallback";
 import { twoHostE2eAgentSharedSecretEnvironmentKey, twoHostE2eSignedCallbackFixtureEnvironmentKey } from "../../../../../../../../scripts/two-host-e2e-artifacts.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -75,6 +75,7 @@ interface RunOptions {
   answerStream?: boolean;
   attempt?: number;
   signedCallback?: SignedCallbackFixture;
+  executionEnvelope?: Record<string, unknown>;
 }
 interface SignedCallbackFixture {
   url: string;
@@ -103,15 +104,18 @@ function runRequest(path: string, options: RunOptions = {}): NextRequest {
       },
       input: { userInput: "question" },
       tools,
+      executionEnvelope: {
+        ...(fixture?.envelope ?? {
+          version: 1, executionId: "execution-1", agentKey: "agent", tenantId: practiceId, practiceId,
+          subjectKind: "practice", subjectId: practiceId, authenticatedUserId: "user", conversationId: "conversation",
+          toolCallId: "", toolName: "", credentialVersion: 1, expiresAt: new Date(now.getTime() + 60_000).toISOString(),
+          correlationId: "correlation", role: "owner", locale: "en", timeZone: "UTC", calendar: "gregory",
+          currentUtc: now.toISOString(), currentLocal: now.toISOString(), permissions: ["read"],
+        }),
+        ...options.executionEnvelope,
+      },
       answerStream: options.answerStream ? { messageId: "answer-1", fieldPath: [answerField] } : undefined,
       attempt: options.attempt,
-      executionEnvelope: fixture?.envelope ?? {
-        version: 1, executionId: "execution-1", agentKey: "agent", tenantId: practiceId, practiceId,
-        subjectKind: "practice", subjectId: practiceId, authenticatedUserId: "user", conversationId: "conversation",
-        toolCallId: "", toolName: "", credentialVersion: 1, expiresAt: new Date(now.getTime() + 60_000).toISOString(),
-        correlationId: "correlation", role: "owner", locale: "en", timeZone: "UTC", calendar: "gregory",
-        currentUtc: now.toISOString(), currentLocal: now.toISOString(), permissions: ["read"],
-      },
       limits: { maxIterations: 6, maxToolCalls: options.maxToolCalls ?? 2, maxTokens, effectiveTimeout: "00:01:00" },
       callbackUrl: fixture?.url ?? "http://localhost/callback",
       callbackCredential: fixture ? signAgentCallback(process.env[twoHostE2eAgentSharedSecretEnvironmentKey]!, { ...fixture.envelope }) : "credential",
@@ -143,6 +147,7 @@ async function run(transport: Transport, options: RunOptions = {}): Promise<Outc
 
 describe("agent runtime against the real Agents SDK Runner", () => {
   let callbacks: number;
+  let callbackBodies: Array<Record<string, unknown>>;
   let callbackResponse: () => Response;
   let modelCalls: () => Array<Record<string, unknown>>;
   beforeEach(() => {
@@ -154,9 +159,11 @@ describe("agent runtime against the real Agents SDK Runner", () => {
     scenario.rounds = [];
     scenario.inputs = [];
     callbacks = 0;
+    callbackBodies = [];
     callbackResponse = () => Response.json({ callId: "call", output: "tool-output", isError: false });
-    vi.stubGlobal("fetch", vi.fn(async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       callbacks += 1;
+      callbackBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return callbackResponse();
     }));
   });
@@ -285,6 +292,63 @@ describe("agent runtime against the real Agents SDK Runner", () => {
       expect(response.status).toBe(400);
     }
     expect(scenario.calls).toBe(0);
+  });
+
+  it.each(transports)("preserves legacy Chat and signed Voice scope through the %s callback", async (transport) => {
+    const cases = [
+      {
+        name: "unmarked Chat",
+        overrides: {},
+        voice: false,
+      },
+      {
+        name: "explicit Chat",
+        overrides: { isVoice: false },
+        voice: false,
+      },
+      {
+        name: "Voice with selected occurrence",
+        overrides: {
+          isVoice: true,
+          selectedRecordId: "22222222-2222-4222-8222-222222222222",
+          selectedRecordDate: "2026-12-19",
+        },
+        voice: true,
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      scenario.calls = 0;
+      callbackBodies = [];
+      scenario.rounds = [
+        { output: [toolCall("voice-call")], totalTokens: 10 },
+        { output: [message("done")], totalTokens: 10 },
+      ];
+      expect(await run(transport, { executionEnvelope: testCase.overrides })).toMatchObject({ isSuccess: true });
+      expect(callbackBodies).toHaveLength(1);
+      const callback = callbackBodies[0].executionEnvelope as Record<string, unknown>;
+      expect(callback.isVoice === true).toBe(testCase.voice);
+      const signature = callback.callbackSignature;
+      const unsigned = { ...callback };
+      delete unsigned.callbackSignature;
+      expect(signature).toBe(base64UrlHmac("credential", agentEnvelopeCanonical(unsigned, true)));
+      if (testCase.name === "Voice with selected occurrence") {
+        expect(callback.selectedRecordId).toBe("22222222-2222-4222-8222-222222222222");
+        expect(callback.selectedRecordDate).toBe("2026-12-19");
+      }
+    }
+  });
+
+  it.each(transports)("rejects malformed optional Voice markers before the %s run starts", async (transport) => {
+    for (const isVoice of ["true", 1, null, {}]) {
+      const request = runRequest(transport === "buffered" ? "run" : "run/stream", {
+        executionEnvelope: { isVoice },
+      });
+      const response = transport === "buffered" ? await bufferedPost(request) : await streamedPost(request);
+      expect(response.status).toBe(400);
+    }
+    expect(scenario.calls).toBe(0);
+    expect(callbacks).toBe(0);
   });
 });
 

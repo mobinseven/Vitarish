@@ -327,10 +327,13 @@ internal static class LiveOperationsAssistant
     internal static IEnumerable<IAssistantCapability> RealCapabilities() => RealServices().GetServices<IAssistantCapability>();
 
     /// <summary>The production Clinic assistant registration, with data dependencies mocked.</summary>
-    internal static IServiceProvider RealServices()
+    internal static IServiceProvider RealServices(TimeProvider? timeProvider = null)
     {
         ServiceCollection services = new();
         _ = services.AddLogging();
+        _ = services.AddSingleton(new AssistantOptions(LiveAgentSettings.Model));
+        if (timeProvider is not null)
+            _ = services.AddSingleton(timeProvider);
         _ = services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
             new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
         _ = services.AddClinicInfrastructure();
@@ -347,6 +350,7 @@ internal static class LiveOperationsAssistant
         _ = services.AddTransient<Vitarish.Contents.Agents.IContentsAgentTool, Vitarish.Contents.Agents.ContentsCreateDraftEntryAgentTool>();
         _ = services.AddTransient<Vitarish.Contents.Agents.IContentsAgentTool, Vitarish.Contents.Agents.ContentsSaveDraftAgentTool>();
         _ = services.AddSingleton(new Mock<Vitarish.Search.Application.Abstractions.ISearchService>().Object);
+        _ = services.AddSingleton<IUniversalIntelligenceAgentTool, CalendarDateConversionTool>();
         AddMocksForMissingDependencies(services);
         return services.BuildServiceProvider();
     }
@@ -360,6 +364,7 @@ internal static class LiveOperationsAssistant
             if (!visited.Add(type) || type.IsGenericTypeDefinition || type.Namespace?.StartsWith("Vitarish.", StringComparison.Ordinal) != true) continue;
             foreach (ParameterInfo parameter in type.GetConstructors().SelectMany(constructor => constructor.GetParameters()))
             {
+                if (parameter.HasDefaultValue) continue;
                 Type dependency = parameter.ParameterType;
                 if (dependency.IsGenericType && dependency.GetGenericTypeDefinition() == typeof(IEnumerable<>)) continue;
                 if (services.Any(descriptor => descriptor.ServiceType == dependency ||

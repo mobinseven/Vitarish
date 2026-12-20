@@ -114,7 +114,10 @@ public sealed class AssistantConversationLifecycleTests
         sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()))
             .Callback<IRequest<AssistantResult>, CancellationToken>((request, _) => captured = ((RunAssistant)request).Context)
             .ReturnsAsync(new AssistantResult("run-1", "conv", [], []));
-        _ = await new AssistantConversationEndpoint(factory.Object, sender.Object).RunAsync(
+        _ = await new AssistantConversationEndpoint(
+            factory.Object,
+            new Mock<IAssistantVoiceContextFactory>(MockBehavior.Strict).Object,
+            sender.Object).RunAsync(
             new(agentKey, AssistantSubjects.PracticeKind, "practice", "hello", null), CancellationToken.None);
         return captured!;
     }

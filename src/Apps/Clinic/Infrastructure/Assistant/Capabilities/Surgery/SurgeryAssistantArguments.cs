@@ -8,7 +8,13 @@ using Vitarish.Clinic.Application.Assistant;
 namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Surgery;
 
 /// <summary>The trusted scope of a surgery tool call, read from the server-built execution metadata.</summary>
-internal sealed record SurgeryAssistantScope(string PracticeId, string UserId, string AgentRunId, string SubjectKind, Guid PatientId)
+internal sealed record SurgeryAssistantScope(
+    string PracticeId,
+    string UserId,
+    string AgentRunId,
+    string SubjectKind,
+    Guid PatientId,
+    string? TimeZone = null)
 {
     public const string PatientSubject = "patient";
     public const string PracticeSubject = "practice";
@@ -21,7 +27,13 @@ internal sealed record SurgeryAssistantScope(string PracticeId, string UserId, s
         Guid patientId = Guid.TryParse(Optional(context, "patientId"), out Guid parsed) ? parsed : Guid.Empty;
         if (subjectKind == PatientSubject && patientId == Guid.Empty)
             throw new InvalidOperationException("The trusted surgery patient scope is incomplete.");
-        return new(Required(context, AssistantRunMetadata.PracticeId), Required(context, AssistantRunMetadata.AuthenticatedUserId), context.ExecutionId, subjectKind, patientId);
+        return new(
+            Required(context, AssistantRunMetadata.PracticeId),
+            Required(context, AssistantRunMetadata.AuthenticatedUserId),
+            context.ExecutionId,
+            subjectKind,
+            patientId,
+            Optional(context, AssistantRunMetadata.TimeZone));
     }
 
     /// <summary>The route-bound patient; practice-scope tools never call this.</summary>
@@ -117,11 +129,11 @@ internal static class SurgeryAssistantSchemas
         """ "personsToNotify":{"type":"array","items":{"type":"string"},"description":"Optional legacy field; reminders are sent automatically to the patient and team."},"contacts":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"destination":{"type":"string"},"channel":{"type":"string","enum":["email","sms"]}},"required":["name","destination","channel"],"additionalProperties":false},"description":"Optional legacy field."}""";
 
     public static readonly string PatientPlan =
-        "{\"type\":\"object\",\"properties\":{" + PlanFields + "," + LegacyFields + "},\"required\":[\"catalogId\",\"name\",\"scheduledAt\"],\"additionalProperties\":false}";
+        "{\"type\":\"object\",\"properties\":{" + PlanFields + "," + LegacyFields + "},\"required\":[\"catalogId\",\"scheduledAt\"],\"additionalProperties\":false}";
 
     public static readonly string PracticePlan =
         "{\"type\":\"object\",\"properties\":{\"candidateToken\":{\"type\":\"string\",\"description\":\"The patient's opaque token from " +
-        ClinicPresentableToolNames.SearchPatients + ".\"}," + PlanFields + "},\"required\":[\"candidateToken\",\"catalogId\",\"name\",\"scheduledAt\"],\"additionalProperties\":false}";
+        ClinicPresentableToolNames.SearchPatients + ".\"}," + PlanFields + "},\"required\":[\"candidateToken\",\"catalogId\",\"scheduledAt\"],\"additionalProperties\":false}";
 
     public static readonly string Edit =
         "{\"type\":\"object\",\"properties\":{\"surgeryId\":{\"type\":\"string\"}," + PlanFields +

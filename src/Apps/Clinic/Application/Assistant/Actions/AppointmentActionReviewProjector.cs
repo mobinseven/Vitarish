@@ -18,23 +18,35 @@ namespace Vitarish.Clinic.Application.Assistant.Actions;
 /// <summary>Projects Clinic-owned appointment details into the authorized action review.</summary>
 public sealed class AppointmentActionReviewProjector(
     IAppointmentSchedulingAgentCapability scheduling,
+    IAssistantPatientSearch patientSearch,
     AppointmentPresentation appointmentPresentation) : IAssistantActionReviewProjector
 {
     private static readonly string ReviewActionTypeProperty =
         JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType));
 
-    private const string TargetFingerprint = "cancellationTargetFingerprint";
-
     public static bool IsCancellation(AssistantAction action) => TryGetCancellationTarget(action, out _);
 
-    public static bool HasVoiceReview(AssistantAction action) =>
-        !IsBooking(action, out JsonObject? payload) ||
-        payload?[ClinicAssistantActionReviewFields.AppointmentReview] is JsonObject;
+    public static bool IsCandidateBooking(AssistantAction action) =>
+        string.Equals(action.ActionType, BookAppointmentActionType, StringComparison.Ordinal);
+
+    public static bool HasVoiceReview(AssistantAction action)
+    {
+        if (IsBooking(action, out JsonObject? payload))
+            return AppointmentPresentation.IsCompleteReview(payload?[ClinicAssistantActionReviewFields.AppointmentReview]);
+
+        return !IsCandidateBooking(action) ||
+            HasCandidateBookingReview(action);
+    }
 
     public static string RecoveryMessage(AssistantContext context) =>
         CultureInfo.GetCultureInfo(context.Locale).TwoLetterISOLanguageName == "fa"
             ? "پیشنهاد لغو قابل تأیید نیست. فهرست نوبت‌ها را دوباره بگیرید، نوبت موردنظر را انتخاب کنید و دوباره درخواست لغو بدهید."
             : "This cancellation cannot be confirmed. List appointments again, select the intended appointment, and ask to cancel it again.";
+
+    public static string BookingRecoveryMessage(AssistantContext context) =>
+        CultureInfo.GetCultureInfo(context.Locale).TwoLetterISOLanguageName == "fa"
+            ? "جزئیات رزرو دیگر قابل تأیید نیست. بیماران را دوباره جست‌وجو کنید، بیمار و زمان موجود را انتخاب کنید و درخواست رزرو تازه‌ای بدهید."
+            : "This booking can no longer be verified. Search patients again, select the patient and an available time, then prepare a new booking.";
 
     public async Task<AssistantAction?> BindTargetAsync(
         AssistantContext context,
@@ -42,6 +54,17 @@ public sealed class AppointmentActionReviewProjector(
         Guid? selectedAppointmentId,
         CancellationToken cancellationToken)
     {
+        if (IsCandidateBooking(action))
+        {
+            JsonObject? booking = ParseObject(action.ReviewPayload);
+            CandidateBookingReview? current = await ReadCandidateBookingReviewAsync(context, action, cancellationToken);
+            if (booking is null || current is null || !MatchesCandidateBookingReview(booking, current, requireIdentityBinding: false))
+                return null;
+
+            booking[ClinicAssistantActionReviewFields.BookingIdentityFingerprint] = current.IdentityFingerprint;
+            return action with { ReviewPayload = booking.ToJsonString() };
+        }
+
         if (!TryGetCancellationTarget(action, out Guid? targetId) || targetId is null ||
             selectedAppointmentId is { } selected && selected != targetId ||
             ParseObject(action.ReviewPayload) is not { } payload ||
@@ -49,22 +72,57 @@ public sealed class AppointmentActionReviewProjector(
             return null;
 
         payload.Remove(ClinicAssistantActionReviewFields.AppointmentReview);
-        payload[TargetFingerprint] = details.Fingerprint;
+        payload[ClinicAssistantActionReviewFields.CancellationTargetFingerprint] = details.Fingerprint;
         return action with { ReviewPayload = payload.ToJsonString() };
     }
 
     public async Task<bool> CanConfirmAsync(
         AssistantContext context,
         AssistantAction action,
-        CancellationToken cancellationToken) =>
-        !IsCancellation(action) ||
-        await ReadBoundDetailsAsync(context, action, ParseObject(action.ReviewPayload), cancellationToken) is not null;
+        CancellationToken cancellationToken)
+    {
+        if (IsCandidateBooking(action))
+        {
+            JsonObject? payload = ParseObject(action.ReviewPayload);
+            if (payload is null ||
+                !AppointmentPresentation.IsCompleteReview(payload[ClinicAssistantActionReviewFields.AppointmentReview]) ||
+                payload[ClinicAssistantActionReviewFields.Patient] is not JsonObject ||
+                payload[ClinicAssistantActionReviewFields.BookingIdentityFingerprint] is not JsonValue)
+                return false;
+
+            CandidateBookingReview? current = await ReadCandidateBookingReviewAsync(context, action, cancellationToken);
+            return current is not null && MatchesCandidateBookingReview(payload, current, requireIdentityBinding: true);
+        }
+
+        return !IsCancellation(action) ||
+            await ReadBoundDetailsAsync(context, action, ParseObject(action.ReviewPayload), cancellationToken) is not null;
+    }
 
     public async Task<AssistantAction> ProjectAsync(
         AssistantContext context,
         AssistantAction action,
         CancellationToken cancellationToken = default)
     {
+        if (IsCandidateBooking(action))
+        {
+            JsonObject? candidateBooking = ParseObject(action.ReviewPayload);
+            if (candidateBooking is null)
+                return action with { ReviewPayload = string.Empty };
+
+            CandidateBookingReview? current = await ReadCandidateBookingReviewAsync(context, action, cancellationToken);
+            bool matches = current is not null && MatchesCandidateBookingReview(candidateBooking, current, requireIdentityBinding: true);
+            candidateBooking.Remove(ClinicAssistantActionReviewFields.BookingIdentityFingerprint);
+            if (matches)
+            {
+                return action with { ReviewPayload = candidateBooking.ToJsonString() };
+            }
+
+            candidateBooking[ClinicAssistantActionReviewFields.AppointmentReview] = null;
+            candidateBooking[ClinicAssistantActionReviewFields.Patient] = null;
+
+            return action with { ReviewPayload = candidateBooking.ToJsonString() };
+        }
+
         if (context.IsVoice && IsBooking(action, out JsonObject? booking) && booking is not null)
         {
             booking[ClinicAssistantActionReviewFields.AppointmentReview] =
@@ -76,7 +134,7 @@ public sealed class AppointmentActionReviewProjector(
             return action;
 
         JsonObject? details = await ReadBoundDetailsAsync(context, action, payload, cancellationToken);
-        payload.Remove(TargetFingerprint);
+        payload.Remove(ClinicAssistantActionReviewFields.CancellationTargetFingerprint);
         if (details is not null && string.Equals(action.ActionType, CancelAppointmentActionType, StringComparison.Ordinal))
         {
             // Proposals created by the original serializer used CLR property names.
@@ -97,6 +155,158 @@ public sealed class AppointmentActionReviewProjector(
             string.Equals(operation, CreateReservationOperation, StringComparison.Ordinal);
     }
 
+    private static bool HasCandidateBookingReview(AssistantAction action)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(action.ReviewPayload);
+            JsonElement review = document.RootElement;
+            return TryGetProperty(review,
+                       JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionType)),
+                       out JsonElement actionType) &&
+                   actionType.ValueKind == JsonValueKind.String &&
+                   string.Equals(actionType.GetString(), BookAppointmentActionType, StringComparison.Ordinal) &&
+                   TryGetGuid(review,
+                       JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsActionReview.ActionId)),
+                       out Guid proposalId) &&
+                   proposalId == action.OwningProposalId &&
+                    TryGetProperty(review, ClinicAssistantActionReviewFields.Appointment, out JsonElement appointment) &&
+                    TryGetProperty(appointment, ClinicAssistantActionReviewFields.AppointmentShiftId, out JsonElement shiftId) &&
+                    shiftId.ValueKind == JsonValueKind.String &&
+                    Guid.TryParse(shiftId.GetString(), out Guid parsedShiftId) &&
+                    parsedShiftId != Guid.Empty &&
+                   TryGetProperty(review, ClinicAssistantActionReviewFields.Patient, out JsonElement patient) &&
+                   HasPatientReview(patient) &&
+                   TryGetProperty(review, ClinicAssistantActionReviewFields.AppointmentReview, out JsonElement details) &&
+                   AppointmentPresentation.IsCompleteReview(details);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasPatientReview(JsonElement patient) =>
+        TryGetProperty(patient, ClinicAssistantActionReviewFields.DisplayName, out JsonElement displayName) &&
+        displayName.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(displayName.GetString());
+
+    private async Task<CandidateBookingReview?> ReadCandidateBookingReviewAsync(
+        AssistantContext context,
+        AssistantAction action,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAuthorizedScope(context, action) ||
+            action.OwningProposalId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(action.ToolCallId) ||
+            string.IsNullOrWhiteSpace(action.ToolName))
+            return null;
+
+        AgentSchedulingContext scope = new(
+            context.PracticeId,
+            action.AgentRunId,
+            action.ToolCallId,
+            action.ToolName,
+            context.AuthenticatedUserId);
+        AgentSchedulingResult<AgentSchedulingProposal> proposalResult = await scheduling.GetPreparedProposalAsync(
+            scope,
+            AgentSchedulingOperation.BookAppointment,
+            action.OwningProposalId,
+            cancellationToken);
+        AgentSchedulingProposal? proposal = proposalResult.Value;
+        if (proposalResult.Status != AgentSchedulingStatus.Prepared ||
+            proposal is null ||
+            proposal.Id != action.OwningProposalId ||
+            proposal.Operation != AgentSchedulingOperation.BookAppointment ||
+            proposal.Appointment is not { } appointment ||
+            appointment.ShiftId == Guid.Empty ||
+            appointment.Date == default ||
+            !Guid.TryParse(appointment.ReservingPartyId, out Guid patientId) ||
+            patientId == Guid.Empty)
+            return null;
+
+        IReadOnlyDictionary<Guid, AssistantSearchCandidate> candidates = await patientSearch.DescribeAsync(
+            context.PracticeId,
+            context.AuthenticatedUserId,
+            action.AgentRunId,
+            [patientId],
+            cancellationToken);
+        if (!candidates.TryGetValue(patientId, out AssistantSearchCandidate? candidate) ||
+            candidate is null ||
+            string.IsNullOrWhiteSpace(candidate.DisplayName))
+            return null;
+
+        AppointmentReviewDetails details = await appointmentPresentation.GetBookingReviewDetailsAsync(
+            new ReservationWriteDto
+            {
+                ShiftId = appointment.ShiftId,
+                Date = appointment.Date,
+                ReservingPartyId = appointment.ReservingPartyId,
+                Status = ReservationStatus.Pending,
+                EstimatedSessionLength = appointment.EstimatedSessionLength
+            },
+            cancellationToken);
+        if (!AppointmentPresentation.IsCompleteReview(details) ||
+            details.ServiceId is not { } serviceId ||
+            details.ServiceProviderId is not { } providerId ||
+            !string.Equals(details.PatientName, candidate.DisplayName, StringComparison.Ordinal))
+            return null;
+
+        return new(
+            new OperationsPatientReview(candidate.DisplayName, candidate.MaskedIdentification, candidate.MaskedPhone),
+            details,
+            appointment.ShiftId,
+            CreateBookingIdentityFingerprint(action.OwningProposalId, appointment.ShiftId, patientId, serviceId, providerId));
+    }
+
+    private static bool MatchesCandidateBookingReview(
+        JsonObject payload,
+        CandidateBookingReview current,
+        bool requireIdentityBinding)
+    {
+        if (payload[ClinicAssistantActionReviewFields.Appointment] is not JsonObject appointment ||
+            appointment[ClinicAssistantActionReviewFields.AppointmentShiftId] is not JsonValue shiftIdValue ||
+            !shiftIdValue.TryGetValue(out string? shiftIdText) ||
+            !Guid.TryParse(shiftIdText, out Guid shiftId) ||
+            shiftId != current.ShiftId ||
+            !AppointmentPresentation.HasSameReviewDetails(
+                payload[ClinicAssistantActionReviewFields.AppointmentReview], current.AppointmentReview) ||
+            payload[ClinicAssistantActionReviewFields.Patient] is not JsonObject patient ||
+            !string.Equals(ReadString(patient, ClinicAssistantActionReviewFields.DisplayName), current.Patient.DisplayName, StringComparison.Ordinal) ||
+            !string.Equals(ReadString(patient, ClinicAssistantActionReviewFields.MaskedIdentification), current.Patient.MaskedIdentification, StringComparison.Ordinal) ||
+            !string.Equals(ReadString(patient, ClinicAssistantActionReviewFields.MaskedPhone), current.Patient.MaskedPhone, StringComparison.Ordinal))
+            return false;
+
+        if (!requireIdentityBinding)
+            return true;
+
+        return payload[ClinicAssistantActionReviewFields.BookingIdentityFingerprint] is JsonValue fingerprintValue &&
+            fingerprintValue.TryGetValue(out string? fingerprint) &&
+            string.Equals(fingerprint, current.IdentityFingerprint, StringComparison.Ordinal);
+    }
+
+    private static string CreateBookingIdentityFingerprint(
+        Guid proposalId,
+        Guid shiftId,
+        Guid patientId,
+        Guid serviceId,
+        Guid providerId)
+    {
+        Span<byte> values = stackalloc byte[80];
+        proposalId.TryWriteBytes(values[..16]);
+        shiftId.TryWriteBytes(values[16..32]);
+        patientId.TryWriteBytes(values[32..48]);
+        serviceId.TryWriteBytes(values[48..64]);
+        providerId.TryWriteBytes(values[64..80]);
+        return Convert.ToHexString(SHA256.HashData(values));
+    }
+
+    private sealed record CandidateBookingReview(
+        OperationsPatientReview Patient,
+        AppointmentReviewDetails AppointmentReview,
+        Guid ShiftId,
+        string IdentityFingerprint);
+
     private async Task<JsonObject?> ReadBookingDetailsAsync(JsonObject payload, CancellationToken cancellationToken)
     {
         ReservationWriteDto? request;
@@ -113,8 +323,7 @@ public sealed class AppointmentActionReviewProjector(
             return null;
 
         AppointmentReviewDetails details = await appointmentPresentation.GetBookingReviewDetailsAsync(request, cancellationToken);
-        return details is { PatientName: not null, ServiceName: not null, ProviderName: not null,
-            Date: not null, ShiftStartTime: not null, TimeZone: not null, Status: not null }
+        return AppointmentPresentation.IsCompleteReview(details)
             ? ToJson(details)
             : null;
     }
@@ -125,7 +334,7 @@ public sealed class AppointmentActionReviewProjector(
         JsonObject? payload,
         CancellationToken cancellationToken)
     {
-        if (payload?[TargetFingerprint] is not JsonValue fingerprint ||
+        if (payload?[ClinicAssistantActionReviewFields.CancellationTargetFingerprint] is not JsonValue fingerprint ||
             !fingerprint.TryGetValue(out string? expected) ||
             !TryGetCancellationTarget(action, out Guid? targetId) || targetId is null)
             return null;
@@ -161,8 +370,7 @@ public sealed class AppointmentActionReviewProjector(
             return null;
 
         AppointmentReviewDetails details = await appointmentPresentation.GetReviewDetailsAsync(reservation, cancellationToken);
-        if (details is not { PatientName: not null, ServiceName: not null, ProviderName: not null, Date: not null,
-            ShiftStartTime: not null, TimeZone: not null, Status: not null })
+        if (!AppointmentPresentation.IsCompleteReview(details))
             return null;
 
         JsonObject projection = ToJson(details);
@@ -258,6 +466,13 @@ public sealed class AppointmentActionReviewProjector(
         }
     }
 
+    private static string? ReadString(JsonObject payload, string propertyName) =>
+        payload.TryGetPropertyValue(propertyName, out JsonNode? value) &&
+        value is JsonValue jsonValue &&
+        jsonValue.TryGetValue(out string? text)
+            ? text
+            : null;
+
     private static JsonObject ToJson(AppointmentReviewDetails details) => new()
     {
         [ClinicAssistantAppointmentFields.PatientName] = JsonValue.Create(details.PatientName),
@@ -274,5 +489,12 @@ public sealed class AppointmentActionReviewProjector(
         [ClinicAssistantAppointmentFields.EstimatedSessionMinutes] = details.EstimatedSessionMinutes is { } minutes
             ? JsonValue.Create(minutes)
             : null
+    };
+
+    private static JsonObject ToJson(OperationsPatientReview patient) => new()
+    {
+        [ClinicAssistantActionReviewFields.DisplayName] = JsonValue.Create(patient.DisplayName),
+        [ClinicAssistantActionReviewFields.MaskedIdentification] = JsonValue.Create(patient.MaskedIdentification),
+        [ClinicAssistantActionReviewFields.MaskedPhone] = JsonValue.Create(patient.MaskedPhone)
     };
 }

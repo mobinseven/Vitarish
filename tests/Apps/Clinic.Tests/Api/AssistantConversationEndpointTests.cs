@@ -1,5 +1,6 @@
 using FluentAssertions;
 using MediatR;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -10,6 +11,7 @@ using Vitarish.Clinic.Contracts.Routes;
 using Moq;
 using Vitarish.Clinic.Api.Assistant;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Intelligence.Application.Agents;
@@ -30,7 +32,7 @@ public sealed class AssistantConversationEndpointTests
         sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Success(context));
 
-        AgentConversationEndpointResult result = await new AssistantConversationEndpoint(factory.Object, sender.Object)
+        AgentConversationEndpointResult result = await Endpoint(factory.Object, sender.Object)
             .RunAsync(new(
                 "clinic.assistant.operations", "practice", "practice", "list appointments", null), CancellationToken.None);
 
@@ -49,7 +51,7 @@ public sealed class AssistantConversationEndpointTests
             .ReturnsAsync(context);
         Mock<ISender> sender = new(MockBehavior.Strict);
 
-        AgentConversationEndpointResult result = await new AssistantConversationEndpoint(factory.Object, sender.Object)
+        AgentConversationEndpointResult result = await Endpoint(factory.Object, sender.Object)
             .RunAsync(new(
                 "clinic.assistant.operations", "practice", "other-practice", "list appointments", null), CancellationToken.None);
 
@@ -68,7 +70,7 @@ public sealed class AssistantConversationEndpointTests
         sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Success(context) with { Outcome = AssistantRunOutcome.InvalidHistory });
 
-        AgentConversationEndpointResult result = await new AssistantConversationEndpoint(factory.Object, sender.Object)
+        AgentConversationEndpointResult result = await Endpoint(factory.Object, sender.Object)
             .RunAsync(new(
                 "clinic.assistant.operations", "practice", "practice", "continue", null), CancellationToken.None);
 
@@ -91,7 +93,7 @@ public sealed class AssistantConversationEndpointTests
         sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Success(context) with { Outcome = assistantOutcome });
 
-        AgentConversationEndpointResult result = await new AssistantConversationEndpoint(factory.Object, sender.Object)
+        AgentConversationEndpointResult result = await Endpoint(factory.Object, sender.Object)
             .RunAsync(new(
                 "clinic.assistant.operations", "practice", "practice", "continue", null), CancellationToken.None);
 
@@ -103,7 +105,7 @@ public sealed class AssistantConversationEndpointTests
     {
         Mock<IAssistantContextFactory> factory = new();
         Mock<ISender> sender = new();
-        AssistantConversationEndpoint endpoint = new(factory.Object, sender.Object);
+        AssistantConversationEndpoint endpoint = Endpoint(factory.Object, sender.Object);
 
         endpoint.Routes.Should().Contain(route => route.AgentKey == "clinic.patient" && route.SubjectKind == "patient");
         endpoint.Routes.Should().Contain(route => route.AgentKey == "clinic.operations" && route.SubjectKind == "practice");
@@ -114,7 +116,7 @@ public sealed class AssistantConversationEndpointTests
     [Fact]
     public void Streaming_is_enabled_for_practice_operations_and_help_only()
     {
-        AssistantConversationEndpoint endpoint = new(new Mock<IAssistantContextFactory>().Object, new Mock<ISender>().Object);
+        AssistantConversationEndpoint endpoint = Endpoint(new Mock<IAssistantContextFactory>().Object, new Mock<ISender>().Object);
 
         endpoint.Routes.Should().BeEquivalentTo(new AgentConversationRoute[]
         {
@@ -173,7 +175,7 @@ public sealed class AssistantConversationEndpointTests
         sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>())).ReturnsAsync(Success(context));
         IAgentTurnObserver observer = new Mock<IAgentTurnObserver>().Object;
 
-        _ = await new AssistantConversationEndpoint(factory.Object, sender.Object).RunAsync(
+        _ = await Endpoint(factory.Object, sender.Object).RunAsync(
             new(AssistantSubjects.OperationsAgentKey, AssistantSubjects.PracticeKind, "practice", "list", null, observer), CancellationToken.None);
 
         sender.Verify(item => item.Send(It.Is<RunAssistant>(request => ReferenceEquals(request.Observer, observer)), It.IsAny<CancellationToken>()), Times.Once);
@@ -187,7 +189,7 @@ public sealed class AssistantConversationEndpointTests
         factory.Setup(item => item.CreateOperationsAsync(null, It.IsAny<CancellationToken>(), null)).ReturnsAsync(context);
         Mock<ISender> sender = new(MockBehavior.Strict);
         sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>())).ReturnsAsync(Success(context));
-        AssistantConversationEndpoint endpoint = new(factory.Object, sender.Object);
+        AssistantConversationEndpoint endpoint = Endpoint(factory.Object, sender.Object);
 
         AgentConversationEndpointResult help = await endpoint.RunAsync(
             new(AssistantSubjects.OperationsHelpAgentKey, AssistantSubjects.PracticeKind, "practice", "how do shifts work", null), CancellationToken.None);
@@ -208,19 +210,96 @@ public sealed class AssistantConversationEndpointTests
         factory.Setup(item => item.CreateOperationsAsync(null, It.IsAny<CancellationToken>(), null)).ReturnsAsync(context);
         Mock<ISender> sender = new(MockBehavior.Strict);
 
-        AgentConversationEndpointResult result = await new AssistantConversationEndpoint(factory.Object, sender.Object).RunAsync(
+        AgentConversationEndpointResult result = await Endpoint(factory.Object, sender.Object).RunAsync(
             new(AssistantSubjects.OperationsHelpAgentKey, AssistantSubjects.PracticeKind, "practice", "how do shifts work", null), CancellationToken.None);
 
         result.Outcome.Should().Be(AgentConversationOutcome.NotFound);
+    }
+
+    [Theory]
+    [InlineData(null, "کدام نوع عمل؟ عمل عمومی، چشم")]
+    [InlineData("کدام نوع عمل؟", "کدام نوع عمل؟ عمل عمومی، چشم")]
+    [InlineData("بیمار پیدا شد. کدام نوع عمل؟ عمل عمومی یا چشم؟", "بیمار پیدا شد. کدام نوع عمل؟ عمل عمومی یا چشم؟")]
+    [InlineData("بیمار پیدا شد.", "بیمار پیدا شد. کدام نوع عمل؟ عمل عمومی، چشم")]
+    public async Task Voice_speaks_the_validated_question_and_each_label_once_and_keeps_the_conversation(
+        string? text, string expected)
+    {
+        AssistantContext context = OperationsContext() with { Locale = "fa-IR" };
+        AgentInteractiveQuestion question = new("کدام نوع عمل؟",
+            [new("general-choice", "عمل عمومی"), new("eye-choice", "چشم")], 1);
+        const string answer = "عمل عمومی";
+        const string response = "نوع عمل انتخاب شد.";
+        Mock<IAssistantVoiceContextFactory> contexts = new(MockBehavior.Strict);
+        contexts.Setup(item => item.CreateVoiceOperationsAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(context with { IsNewConversation = true });
+        contexts.Setup(item => item.CreateVoiceOperationsAsync(context.ConversationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(context);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        sender.Setup(item => item.Send(It.Is<RunAssistant>(request => request.Context.IsVoice && request.Context.IsNewConversation),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Success(context) with
+            {
+                Messages = text is null ? [] : [new(AssistantMessageKind.MissingInformationRequest, text)],
+                Question = question
+            });
+        sender.Setup(item => item.Send(It.Is<RunAssistant>(request => request.Context.IsVoice && !request.Context.IsNewConversation
+                && request.Context.ConversationId == context.ConversationId && request.Input.Message == answer),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Success(context) with { Messages = [new(AssistantMessageKind.AssistantMessage, response)] });
+        AssistantConversationEndpoint endpoint = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, sender.Object);
+
+        VoiceReply first = await endpoint.AskAsync(null, null, "عمل ثبت کن", default);
+        first.Answer.Should().Be(expected);
+        first.Blocks.Should().ContainSingle().Which.Question!.Options.Select(option => option.Key)
+            .Should().Equal(question.Options.Select(option => option.Key));
+        first.Proposals.Should().BeEmpty();
+
+        VoiceReply second = await endpoint.AskAsync(null, first.ConversationId, answer, default);
+        second.ConversationId.Should().Be(first.ConversationId);
+        second.Answer.Should().Be(response);
+        second.Blocks.Should().BeEmpty();
+        contexts.VerifyAll();
+        sender.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Voice_omits_raw_payloads_candidate_tokens_and_machine_identifiers_from_clarification()
+    {
+        AssistantContext context = OperationsContext();
+        const string token = "opaque-patient-reference";
+        const string prompt = "Which procedure?";
+        Mock<IAssistantVoiceContextFactory> contexts = new(MockBehavior.Strict);
+        contexts.Setup(item => item.CreateVoiceOperationsAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(context);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Success(context) with
+            {
+                Messages =
+                [
+                    new(AssistantMessageKind.InformationalToolResult, JsonSerializer.Serialize(new { reference = token })),
+                    new(AssistantMessageKind.AssistantMessage, $"Patient {token}"),
+                    new(AssistantMessageKind.AssistantMessage, $"Record {Guid.NewGuid():D}"),
+                    new(AssistantMessageKind.MissingInformationRequest, prompt)
+                ],
+                Candidates = [new(token, "Test patient", null, string.Empty, string.Empty)],
+                Question = new(prompt, [new("type-one", "General"), new("type-two", "Eye")], 1)
+            });
+        AssistantConversationEndpoint endpoint = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, sender.Object);
+
+        VoiceReply reply = await endpoint.AskAsync(null, null, "Schedule surgery", default);
+
+        reply.Answer.Should().Be("Which procedure? General, Eye");
+        reply.Blocks.Should().ContainSingle();
     }
 
     [Fact]
     public async Task Voice_requires_the_tenant_owner_even_when_platform_operations_are_available()
     {
         Mock<IAssistantContextFactory> factory = new(MockBehavior.Strict);
-        factory.Setup(item => item.CreateOperationsAsync(null, It.IsAny<CancellationToken>(), null))
+        Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
+        voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationsContext() with { Role = AssistantOperationsScope.PlatformAdminRole });
-        VoiceAssistant voice = new(factory.Object, Mock.Of<ISender>());
+        VoiceAssistant voice = new(factory.Object, voiceContexts.Object, Mock.Of<ISender>());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => voice.AuthorizeAsync(Guid.NewGuid(), default));
     }
 
@@ -229,10 +308,11 @@ public sealed class AssistantConversationEndpointTests
     {
         AssistantContext context = OperationsContext();
         Mock<IAssistantContextFactory> factory = new(MockBehavior.Strict);
-        factory.Setup(item => item.CreateOperationsAsync(context.ConversationId, It.IsAny<CancellationToken>(), null))
+        Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
+        voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(context.ConversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(context);
         Mock<ISender> sender = new(MockBehavior.Strict);
-        VoiceAssistant voice = new(factory.Object, sender.Object);
+        VoiceAssistant voice = new(factory.Object, voiceContexts.Object, sender.Object);
         VoiceProposal proposal = new(Guid.NewGuid(), "Review", "{}", 1);
         AssistantAction original = new(proposal.Id, "run", context.ConversationId, context.PatientId,
             context.PracticeId, context.AuthenticatedUserId, "capability", "action", Guid.NewGuid(), proposal.Review,
@@ -259,9 +339,64 @@ public sealed class AssistantConversationEndpointTests
         Assert.True(await voice.ConfirmAsync(null, context.ConversationId, proposal, default));
     }
 
+    [Fact]
+    public async Task Voice_old_booking_without_complete_review_returns_a_safe_recovery_message()
+    {
+        AssistantContext context = OperationsContext();
+        OperationsActionReview review = new(
+            OperationsActionReview.BookAppointmentActionType,
+            Guid.Parse("018f47c2-a6b7-7000-8000-0000000000bb"),
+            new OperationsPatientReview("Sara Example", "***1234", "0912***1234"),
+            null, null, null, null, null, null, DateTimeOffset.UtcNow.AddMinutes(10));
+        AssistantAction oldAction = new(
+            review.ActionId,
+            "run-1",
+            "voice-conversation",
+            Guid.Empty,
+            context.PracticeId,
+            context.AuthenticatedUserId,
+            "Operations",
+            OperationsActionReview.BookAppointmentActionType,
+            review.ActionId,
+            JsonSerializer.Serialize(review),
+            AssistantActionStatus.Proposed,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(10),
+            SubjectKind: AssistantSubjects.PracticeKind,
+            ActionPolicyRevision: 1)
+        {
+            ToolCallId = "call-1",
+            ToolName = ClinicAssistantActionToolNames.PrepareBookAppointment
+        };
+        Mock<IAssistantContextFactory> contexts = new(MockBehavior.Strict);
+        Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
+        voiceContexts.Setup(factory => factory.CreateVoiceOperationsAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(context);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssistantResult("run-1", "voice-conversation", [], [oldAction]));
+        sender.Setup(item => item.Send(
+                It.Is<GetAssistantAction>(request => request.ActionId == oldAction.ActionId),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssistantActionResult(AssistantActionOutcome.Succeeded, oldAction));
+        VoiceAssistant voice = new(contexts.Object, voiceContexts.Object, sender.Object);
+
+        (AssistantResult result, VoiceProposal[] proposals) = await voice.AskAsync(null, null, "book an appointment", default);
+
+        proposals.Should().BeEmpty();
+        result.Messages.Should().Contain(message =>
+            message.Kind == AssistantMessageKind.AssistantMessage &&
+            message.Content == AppointmentActionReviewProjector.BookingRecoveryMessage(context));
+        sender.VerifyAll();
+        voiceContexts.VerifyAll();
+    }
+
     private static AssistantContext OperationsContext() => new(
         "practice-1", Guid.Empty, "user-1", new HashSet<string>(), "TenantOwner",
         "en-US", "UTC", "018f47c2-a6b7-7000-8000-000000000001", SubjectKind: "practice");
+
+    private static AssistantConversationEndpoint Endpoint(IAssistantContextFactory contextFactory, ISender sender) =>
+        new(contextFactory, new Mock<IAssistantVoiceContextFactory>(MockBehavior.Strict).Object, sender);
 
     private static AssistantResult Success(AssistantContext context) => new(
         "run-1", context.ConversationId, [], []);

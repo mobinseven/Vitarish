@@ -192,7 +192,9 @@ internal static class AssistantPolicyInstructions
                 outputField = "response_calendar.date",
                 required = true
             },
-            mutations = context.SubjectKind == "practice" ? "direct_allowlist_only_else_confirm" : "prepare_only_never_commit",
+            mutations = context.IsVoice
+                ? "prepare_and_confirm_only"
+                : context.SubjectKind == "practice" ? "direct_allowlist_only_else_confirm" : "prepare_only_never_commit",
             clinicalConclusions = false,
             patientFacts = "use_a_fresh_authoritative_tool_read_for_each_patient_fact; select_only_relevant_tools; never_dump_an_unrequested_record",
             missingData = "ask_do_not_guess; dependency_unavailable_or_partial_is_not_absent_data",

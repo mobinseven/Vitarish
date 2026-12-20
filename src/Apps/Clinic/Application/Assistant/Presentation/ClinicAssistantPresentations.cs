@@ -66,6 +66,7 @@ public static class ClinicPresentableToolNames
     public const string GetOperationsShift = "get_operations_shift";
     public const string GetOperationsShiftOccurrences = "get_operations_shift_occurrences";
     public const string GetOperationsAvailability = "get_operations_availability";
+    public const string ListOperationsSurgeryTypes = "list_operations_surgery_types";
     public const string GetNextPatientAppointment = "get_next_patient_appointment";
     public const string ListPatientAppointments = "list_patient_appointments";
     public const string CountPatientAppointments = "count_patient_appointments";

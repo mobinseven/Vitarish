@@ -59,6 +59,67 @@ public sealed class AssistantSecurityRegressionTests
     }
 
     [Fact]
+    public void Voice_mode_survives_the_signed_callback_round_trip_and_keeps_direct_actions_hidden()
+    {
+        DateTimeOffset now = DateTimeOffset.Parse("2030-01-01T10:00:00Z");
+        FixedTimeProvider time = new(now);
+        AssistantExecutionContextFactory contextFactory = new(time);
+        AssistantActionPolicy directPolicy = AssistantActionPolicies.Direct(
+            "test_direct_action", "test-workflow", [], toolNames: ["test_direct_tool"]);
+        TestCapability capability = new(
+            "DirectActions", [], [new TestTool("test_direct_tool")], ActionPoliciesOverride: [directPolicy]);
+
+        AgentExecutionContext VoiceCallbackContext(AssistantContext context)
+        {
+            AgentExecutionContext created = contextFactory.Create(context);
+            Dictionary<string, string> metadata = new(created.Metadata!, StringComparer.Ordinal)
+            {
+                [AgentRuntimeExecutionEnvelope.CorrelationIdMetadataKey] = created.ExecutionId
+            };
+            AgentExecutionContext conversationContext = created with { Metadata = metadata };
+            AgentRuntimeExecutionEnvelope envelope = AgentRuntimeExecutionEnvelope.FromContext(
+                conversationContext,
+                now.AddMinutes(5));
+            envelope.IsVoice.Should().Be(context.IsVoice);
+            return envelope.ToExecutionContext();
+        }
+
+        AssistantContext voiceContext = PatientContext() with { IsVoice = true };
+        AssistantContext rebuiltVoice = RoundTrip(voiceContext);
+
+        rebuiltVoice.IsVoice.Should().BeTrue();
+        directPolicy.Authorizes(rebuiltVoice).Should().BeFalse();
+        AssistantCompositionContext voiceComposition = new(rebuiltVoice, [capability], now);
+        AgentCapabilityContribution voiceContribution = new AssistantCapabilityPack(capability.Name).CreateContribution(voiceComposition);
+        voiceContribution.Tools.Should().BeEmpty();
+        voiceContribution.ActionTypes.Should().BeEmpty();
+        AssistantPolicyInstructions.Create(voiceComposition, dynamicTime: false)
+            .Should().Contain("prepare_and_confirm_only")
+            .And.NotContain(directPolicy.ActionType)
+            .And.NotContain("direct_allowlist_only_else_confirm");
+
+        AssistantContext chatContext = PatientContext() with
+        {
+            PatientId = Guid.Empty,
+            SubjectKind = "practice",
+            Role = "Owner"
+        };
+        AssistantContext rebuiltChat = RoundTrip(chatContext);
+        rebuiltChat.IsVoice.Should().BeFalse();
+        directPolicy.Authorizes(rebuiltChat).Should().BeTrue();
+        AssistantCompositionContext chatComposition = new(rebuiltChat, [capability], now);
+        AgentCapabilityContribution chatContribution = new AssistantCapabilityPack(capability.Name).CreateContribution(chatComposition);
+        chatContribution.Tools.Should().ContainSingle();
+        chatContribution.ActionTypes.Should().ContainSingle().Which.Should().Be(directPolicy.ActionType);
+        AssistantPolicyInstructions.Create(chatComposition, dynamicTime: false)
+            .Should().Contain("direct_allowlist_only_else_confirm")
+            .And.Contain(directPolicy.ActionType);
+
+        AssistantContext RoundTrip(AssistantContext context) =>
+            contextFactory.ValidateAndRebuild(context, VoiceCallbackContext(context));
+    }
+
+    [Fact]
     public async Task Action_policy_authorization_controls_mutation_exposure_and_dispatch()
     {
         TestPreparationTool preparation = new(Guid.NewGuid());
@@ -341,7 +402,7 @@ public sealed class AssistantSecurityRegressionTests
                 registry,
                 time,
                 new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore()),
-                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!)),
+                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!, null!)),
             new AssistantToolResolver(manifestComposer),
             manifestComposer);
     }

@@ -18,7 +18,7 @@ type Events = {
   result: (value: unknown, message: string, blocks: unknown) => void;
   select: (position: number) => void;
   outcome: (accepted: boolean, actionId: string) => void;
-  formatReview?: (review: unknown) => string | undefined;
+  formatReview: (review: unknown) => string | undefined;
 };
 
 export class VoiceSession {
@@ -125,10 +125,14 @@ export class VoiceSession {
         const voice = window.speechSynthesis?.getVoices().find(v => v.localService && v.lang.startsWith(language));
         if (!voice || typeof frame.phrase !== "string" || typeof frame.summary !== "string" ||
             typeof frame.review !== "string" || frame.review.length > 1500) return this.mute(true);
-        const review = JSON.parse(frame.review);
-        const details = JSON.stringify(review, null, 2).replace(/[{}[\]"]/g, "").trim();
+        let review: unknown;
+        try { review = JSON.parse(frame.review); }
+        catch { return this.mute(true); }
         // Never play the exact approval phrase into the microphone. The user reads it from the review.
-        const text = this.events.formatReview?.(review) ?? [frame.summary, details].join(". ");
+        let text: string | undefined;
+        try { text = this.events.formatReview(review); }
+        catch { return this.mute(true); }
+        if (typeof text !== "string" || !text.trim()) return this.mute(true);
         const utterance = this.review = new SpeechSynthesisUtterance(text);
         this.reviewing = true;
         this.events.caption(frame.phrase, false);
@@ -142,7 +146,8 @@ export class VoiceSession {
           this.reviewDeadline = window.setTimeout(() => this.mute(true), wire.ConfirmationSeconds * 1000);
         };
         utterance.onerror = () => { if (this.review === utterance) this.mute(true); };
-        window.speechSynthesis.speak(utterance);
+        try { window.speechSynthesis.speak(utterance); }
+        catch { this.mute(true); }
         break;
       }
       case wire.Outcome:

@@ -30,8 +30,13 @@ public sealed record AgentRuntimeExecutionEnvelope(
     Guid? SelectedRecordId = null,
     DateOnly? SelectedRecordDate = null)
 {
+    /// <summary>Server-owned channel marker; false or absent preserves the legacy chat signature, while true is signed for callback rehydration.</summary>
+    public bool IsVoice { get; init; }
+
     public const int CurrentVersion = 1;
     public const string AgentKeyMetadataKey = "agentKey";
+    public const string CorrelationIdMetadataKey = "correlationId";
+    public const string VoiceChannelMetadataKey = "voice";
     public const int CurrentCredentialVersion = 1;
     public const string SelectedRecordIdMetadataKey = "selectedRecordId";
     public const string SelectedRecordDateMetadataKey = "selectedRecordDate";
@@ -59,8 +64,10 @@ public sealed record AgentRuntimeExecutionEnvelope(
             ["conversationId"] = ConversationId,
             ["subjectKind"] = SubjectKind,
             ["subjectId"] = SubjectId,
+            [CorrelationIdMetadataKey] = CorrelationId,
             [AgentKeyMetadataKey] = AgentKey
         };
+        if (IsVoice) metadata[VoiceChannelMetadataKey] = bool.TrueString;
         if (PatientNationalId is not null) metadata["patientNationalId"] = PatientNationalId;
         if (SelectedRecordId is { } selectedId && SelectedRecordDate is { } selectedDate)
         {
@@ -97,7 +104,7 @@ public sealed record AgentRuntimeExecutionEnvelope(
             toolName,
             CurrentCredentialVersion,
             expiresAt,
-            Required("correlationId"),
+            Required(CorrelationIdMetadataKey),
             Required("role"),
             Required("locale"),
             Required("timeZone"),
@@ -109,7 +116,10 @@ public sealed record AgentRuntimeExecutionEnvelope(
             SelectedRecordId: metadata.TryGetValue(SelectedRecordIdMetadataKey, out string? id)
                 ? Guid.Parse(id) : null,
             SelectedRecordDate: metadata.TryGetValue(SelectedRecordDateMetadataKey, out string? date)
-                ? DateOnly.ParseExact(date, "O", System.Globalization.CultureInfo.InvariantCulture) : null);
+                ? DateOnly.ParseExact(date, "O", System.Globalization.CultureInfo.InvariantCulture) : null)
+        {
+            IsVoice = metadata.ContainsKey(VoiceChannelMetadataKey)
+        };
 
         static string RequiredExecutionId(AgentExecutionContext context) =>
             !string.IsNullOrWhiteSpace(context.ExecutionId)

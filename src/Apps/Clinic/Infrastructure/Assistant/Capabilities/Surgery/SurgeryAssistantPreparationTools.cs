@@ -44,6 +44,7 @@ public abstract class SurgeryPreparationTool(
         DateTimeOffset now = timeProvider.GetUtcNow();
         Guid proposalId = Guid.CreateVersion7();
         SurgeryPreparationDraft draft = await PrepareAsync(document.RootElement, scope, proposalId, now, cancellationToken);
+        draft = draft with { Review = draft.Review with { TimeZone = scope.TimeZone } };
         DateTimeOffset expiresAt = now.Add(Lifetime);
         await proposals.SaveAsync(new SurgeryAssistantProposal(
             proposalId,
@@ -138,7 +139,7 @@ public sealed class PrepareSurgeryCreationTool(
         name,
         actionType,
         capability,
-        "Prepare a new surgery plan. Tools and reminders default to the surgery type's when omitted.",
+        $"Prepare a new surgery plan. {SurgeryAssistantActions.ExplicitSurgeryTypeSelectionInstruction} Tools and reminders default to the selected type's when omitted.",
         actionType == SurgeryAssistantActions.Create ? SurgeryAssistantSchemas.PatientPlan : SurgeryAssistantSchemas.PracticePlan,
         proposals,
         timeProvider)
@@ -153,7 +154,7 @@ public sealed class PrepareSurgeryCreationTool(
             Guid.Empty,
             patientId,
             type.Id,
-            SurgeryAssistantArguments.RequiredText(arguments, "name"),
+            SurgeryPlanRules.NormalizeText(SurgeryAssistantArguments.Text(arguments, "name")) ?? type.Name,
             // A retried confirmation answers with the surgery its first attempt created.
             proposalId.ToString("N"),
             SurgeryStatus.Planned,

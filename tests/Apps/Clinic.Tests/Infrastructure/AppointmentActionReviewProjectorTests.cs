@@ -8,6 +8,7 @@ using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Appointments.Domain.Enums;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Application.Assistant.Presentation;
@@ -30,6 +31,7 @@ public sealed class AppointmentActionReviewProjectorTests
     private static readonly Guid ServiceId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000004");
     private static readonly Guid ProviderId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000005");
     private static readonly Guid PatientId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000006");
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     [Fact]
     public async Task Composite_cancellation_review_uses_the_current_persisted_target_and_adds_only_display_fields()
@@ -251,6 +253,167 @@ public sealed class AppointmentActionReviewProjectorTests
         AppointmentActionReviewProjector.HasVoiceReview(denied).Should().BeFalse();
     }
 
+    [Fact]
+    public void Candidate_booking_without_an_authoritative_review_is_not_voice_eligible()
+    {
+        AssistantAction booking = Action("book_appointment", JsonSerializer.Serialize(new OperationsActionReview(
+            BookAppointmentActionType, ProposalId,
+            new OperationsPatientReview("Sara Example", "***1234", "0912***1234"),
+            new OperationsAppointmentReview(ShiftId, new DateOnly(2026, 11, 30), TimeSpan.FromMinutes(30)),
+            null, null, null, null, null, DateTimeOffset.Parse("2030-01-01T00:30:00+00:00"))));
+
+        AppointmentActionReviewProjector.HasVoiceReview(booking).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Candidate_booking_requires_complete_identity_and_occurrence_details_for_voice_review()
+    {
+        OperationsActionReview review = new(
+            BookAppointmentActionType,
+            ProposalId,
+            new OperationsPatientReview("Sara Example", "***1234", "0912***1234"),
+            new OperationsAppointmentReview(ShiftId, new DateOnly(2026, 11, 30), TimeSpan.FromMinutes(30)),
+            null, null, null, null, null, DateTimeOffset.Parse("2030-01-01T00:30:00+00:00"),
+            new AppointmentReviewDetails("Sara Example", "Consultation", "Dr Example", new DateOnly(2026, 11, 30),
+                new TimeOnly(9, 30), "Asia/Tehran", nameof(ReservationStatus.Pending), 30));
+        AssistantAction booking = Action(BookAppointmentActionType, JsonSerializer.Serialize(review));
+        AssistantAction incomplete = Action(BookAppointmentActionType, JsonSerializer.Serialize(review with
+        {
+            AppointmentReview = review.AppointmentReview! with { ProviderName = null }
+        }));
+
+        AppointmentActionReviewProjector.HasVoiceReview(booking).Should().BeTrue();
+        AppointmentActionReviewProjector.HasVoiceReview(incomplete).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Candidate_booking_rechecks_the_exact_proposal_patient_and_current_shift_details()
+    {
+        CandidateBookingProjectorFixture fixture = new();
+        AssistantAction action = CandidateBookingAction(CompleteBookingDetails());
+
+        AssistantAction bound = await fixture.Projector.BindTargetAsync(PracticeContext(), action, null, default)
+            ?? throw new InvalidOperationException("The synthetic booking review should bind.");
+        AssistantAction readBack = await fixture.Projector.ProjectAsync(PracticeContext(), bound);
+
+        AppointmentActionReviewProjector.HasVoiceReview(readBack).Should().BeTrue();
+        readBack.ReviewPayload.Should().NotContain(PatientId.ToString("D")).And.NotContain("opaque-candidate");
+        fixture.ProviderName = "Dr Changed";
+        fixture.ShiftStartTime = new TimeOnly(10, 0);
+
+        (await fixture.Projector.CanConfirmAsync(PracticeContext(), readBack, default)).Should().BeFalse();
+        AssistantAction refreshed = await fixture.Projector.ProjectAsync(PracticeContext(), readBack);
+        AppointmentActionReviewProjector.HasVoiceReview(refreshed).Should().BeFalse();
+        refreshed.ReviewPayload.Should().NotContain(PatientId.ToString("D")).And.NotContain("opaque-candidate");
+        fixture.Scheduling.VerifyAll();
+        fixture.PatientSearch.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Prepared_persian_booking_uses_the_persisted_review_shape_and_hides_its_identity_binding()
+    {
+        CandidateBookingProjectorFixture fixture = new()
+        {
+            PatientName = "سارا احمدی",
+            ServiceName = "مشاوره",
+            ProviderName = "دکتر نمونه"
+        };
+        AssistantContext context = PracticeContext();
+        AssistantAction prepared = await fixture.PrepareWithToolAsync(new DateOnly(2026, 12, 23), null);
+
+        using (JsonDocument preparedReview = JsonDocument.Parse(prepared.ReviewPayload))
+        {
+            JsonElement review = preparedReview.RootElement.GetProperty(ClinicAssistantActionReviewFields.AppointmentReview);
+            review.GetProperty(ClinicAssistantAppointmentFields.PatientName).GetString().Should().Be("سارا احمدی");
+            review.GetProperty(ClinicAssistantAppointmentFields.ServiceName).GetString().Should().Be("مشاوره");
+            review.GetProperty(ClinicAssistantAppointmentFields.ProviderName).GetString().Should().Be("دکتر نمونه");
+            review.GetProperty(ClinicAssistantAppointmentFields.Date).GetString().Should().Be("2026-12-23");
+            review.GetProperty(ClinicAssistantAppointmentFields.ShiftStartTime).GetString().Should().Be("09:30:00");
+            review.GetProperty(ClinicAssistantAppointmentFields.EstimatedSessionMinutes).ValueKind.Should().Be(JsonValueKind.Null);
+        }
+        prepared.ReviewPayload.Should().NotContain(PatientId.ToString("D"))
+            .And.NotContain("opaque-candidate")
+            .And.NotContain(ClinicAssistantActionReviewFields.BookingIdentityFingerprint);
+
+        AssistantAction bound = await fixture.Projector.BindTargetAsync(context, prepared, null, default)
+            ?? throw new InvalidOperationException("The synthetic booking review should bind.");
+        (await fixture.Projector.CanConfirmAsync(context, bound, default)).Should().BeTrue();
+        AssistantAction projected = await fixture.Projector.ProjectAsync(context, bound);
+
+        AppointmentActionReviewProjector.HasVoiceReview(projected).Should().BeTrue();
+        using (JsonDocument projectedReview = JsonDocument.Parse(projected.ReviewPayload))
+        {
+            JsonElement review = projectedReview.RootElement.GetProperty(ClinicAssistantActionReviewFields.AppointmentReview);
+            review.GetProperty(ClinicAssistantAppointmentFields.PatientName).GetString().Should().Be("سارا احمدی");
+            review.GetProperty(ClinicAssistantAppointmentFields.ShiftStartTime).GetString().Should().Be("09:30:00");
+        }
+        projected.ReviewPayload.Should().NotContain(PatientId.ToString("D"))
+            .And.NotContain("opaque-candidate")
+            .And.NotContain(ClinicAssistantActionReviewFields.BookingIdentityFingerprint);
+
+        fixture.CurrentProviderId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000007");
+        (await fixture.Projector.CanConfirmAsync(context, bound, default)).Should().BeFalse();
+        AssistantAction changedProvider = await fixture.Projector.ProjectAsync(context, bound);
+        AppointmentActionReviewProjector.HasVoiceReview(changedProvider).Should().BeFalse();
+        changedProvider.ReviewPayload.Should().NotContain(ClinicAssistantActionReviewFields.BookingIdentityFingerprint);
+
+        fixture.Scheduling.VerifyAll();
+        fixture.PatientSearch.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Prepared_booking_rejects_a_same_name_shift_identity_change()
+    {
+        CandidateBookingProjectorFixture fixture = new();
+        AssistantContext context = PracticeContext();
+        AssistantAction prepared = await fixture.PrepareWithToolAsync(new DateOnly(2026, 12, 23), null);
+        AssistantAction bound = await fixture.Projector.BindTargetAsync(context, prepared, null, default)
+            ?? throw new InvalidOperationException("The synthetic booking review should bind.");
+        AssistantAction projected = await fixture.Projector.ProjectAsync(context, bound);
+        AppointmentActionReviewProjector.HasVoiceReview(projected).Should().BeTrue();
+
+        fixture.ChangePreparedShiftId(Guid.Parse("018f47c2-a6b7-7000-8000-000000000008"));
+
+        (await fixture.Projector.CanConfirmAsync(context, bound, default)).Should().BeFalse();
+        AppointmentActionReviewProjector.HasVoiceReview(await fixture.Projector.ProjectAsync(context, bound)).Should().BeFalse();
+        fixture.Scheduling.VerifyAll();
+        fixture.PatientSearch.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Candidate_booking_is_unavailable_after_the_patient_leaves_the_current_candidate_scope()
+    {
+        CandidateBookingProjectorFixture fixture = new();
+        AssistantAction action = CandidateBookingAction(CompleteBookingDetails());
+        AssistantAction bound = await fixture.Projector.BindTargetAsync(PracticeContext(), action, null, default)
+            ?? throw new InvalidOperationException("The synthetic booking review should bind.");
+        AssistantAction readBack = await fixture.Projector.ProjectAsync(PracticeContext(), bound);
+        AppointmentActionReviewProjector.HasVoiceReview(readBack).Should().BeTrue();
+        fixture.Candidates = new Dictionary<Guid, AssistantSearchCandidate>();
+
+        (await fixture.Projector.CanConfirmAsync(PracticeContext(), readBack, default)).Should().BeFalse();
+        AppointmentActionReviewProjector.HasVoiceReview(
+            await fixture.Projector.ProjectAsync(PracticeContext(), readBack)).Should().BeFalse();
+        fixture.Scheduling.VerifyAll();
+        fixture.PatientSearch.VerifyAll();
+    }
+
+    [Fact]
+    public void Appointment_review_completeness_is_shared_by_json_nodes_elements_and_typed_details()
+    {
+        AppointmentReviewDetails complete = CompleteBookingDetails();
+        JsonNode node = JsonSerializer.SerializeToNode(complete, WebJson)!;
+        using JsonDocument document = JsonDocument.Parse(node.ToJsonString());
+        JsonNode incomplete = JsonSerializer.SerializeToNode(complete with { ProviderName = null }, WebJson)!;
+        using JsonDocument incompleteDocument = JsonDocument.Parse(incomplete.ToJsonString());
+
+        AppointmentPresentation.IsCompleteReview(complete).Should().BeTrue();
+        AppointmentPresentation.IsCompleteReview(node).Should().BeTrue();
+        AppointmentPresentation.IsCompleteReview(document.RootElement).Should().BeTrue();
+        AppointmentPresentation.IsCompleteReview(incomplete).Should().BeFalse();
+        AppointmentPresentation.IsCompleteReview(incompleteDocument.RootElement).Should().BeFalse();
+    }
+
     private static AppointmentActionReviewProjector Projector(
         IAppointmentSchedulingAgentCapability scheduling,
         ReservationReadDto reservation)
@@ -276,7 +439,151 @@ public sealed class AppointmentActionReviewProjectorTests
         patients.Setup(directory => directory.FindByIdAsync(PatientId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PatientView { Id = PatientId, Name = "Sara Example" });
 
-        return new(scheduling, new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object));
+        Mock<IAssistantPatientSearch> patientSearch = new(MockBehavior.Strict);
+        return new(scheduling, patientSearch.Object,
+            new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object));
+    }
+
+    private static AssistantAction CandidateBookingAction(AppointmentReviewDetails appointmentReview) =>
+        Action(BookAppointmentActionType, JsonSerializer.Serialize(new OperationsActionReview(
+            BookAppointmentActionType,
+            ProposalId,
+            new OperationsPatientReview("Sara Example", "***1234", "0912***1234"),
+            new OperationsAppointmentReview(ShiftId, new DateOnly(2026, 11, 30), TimeSpan.FromMinutes(30)),
+            null, null, null, null, null,
+            DateTimeOffset.Parse("2030-01-01T00:30:00+00:00"),
+            appointmentReview), WebJson));
+
+    private static AppointmentReviewDetails CompleteBookingDetails() => new(
+        "Sara Example", "Consultation", "Dr Example", new DateOnly(2026, 11, 30),
+        new TimeOnly(9, 30), "Asia/Tehran", nameof(ReservationStatus.Pending), 30);
+
+    private sealed class CandidateBookingProjectorFixture
+    {
+        public readonly Mock<IAppointmentSchedulingAgentCapability> Scheduling = new(MockBehavior.Strict);
+        public readonly Mock<IAssistantPatientSearch> PatientSearch = new(MockBehavior.Strict);
+        public readonly AgentSchedulingContext Scope = new(
+            "practice-1", "run-1", "call-1", ClinicAssistantActionToolNames.PrepareBookAppointment, "owner-1");
+        public Guid CurrentShiftId { get; set; } = ShiftId;
+        public Guid CurrentServiceId { get; set; } = ServiceId;
+        public Guid CurrentProviderId { get; set; } = ProviderId;
+        public string PatientName { get; set; } = "Sara Example";
+        public string ServiceName { get; set; } = "Consultation";
+        public string ProviderName { get; set; } = "Dr Example";
+        public TimeOnly ShiftStartTime { get; set; } = new(9, 30);
+        public IReadOnlyDictionary<Guid, AssistantSearchCandidate> Candidates { get; set; } =
+            new Dictionary<Guid, AssistantSearchCandidate>
+            {
+                [PatientId] = new("opaque-candidate", "Sara Example", null, "***1234", "0912***1234")
+            };
+        public AgentSchedulingProposal PreparedProposal { get; private set; } = null!;
+        public AppointmentPresentation Presentation { get; }
+        public AppointmentActionReviewProjector Projector { get; }
+
+        public CandidateBookingProjectorFixture()
+        {
+            PreparedProposal = new()
+            {
+                Id = ProposalId,
+                Operation = AgentSchedulingOperation.BookAppointment,
+                Context = Scope,
+                Appointment = new(ShiftId, new DateOnly(2026, 11, 30), PatientId.ToString("D"), TimeSpan.FromMinutes(30)),
+                ExpiresAt = DateTimeOffset.Parse("2030-01-01T00:30:00+00:00")
+            };
+            Scheduling.Setup(capability => capability.GetPreparedProposalAsync(
+                    Scope,
+                    AgentSchedulingOperation.BookAppointment,
+                    ProposalId,
+                    It.IsAny<CancellationToken>()))
+                .Returns(() => Task.FromResult(new AgentSchedulingResult<AgentSchedulingProposal>(
+                    AgentSchedulingStatus.Prepared, PreparedProposal, ProposalId)));
+            PatientSearch.Setup(search => search.DescribeAsync(
+                    "practice-1", "owner-1", "run-1",
+                    It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(PatientId)),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Candidates);
+
+            Mock<IAccessControlledShiftManager> shifts = new(MockBehavior.Strict);
+            shifts.Setup(manager => manager.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Returns((Guid shiftId, CancellationToken _) => Task.FromResult(EntityResult<ShiftReadDto>.Success(new ShiftReadDto
+                {
+                    Id = shiftId,
+                    ServiceId = CurrentServiceId,
+                    ServiceProviderId = CurrentProviderId,
+                    StartTime = ShiftStartTime,
+                    EndTime = new TimeOnly(10, 30),
+                    TimeZone = "Asia/Tehran"
+                })));
+            Mock<IServiceManager> services = new(MockBehavior.Strict);
+            services.Setup(manager => manager.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Returns((Guid serviceId, CancellationToken _) => Task.FromResult(
+                    EntityResult<ServiceReadDto>.Success(new ServiceReadDto { Id = serviceId, Name = ServiceName })));
+            Mock<IServiceProviderManager> providers = new(MockBehavior.Strict);
+            providers.Setup(manager => manager.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Returns((Guid providerId, CancellationToken _) => Task.FromResult(EntityResult<ServiceProviderReadDto>.Success(new ServiceProviderReadDto
+                {
+                    Id = providerId,
+                    Name = ProviderName
+                })));
+            Mock<IPatientDirectory> patients = new(MockBehavior.Strict);
+            patients.Setup(directory => directory.FindByIdAsync(PatientId, It.IsAny<CancellationToken>()))
+                .Returns(() => Task.FromResult<PatientView?>(new PatientView { Id = PatientId, Name = PatientName }));
+
+            Presentation = new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object);
+            Projector = new(Scheduling.Object, PatientSearch.Object, Presentation);
+        }
+
+        public async Task<AssistantAction> PrepareWithToolAsync(DateOnly date, TimeSpan? duration)
+        {
+            PreparedProposal = PreparedProposal with
+            {
+                Appointment = new(CurrentShiftId, date, PatientId.ToString("D"), duration)
+            };
+            Candidates = new Dictionary<Guid, AssistantSearchCandidate>
+            {
+                [PatientId] = new("opaque-candidate", PatientName, null, "***1234", "0912***1234")
+            };
+            Scheduling.Setup(capability => capability.PrepareBookAppointmentAsync(
+                    Scope,
+                    It.Is<AgentAppointmentInput>(appointment =>
+                        appointment.ShiftId == CurrentShiftId && appointment.Date == date &&
+                        appointment.ReservingPartyId == PatientId.ToString("D") && appointment.EstimatedSessionLength == duration),
+                    It.IsAny<CancellationToken>()))
+                .Returns(() => Task.FromResult(new AgentSchedulingResult<AgentSchedulingProposal>(
+                    AgentSchedulingStatus.Prepared, PreparedProposal, ProposalId)));
+            PatientSearch.Setup(search => search.ResolveAsync(
+                    "practice-1", "owner-1", "run-1", "opaque-candidate", It.IsAny<CancellationToken>()))
+                .Returns(() => Task.FromResult<AssistantCandidateReference?>(new AssistantCandidateReference(
+                    PatientId, "practice-1", "owner-1", "run-1", PatientName, "***1234", "0912***1234")));
+
+            PrepareScheduleActionTool tool = new(
+                Scheduling.Object, PatientSearch.Object, ClinicAssistantActionToolNames.PrepareBookAppointment, Presentation);
+            AgentExecutionContext context = new("run-1", new Dictionary<string, string>
+            {
+                [AssistantRunMetadata.PracticeId] = "practice-1",
+                [AssistantRunMetadata.AuthenticatedUserId] = "owner-1"
+            });
+            AgentToolResult result = await tool.ExecuteAsync(
+                new AgentToolCall("call-1", tool.Definition.Name,
+                    $$"""{"candidateToken":"opaque-candidate","shiftId":"{{CurrentShiftId:D}}","date":"{{date:yyyy-MM-dd}}"}"""),
+                context);
+            AssistantPreparedAction prepared = tool.GetPreparedAction(result)
+                ?? throw new InvalidOperationException("The synthetic schedule action should prepare.");
+            return Action(prepared.ActionType, prepared.ReviewDataJson) with
+            {
+                ToolCallId = result.CallId,
+                ToolName = tool.Definition.Name
+            };
+        }
+
+        public void ChangePreparedShiftId(Guid shiftId)
+        {
+            CurrentShiftId = shiftId;
+            PreparedProposal = PreparedProposal with
+            {
+                Appointment = PreparedProposal.Appointment! with { ShiftId = shiftId }
+            };
+        }
     }
 
     private static ReservationReadDto Reservation(Guid id) => new()
@@ -321,6 +628,8 @@ public sealed class AppointmentActionReviewProjectorTests
         ToolCallId = "call-1",
         ToolName = string.Equals(actionType, AppointmentAdministrationToolName, StringComparison.Ordinal)
             ? AppointmentAdministrationToolName
+            : string.Equals(actionType, BookAppointmentActionType, StringComparison.Ordinal)
+                ? ClinicAssistantActionToolNames.PrepareBookAppointment
             : PrepareCancelAppointmentToolName
     };
 

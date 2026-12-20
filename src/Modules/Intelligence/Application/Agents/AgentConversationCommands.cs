@@ -270,7 +270,7 @@ public sealed class RunAgentConversationHandler(
         metadata.TryAdd("calendar", "gregory");
         metadata.TryAdd("currentUtc", now.ToString("O"));
         metadata.TryAdd("currentLocal", now.ToString("O"));
-        metadata.TryAdd("correlationId", supplied.ExecutionId);
+        metadata.TryAdd(AgentRuntimeExecutionEnvelope.CorrelationIdMetadataKey, supplied.ExecutionId);
         return supplied with { Metadata = metadata, Envelope = null };
     }
 }
