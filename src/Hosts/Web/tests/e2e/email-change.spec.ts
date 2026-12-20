@@ -2,13 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Routes as ClinicRoutes } from "../../apps/private-practice-owner/src/app/routes";
+import { enMessages } from "../../apps/private-practice-owner/src/localization/messages/en";
 import { LandingRoutes } from "../../apps/vitarish-landing/src/app/routes";
 import {
   twoHostE2eApiOriginEnvironmentKey,
   twoHostE2eLandingOrigin,
   twoHostE2eSignInOrigin,
 } from "../../scripts/two-host-e2e-artifacts.mjs";
-import { continueToClinic } from "./signInHost";
+import { continueToClinic, submitPasswordOnSignInHost } from "./signInHost";
 
 const privatePracticeOrigin = process.env.VITARISH_E2E_WEB_ORIGIN ?? "http://localhost:3005";
 // Main itself, for API-boundary checks made without the browser.
@@ -31,28 +32,9 @@ async function readDeliveredCode(previousModifiedAt: number) {
 }
 
 async function signIn(page: Page, username: string, opensClinic = true) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await page.goto(`${twoHostE2eSignInOrigin}${ClinicRoutes.Login.Password}`, { waitUntil: "domcontentloaded" });
-    await page.locator('input[name="username"]').fill(username);
-    await page.locator('input[name="password"]').fill(password!);
-    const apiResponse = page
-      .waitForResponse(
-        (candidate) =>
-          candidate.url().endsWith("/api/modules/authentication/login/password") &&
-          candidate.request().method() === "POST" &&
-          (candidate.headers()["content-type"] ?? "").includes("json"),
-        { timeout: 5_000 },
-      )
-      .catch(() => null);
-    await page.locator('button[type="submit"]').click();
-    const response = await apiResponse;
-    if (response) {
-      if (response.status() === 200 && opensClinic) await continueToClinic(page, privatePracticeOrigin);
-      return response.status();
-    }
-    await page.waitForLoadState("domcontentloaded");
-  }
-  throw new Error(`the sign-in form never reached the authentication API for ${username}`);
+  const response = await submitPasswordOnSignInHost(page, username, password!);
+  if (response.status() === 200 && opensClinic) await continueToClinic(page, privatePracticeOrigin);
+  return response.status();
 }
 
 async function readOwnProfileEmail(page: Page) {
@@ -97,7 +79,11 @@ test("changing the account email moves sign-in to the new address", async ({ pag
 
   await page.goto(`${privatePracticeOrigin}${ClinicRoutes.Logout}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Sign Out", exact: true }).click();
-  await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+  await page.waitForURL(
+    (url) => url.origin === twoHostE2eSignInOrigin && url.pathname === ClinicRoutes.Login.Index,
+    { timeout: 30_000 },
+  );
+  await expect(page.getByRole("link", { name: new RegExp(enMessages.auth.login.passwordMethod) })).toBeVisible();
 
   expect(await signIn(page, oldEmail)).toBe(401);
   // The verification code already proved the new address, so it stays confirmed and
