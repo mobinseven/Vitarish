@@ -17,7 +17,8 @@ public sealed record SurgeryAssistantReview(
     SurgeryReviewType? PreviousSurgeryType = null,
     SurgeryReviewMessage? CancellationMessage = null,
     SurgeryReviewMessage? PreviousCancellationMessage = null,
-    bool NotifiesPatientAndTeam = false);
+    bool NotifiesPatientAndTeam = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone = null);
 
 public sealed record SurgeryReviewPatient(string DisplayName, string? MaskedIdentification = null);
 

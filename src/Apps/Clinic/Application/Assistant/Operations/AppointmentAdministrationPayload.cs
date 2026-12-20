@@ -9,10 +9,13 @@ public static class AppointmentAdministrationPayload
     public const string AppointmentAdministrationWorkflowKey = "appointment-management";
     public const string CreateReservationOperation = "create_reservation";
     public const string CancelReservationOperation = "cancel_reservation";
+    public const string MoveReservationOperation = "move_reservation";
 
     public const string OperationProperty = "operation";
     public const string PayloadProperty = "payload";
     public const string IdProperty = "id";
+    public static readonly string TargetShiftIdProperty = JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsRescheduleReview.TargetShiftId));
+    public static readonly string TargetDateProperty = JsonNamingPolicy.CamelCase.ConvertName(nameof(OperationsRescheduleReview.TargetDate));
 
     public static JsonSerializerOptions PayloadJsonOptions { get; } = CreatePayloadJsonOptions();
 

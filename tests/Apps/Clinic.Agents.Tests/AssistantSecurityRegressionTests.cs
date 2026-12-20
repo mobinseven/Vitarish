@@ -1,9 +1,12 @@
 using System.Text.Json;
 using FluentAssertions;
 using MediatR;
+using Moq;
+using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Application.Assistant.Policies;
 using Vitarish.Intelligence.Agents;
 using Vitarish.Intelligence.Application.Agents;
@@ -56,6 +59,67 @@ public sealed class AssistantSecurityRegressionTests
             "read_sensitive_workspace", "operations", ["Workspace.Sensitive.Read"]);
 
         policy.Authorizes(PatientContext(role: "PlatformAdmin")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Voice_mode_survives_the_signed_callback_round_trip_and_keeps_direct_actions_hidden()
+    {
+        DateTimeOffset now = DateTimeOffset.Parse("2030-01-01T10:00:00Z");
+        FixedTimeProvider time = new(now);
+        AssistantExecutionContextFactory contextFactory = new(time);
+        AssistantActionPolicy directPolicy = AssistantActionPolicies.Direct(
+            "test_direct_action", "test-workflow", [], toolNames: ["test_direct_tool"]);
+        TestCapability capability = new(
+            "DirectActions", [], [new TestTool("test_direct_tool")], ActionPoliciesOverride: [directPolicy]);
+
+        AgentExecutionContext VoiceCallbackContext(AssistantContext context)
+        {
+            AgentExecutionContext created = contextFactory.Create(context);
+            Dictionary<string, string> metadata = new(created.Metadata!, StringComparer.Ordinal)
+            {
+                [AgentRuntimeExecutionEnvelope.CorrelationIdMetadataKey] = created.ExecutionId
+            };
+            AgentExecutionContext conversationContext = created with { Metadata = metadata };
+            AgentRuntimeExecutionEnvelope envelope = AgentRuntimeExecutionEnvelope.FromContext(
+                conversationContext,
+                now.AddMinutes(5));
+            envelope.IsVoice.Should().Be(context.IsVoice);
+            return envelope.ToExecutionContext();
+        }
+
+        AssistantContext voiceContext = PatientContext() with { IsVoice = true };
+        AssistantContext rebuiltVoice = RoundTrip(voiceContext);
+
+        rebuiltVoice.IsVoice.Should().BeTrue();
+        directPolicy.Authorizes(rebuiltVoice).Should().BeFalse();
+        AssistantCompositionContext voiceComposition = new(rebuiltVoice, [capability], now);
+        AgentCapabilityContribution voiceContribution = new AssistantCapabilityPack(capability.Name).CreateContribution(voiceComposition);
+        voiceContribution.Tools.Should().BeEmpty();
+        voiceContribution.ActionTypes.Should().BeEmpty();
+        AssistantPolicyInstructions.Create(voiceComposition, dynamicTime: false)
+            .Should().Contain("prepare_and_confirm_only")
+            .And.NotContain(directPolicy.ActionType)
+            .And.NotContain("direct_allowlist_only_else_confirm");
+
+        AssistantContext chatContext = PatientContext() with
+        {
+            PatientId = Guid.Empty,
+            SubjectKind = "practice",
+            Role = "Owner"
+        };
+        AssistantContext rebuiltChat = RoundTrip(chatContext);
+        rebuiltChat.IsVoice.Should().BeFalse();
+        directPolicy.Authorizes(rebuiltChat).Should().BeTrue();
+        AssistantCompositionContext chatComposition = new(rebuiltChat, [capability], now);
+        AgentCapabilityContribution chatContribution = new AssistantCapabilityPack(capability.Name).CreateContribution(chatComposition);
+        chatContribution.Tools.Should().ContainSingle();
+        chatContribution.ActionTypes.Should().ContainSingle().Which.Should().Be(directPolicy.ActionType);
+        AssistantPolicyInstructions.Create(chatComposition, dynamicTime: false)
+            .Should().Contain("direct_allowlist_only_else_confirm")
+            .And.Contain(directPolicy.ActionType);
+
+        AssistantContext RoundTrip(AssistantContext context) =>
+            contextFactory.ValidateAndRebuild(context, VoiceCallbackContext(context));
     }
 
     [Fact]
@@ -278,6 +342,56 @@ public sealed class AssistantSecurityRegressionTests
     }
 
     [Fact]
+    public async Task A_mixed_turn_saves_valid_actions_and_shows_each_target_failure_once()
+    {
+        Guid valid = Guid.NewGuid();
+        Guid firstCancellation = Guid.NewGuid();
+        Guid booking = Guid.NewGuid();
+        Guid secondCancellation = Guid.NewGuid();
+        const string capabilityName = AssistantCapabilityKeys.Operations;
+        TestOperationsPreparationTool[] tools =
+        [
+            new(ClinicAssistantActionToolNames.PrepareCreateShift, OperationsActionReview.CreateShiftActionType),
+            new(OperationsActionReview.PrepareCancelAppointmentToolName, OperationsActionReview.CancelAppointmentActionType),
+            new(ClinicAssistantActionToolNames.PrepareBookAppointment, OperationsActionReview.BookAppointmentActionType)
+        ];
+        TestCapability capability = new(capabilityName, [], tools,
+            ActionPoliciesOverride: tools.Select(tool => AssistantActionPolicies.Prepare(tool.ActionType,
+                OperationsActionReview.AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole],
+                [tool.Definition.Name])).ToArray());
+        RecordingSender sender = new(toolExecutions:
+        [
+            new(tools[1].Definition.Name, firstCancellation.ToString("D"), "{}"),
+            new(tools[0].Definition.Name, valid.ToString("D"), "{}"),
+            new(tools[2].Definition.Name, booking.ToString("D"), "{}"),
+            new(tools[1].Definition.Name, secondCancellation.ToString("D"), "{}")
+        ]);
+        Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
+        scheduling.Setup(item => item.GetPreparedProposalAsync(It.IsAny<AgentSchedulingContext>(),
+                AgentSchedulingOperation.BookAppointment, booking, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSchedulingResult<AgentSchedulingProposal>(AgentSchedulingStatus.NotFound));
+        RecordingActionStore store = new();
+        AssistantRuntime runtime = Runtime(sender, store, [capability], new AppointmentActionReviewProjector(scheduling.Object, null!, null!));
+        AssistantContext context = PatientContext(role: AssistantOperationsScope.TenantOwnerRole) with
+        {
+            PatientId = Guid.Empty,
+            SubjectKind = AssistantSubjects.PracticeKind,
+            IsVoice = true,
+            Locale = "fa-IR"
+        };
+
+        AssistantResult result = await runtime.RunAsync(context, new AssistantInput("Prepare changes"), CancellationToken.None);
+
+        result.Outcome.Should().Be(AssistantRunOutcome.Succeeded);
+        store.Saved.Should().ContainSingle().Which.ActionId.Should().Be(valid);
+        result.Actions.Should().ContainSingle().Which.ActionId.Should().Be(valid);
+        result.Messages.Should().Equal(
+            new AssistantMessage(AssistantMessageKind.MissingInformationRequest, AppointmentActionReviewProjector.RecoveryMessage(context)),
+            new AssistantMessage(AssistantMessageKind.MissingInformationRequest, AppointmentActionReviewProjector.BookingRecoveryMessage(context)));
+        scheduling.VerifyAll();
+    }
+
+    [Fact]
     public async Task Model_output_cannot_create_an_action_without_a_server_preparation()
     {
         RecordingActionStore actionStore = new();
@@ -297,7 +411,7 @@ public sealed class AssistantSecurityRegressionTests
     private static AgentProfileComposer<AssistantCompositionContext> Composer(
         IReadOnlyCollection<IAssistantCapability> capabilities) =>
         new(new AgentCapabilityCatalog<AssistantCompositionContext>(
-            AssistantCapabilityKeys.Patient
+            AssistantCapabilityKeys.All
                 .Concat(capabilities.Select(capability => capability.Name))
                 .Distinct(StringComparer.Ordinal)
                 .Select(key => (IAgentCapabilityPack<AssistantCompositionContext>)new AssistantCapabilityPack(key))));
@@ -305,7 +419,8 @@ public sealed class AssistantSecurityRegressionTests
     private static AssistantRuntime Runtime(
         RecordingSender sender,
         RecordingActionStore actionStore,
-        IReadOnlyCollection<IAssistantCapability> capabilities) =>
+        IReadOnlyCollection<IAssistantCapability> capabilities,
+        AppointmentActionReviewProjector? reviews = null) =>
         CreateRuntime(
             Composer(capabilities),
             new AssistantCapabilityRegistry(
@@ -317,13 +432,15 @@ public sealed class AssistantSecurityRegressionTests
                     .Select(policy => new TestCommitter(policy.ActionType, policy.OwningWorkflow))
                     .ToArray()),
             sender,
-            actionStore);
+            actionStore,
+            reviews);
 
     private static AssistantRuntime CreateRuntime(
         AgentProfileComposer<AssistantCompositionContext> composer,
         AssistantCapabilityRegistry registry,
         ISender sender,
-        IPreparedActionStore actionStore)
+        IPreparedActionStore actionStore,
+        AppointmentActionReviewProjector? reviews = null)
     {
         FixedTimeProvider time = new(DateTimeOffset.Parse("2030-01-01T10:00:00Z"));
         AssistantManifestComposer manifestComposer = new(
@@ -337,11 +454,9 @@ public sealed class AssistantSecurityRegressionTests
                 manifestComposer,
                 new AssistantResultParser(registry),
                 sender,
-                new PreparedActionLifecycle(actionStore, time),
-                registry,
-                time,
-                new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore()),
-                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!)),
+                new PrepareAssistantActions(new PreparedActionLifecycle(actionStore, time), registry,
+                    reviews ?? new AppointmentActionReviewProjector(null!, null!, null!), time),
+                new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore())),
             new AssistantToolResolver(manifestComposer),
             manifestComposer);
     }
@@ -422,7 +537,15 @@ public sealed class AssistantSecurityRegressionTests
                 DateTimeOffset.Parse("2030-01-01T11:00:00Z"));
     }
 
-    private sealed class RecordingSender(bool includeToolExecution = true) : ISender
+    private sealed class TestOperationsPreparationTool(string toolName, string actionType) : TestTool(toolName), IAssistantPreparationTool
+    {
+        public string ActionType { get; } = actionType;
+
+        public AssistantPreparedAction GetPreparedAction(AgentToolResult result) =>
+            new(AssistantCapabilityKeys.Operations, ActionType, Guid.Parse(result.CallId), "{}", null);
+    }
+
+    private sealed class RecordingSender(bool includeToolExecution = true, IReadOnlyList<AgentToolExecution>? toolExecutions = null) : ISender
     {
         public bool CallbackCompleted { get; private set; }
 
@@ -430,15 +553,15 @@ public sealed class AssistantSecurityRegressionTests
         {
             RunAgentConversation conversation = request as RunAgentConversation
                 ?? throw new InvalidOperationException("Unexpected request.");
-            JsonElement output = JsonDocument.Parse(
-                "{\"messages\":[{\"kind\":\"assistantMessage\",\"content\":\"Prepared\"}],\"actions\":[{\"capability\":\"Appointments\",\"actionType\":\"create_appointment\",\"summary\":\"Appointment\"}]}"
-            ).RootElement.Clone();
-            AgentRunResult run = new(true, null, output, new(0, 0), TimeSpan.Zero, 1, includeToolExecution ? 1 : 0)
+            using JsonDocument reply = JsonDocument.Parse(toolExecutions is null
+                ? """{"messages":[{"kind":"assistantMessage","content":"Prepared"}],"actions":[{"capability":"Appointments","actionType":"create_appointment","summary":"Appointment"}]}"""
+                : """{"messages":[{"kind":"assistantMessage","content":"Prepared"}],"actions":[]}""");
+            IReadOnlyList<AgentToolExecution> executions = toolExecutions ??
+                (includeToolExecution ? [new("prepare_appointment", "call-1", "prepared")] : []);
+            AgentRunResult run = new(true, null, reply.RootElement.Clone(), new(0, 0), TimeSpan.Zero, 1, executions.Count)
             {
                 History = "history",
-                ToolExecutions = includeToolExecution
-                    ? [new("prepare_appointment", "call-1", "prepared")]
-                    : []
+                ToolExecutions = executions
             };
             Guid conversationId = Guid.Parse("018f47c2-a6b7-7000-8000-000000000001");
             AgentConversationOutcome outcome = conversation.BeforeCommit is null

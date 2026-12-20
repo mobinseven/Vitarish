@@ -26,7 +26,11 @@ public sealed record AgentRuntimeExecutionEnvelopeContract(
     string? PatientNationalId = null,
     string? CallbackSignature = null,
     Guid? SelectedRecordId = null,
-    DateOnly? SelectedRecordDate = null);
+    DateOnly? SelectedRecordDate = null)
+{
+    /// <summary>Optional server-owned channel marker included in the callback signature when true.</summary>
+    public bool IsVoice { get; init; }
+}
 
 /// <param name="SurfaceValidated">True when the agent runtime validated a presented surface against its catalog.</param>
 public sealed record InternalAgentToolExecutionRequest(

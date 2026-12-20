@@ -1,7 +1,8 @@
 using System.Text.Json;
 using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Domain.Dto;
-using Vitarish.Appointments.Domain.Enums;
+using Vitarish.Appointments.Domain.Models;
+using Vitarish.Appointments.Domain.Services;
 using Vitarish.Entities.Contracts.Models;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Clinic.Application.Assistant;
@@ -14,13 +15,13 @@ namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Appointments;
 public sealed class AppointmentAgentCapability(
     CheckAppointmentAvailabilityTool check,
     PrepareAppointmentTool prepare) : AssistantCapability([check, prepare], [
-        AssistantActionPolicies.Prepare("create_appointment", "appointments", ["Appointments.Create"], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)
+        AssistantActionPolicies.Prepare("create_appointment", "appointments", [AppointmentsAssistantCapability.CreatePermission], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)
     ])
 {
     public override string Name => "Appointments";
     public override string Description => "Check appointment availability and prepare an exact proposal for later explicit confirmation.";
     public override IReadOnlySet<string> RequiredPermissions { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "Appointments.Read", "Appointments.Create" };
+        new HashSet<string>(StringComparer.Ordinal) { AppointmentsAssistantCapability.ReadPermission, AppointmentsAssistantCapability.CreatePermission };
     public override string GetInstructions() =>
         "Use appointment query tools for existing appointments. Ask for a local date and time, duration, and appointment type or service when preparing a new appointment; do not commit it.";
 }
@@ -31,18 +32,25 @@ public sealed class AppointmentReadAgentCapability(
     CountPatientAppointmentsTool count) : AssistantCapability([next, list, count])
 {
     public override string Name => "AppointmentReads";
-    public override string Description => "Read the current patient's upcoming and past appointment state.";
-    public override IReadOnlySet<string> RequiredPermissions { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "Appointments.Read" };
+    public override string Description => "Read upcoming and past appointments for one authorized patient.";
+    public override IReadOnlySet<string> RequiredPermissions { get; } = new HashSet<string>(StringComparer.Ordinal);
     public override string GetInstructions() =>
-        "Use these tools for factual appointment questions. Do not infer unavailable schedule details.";
-    public override bool IsAvailable(AssistantContext context) => context.SubjectKind is "patient" or "practice";
+        "Use these tools for factual appointment questions. In practice scope, resolve the patient with search first and pass the current candidate token. Do not infer unavailable schedule details.";
+    public override bool IsAvailable(AssistantContext context) => context.SubjectKind switch
+    {
+        AssistantSubjects.PatientKind => context.Permissions.Contains(AppointmentsAssistantCapability.ReadPermission) ||
+            context.Role == AssistantOperationsScope.PlatformAdminRole,
+        AssistantSubjects.PracticeKind => context.IsVoice && context.Role == AssistantOperationsScope.TenantOwnerRole,
+        _ => false
+    };
 }
 
-public sealed class PatientAppointmentQueryService(IReservationManager reservations, IShiftManager shifts, IAssistantPatientSearch patientSearch)
+public sealed class PatientAppointmentQueryService(
+    IReservationManager reservations,
+    IShiftManager shifts,
+    IShiftBookableDateQueryService occurrences,
+    IAssistantPatientSearch patientSearch)
 {
-    private static readonly HashSet<ReservationStatus> Excluded = [ReservationStatus.Cancelled, ReservationStatus.Rejected, ReservationStatus.Expired];
-
     public async Task<PatientAppointmentQueryResult> QueryAsync(
         AgentExecutionContext context, bool future, int take, string? candidateToken, CancellationToken cancellationToken)
     {
@@ -50,8 +58,8 @@ public sealed class PatientAppointmentQueryService(IReservationManager reservati
             await QueryAllAsync(context, future, candidateToken, cancellationToken);
 
         PatientAppointmentSummary[] selected = (future
-            ? appointments.OrderBy(item => item.Date).ThenBy(item => item.StartTime)
-            : appointments.OrderByDescending(item => item.Date).ThenByDescending(item => item.StartTime))
+            ? appointments.OrderBy(AppointmentStart)
+            : appointments.OrderByDescending(AppointmentStart))
             .Take(Math.Clamp(take, 1, 100)).ToArray();
         return new(selected, appointments.Count > selected.Length);
     }
@@ -63,16 +71,17 @@ public sealed class PatientAppointmentQueryService(IReservationManager reservati
         AgentExecutionContext context, bool future, string? candidateToken, CancellationToken cancellationToken)
     {
         if (context.Metadata is null ||
-            !context.Metadata.TryGetValue("patientId", out string? routePatientId) ||
-            !context.Metadata.TryGetValue("subjectKind", out string? subjectKind))
+            !context.Metadata.TryGetValue(AssistantRunMetadata.PatientId, out string? routePatientId) ||
+            !context.Metadata.TryGetValue(AssistantRunMetadata.SubjectKind, out string? subjectKind))
             throw new InvalidOperationException("The trusted patient appointment scope is incomplete.");
         string patientId;
-        if (subjectKind == "patient")
+        if (subjectKind == AssistantSubjects.PatientKind)
         {
             if (!Guid.TryParse(routePatientId, out _ ) || !string.IsNullOrWhiteSpace(candidateToken)) throw new InvalidOperationException("Patient appointment reads use the route-bound patient.");
             patientId = routePatientId;
         }
-        else if (subjectKind == "practice" && Guid.TryParse(routePatientId, out Guid empty) && empty == Guid.Empty && !string.IsNullOrWhiteSpace(candidateToken))
+        else if (subjectKind == AssistantSubjects.PracticeKind &&
+                 Guid.TryParse(routePatientId, out Guid empty) && empty == Guid.Empty && !string.IsNullOrWhiteSpace(candidateToken))
         {
             AssistantCandidateReference? candidate = await patientSearch.ResolveAsync(context.Metadata[AssistantRunMetadata.PracticeId], context.Metadata[AssistantRunMetadata.AuthenticatedUserId], context.ExecutionId, candidateToken, cancellationToken);
             if (candidate is null) throw new KeyNotFoundException("The patient candidate expired or is no longer available.");
@@ -80,12 +89,15 @@ public sealed class PatientAppointmentQueryService(IReservationManager reservati
         }
         else throw new InvalidOperationException("Practice appointment reads require a current patient candidate.");
 
-        DateOnly today = Today(context);
+        DateTimeOffset now = CurrentTime(context);
+        DateOnly utcDate = DateOnly.FromDateTime(now.UtcDateTime);
         ReservationDescriptorDto descriptor = new()
         {
             ReservingPartyId = patientId,
-            DateFrom = future ? today : null,
-            DateTo = future ? null : today,
+            IsHold = false,
+            // A shift's local date can differ from UTC and from the practice date.
+            DateFrom = future ? utcDate.AddDays(-1) : null,
+            DateTo = future ? null : utcDate.AddDays(1),
             Skip = 0,
             // Classification depends on the shift's local start time, so pagination
             // must happen after reservations and shifts have been joined.
@@ -98,52 +110,51 @@ public sealed class PatientAppointmentQueryService(IReservationManager reservati
             throw new InvalidOperationException("Patient appointments could not be loaded.");
 
         List<PatientAppointmentSummary> appointments = [];
-        foreach (ReservationReadDto reservation in result.Value.Where(item => !Excluded.Contains(item.Status)))
+        foreach (ReservationReadDto reservation in result.Value.Where(item =>
+                     !item.IsHold && ReservationBookingStatus.Booked.Contains(item.Status)))
         {
             EntityResult<ShiftReadDto> shift = await shifts.GetAsync(reservation.ShiftId, cancellationToken);
-            if (shift.IsFailure || shift.Value is null)
+            if (future && shift.Value is { } knownShift &&
+                reservation.Date < DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
+                    now, TimeZoneInfo.FindSystemTimeZoneById(knownShift.TimeZone)).DateTime))
+                continue;
+
+            IReadOnlyList<ShiftReservationReadDto> scheduled = shift.Value is null ? [] :
+                await occurrences.GetScheduledDatesAsync(reservation.ShiftId,
+                    new ShiftDateRangeQuery { DateFrom = reservation.Date, DateTo = reservation.Date }, cancellationToken);
+            ShiftReservationReadDto? occurrence = scheduled.SingleOrDefault(item =>
+                item.ShiftId == reservation.ShiftId && item.Date == reservation.Date);
+            if (shift.Value is null || occurrence is null)
             {
-                // Historical reservations can outlive a deleted shift. Their date
-                // remains useful, but an exact time must not be invented.
-                if (reservation.Date == today || (reservation.Date > today) != future) continue;
+                if (future)
+                    throw new InvalidOperationException("The schedule for an upcoming appointment could not be verified.");
+                if (reservation.Date >= utcDate) continue;
                 appointments.Add(new(
                     reservation.Id, reservation.Date, null, null, null,
                     reservation.Status.ToString(), reservation.ShiftId, false, reservation.UpdatedAt ?? reservation.CreatedAt));
                 continue;
             }
-            if (IsFuture(reservation, shift.Value, context) != future) continue;
-
-            appointments.Add(new(
-                reservation.Id, reservation.Date, shift.Value.StartTime, shift.Value.EndTime,
-                shift.Value.TimeZone, reservation.Status.ToString(), reservation.ShiftId, true, reservation.UpdatedAt ?? reservation.CreatedAt));
+            PatientAppointmentSummary appointment = new(
+                reservation.Id, occurrence.Date, occurrence.StartTime, occurrence.EndTime,
+                shift.Value.TimeZone, reservation.Status.ToString(), reservation.ShiftId, true, reservation.UpdatedAt ?? reservation.CreatedAt);
+            if ((AppointmentStart(appointment) > now) == future)
+                appointments.Add(appointment);
         }
 
         return appointments;
     }
 
-    private static DateOnly Today(AgentExecutionContext context)
-    {
-        string zoneId = context.Metadata?.GetValueOrDefault(AssistantRunMetadata.TimeZone) ?? "UTC";
-        TimeZoneInfo zone;
-        try { zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId); }
-        catch (TimeZoneNotFoundException) { zone = TimeZoneInfo.Utc; }
-        catch (InvalidTimeZoneException) { zone = TimeZoneInfo.Utc; }
-        DateTimeOffset now = context.Metadata?.TryGetValue("currentUtc", out string? value) == true &&
+    private static DateTimeOffset CurrentTime(AgentExecutionContext context) =>
+        context.Metadata?.TryGetValue(AssistantRunMetadata.CurrentUtc, out string? value) == true &&
             DateTimeOffset.TryParse(value, out DateTimeOffset parsed) ? parsed : DateTimeOffset.UtcNow;
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-    }
 
-    private static bool IsFuture(ReservationReadDto reservation, ShiftReadDto shift, AgentExecutionContext context)
+    private static DateTimeOffset AppointmentStart(PatientAppointmentSummary appointment)
     {
-        TimeZoneInfo zone;
-        try { zone = TimeZoneInfo.FindSystemTimeZoneById(shift.TimeZone); }
-        catch (TimeZoneNotFoundException) { zone = TimeZoneInfo.Utc; }
-        catch (InvalidTimeZoneException) { zone = TimeZoneInfo.Utc; }
-        DateTime localStart = reservation.Date.ToDateTime(shift.StartTime);
-        DateTimeOffset start = new(localStart, zone.GetUtcOffset(localStart));
-        DateTimeOffset now = context.Metadata?.TryGetValue("currentUtc", out string? value) == true &&
-            DateTimeOffset.TryParse(value, out DateTimeOffset parsed) ? parsed : DateTimeOffset.UtcNow;
-        return start > now;
+        if (appointment.StartTime is not { } start || appointment.TimeZone is not { } zoneId)
+            return new(appointment.Date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        DateTime local = appointment.Date.ToDateTime(start);
+        return new(local, zone.GetUtcOffset(local));
     }
 }
 

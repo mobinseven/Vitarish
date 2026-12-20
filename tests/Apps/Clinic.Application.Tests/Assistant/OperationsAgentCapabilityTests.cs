@@ -1,8 +1,11 @@
+using System.Text.Json;
 using FluentAssertions;
 using Moq;
 using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Dto;
+using Vitarish.Appointments.Domain.Models;
+using Vitarish.Appointments.Domain.Enums;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Domain.Models;
@@ -27,6 +30,8 @@ public sealed class OperationsAgentCapabilityTests
         Guid patientId = Guid.Parse("11111111-1111-1111-1111-111111111111");
         Guid proposalId = Guid.Parse("22222222-2222-2222-2222-222222222222");
         Guid shiftId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+        Guid serviceId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        Guid providerId = Guid.Parse("55555555-5555-5555-5555-555555555555");
         AgentSchedulingProposal proposal = new()
         {
             Id = proposalId,
@@ -46,8 +51,33 @@ public sealed class OperationsAgentCapabilityTests
                 proposalId));
         Mock<IAssistantPatientSearch> search = new(MockBehavior.Strict);
         search.Setup(service => service.ResolveAsync("practice-1", "owner-1", "run-1", "opaque-candidate", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AssistantCandidateReference(patientId, "practice-1", "owner-1", "run-1", "Masked patient", "1******9", "0******1"));
-        PrepareScheduleActionTool tool = new(scheduling.Object, search.Object, "prepare_book_appointment");
+            .ReturnsAsync(new AssistantCandidateReference(patientId, "practice-1", "owner-1", "run-1", "Patient Example", "1******9", "0******1"));
+        Mock<IAccessControlledShiftManager> shifts = new(MockBehavior.Strict);
+        shifts.Setup(manager => manager.GetAsync(shiftId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EntityResult<ShiftReadDto>.Success(new ShiftReadDto
+            {
+                Id = shiftId,
+                ServiceId = serviceId,
+                ServiceProviderId = providerId,
+                StartTime = new TimeOnly(9, 30),
+                EndTime = new TimeOnly(10, 0),
+                TimeZone = "Asia/Tehran"
+            }));
+        Mock<IServiceManager> services = new(MockBehavior.Strict);
+        services.Setup(manager => manager.GetAsync(serviceId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EntityResult<ServiceReadDto>.Success(new ServiceReadDto { Id = serviceId, Name = "Consultation" }));
+        Mock<IServiceProviderManager> providers = new(MockBehavior.Strict);
+        providers.Setup(manager => manager.GetAsync(providerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EntityResult<ServiceProviderReadDto>.Success(new ServiceProviderReadDto { Id = providerId, Name = "Dr Example" }));
+        Mock<IPatientDirectory> patients = new(MockBehavior.Strict);
+        patients.Setup(directory => directory.FindByIdAsync(patientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientView { Id = patientId, Name = "Patient Example" });
+        Mock<IShiftBookableDateQueryService> occurrences = new(MockBehavior.Strict);
+        occurrences.Setup(item => item.GetScheduledDatesAsync(shiftId, It.IsAny<ShiftDateRangeQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, ShiftDateRangeQuery range, CancellationToken _) =>
+                [new() { ShiftId = id, Date = range.DateFrom, StartTime = new(9, 30) }]);
+        AppointmentPresentation presentation = new(shifts.Object, services.Object, providers.Object, patients.Object, occurrences.Object);
+        PrepareScheduleActionTool tool = new(scheduling.Object, search.Object, ClinicAssistantActionToolNames.PrepareBookAppointment, presentation);
         AgentExecutionContext context = new("run-1", new Dictionary<string, string>
         {
             ["practiceId"] = "practice-1",
@@ -55,16 +85,29 @@ public sealed class OperationsAgentCapabilityTests
         });
 
         AgentToolResult result = await tool.ExecuteAsync(
-            new AgentToolCall("call-1", "prepare_book_appointment", $$"""{"candidateToken":"opaque-candidate","shiftId":"{{shiftId:D}}","date":"2030-01-02"}"""),
+            new AgentToolCall("call-1", ClinicAssistantActionToolNames.PrepareBookAppointment, $$"""{"candidateToken":"opaque-candidate","shiftId":"{{shiftId:D}}","date":"2030-01-02"}"""),
             context);
         var action = tool.GetPreparedAction(result);
 
-        result.Output.Should().NotContain(patientId.ToString("D"));
+        result.Output.Should().NotContain(patientId.ToString("D")).And.NotContain("opaque-candidate");
         action.Should().NotBeNull();
-        action!.ReviewDataJson.Should().NotContain(patientId.ToString("D"));
+        action!.ReviewDataJson.Should().NotContain(patientId.ToString("D")).And.NotContain("opaque-candidate");
         action.OwningId.Should().Be(proposalId);
+        using JsonDocument review = JsonDocument.Parse(action.ReviewDataJson);
+        JsonElement appointmentReview = review.RootElement.GetProperty("appointmentReview");
+        appointmentReview.GetProperty("patientName").GetString().Should().Be("Patient Example");
+        appointmentReview.GetProperty("serviceName").GetString().Should().Be("Consultation");
+        appointmentReview.GetProperty("providerName").GetString().Should().Be("Dr Example");
+        appointmentReview.GetProperty("date").GetString().Should().Be("2030-01-02");
+        appointmentReview.GetProperty("shiftStartTime").GetString().Should().StartWith("09:30");
+        appointmentReview.GetProperty("timeZone").GetString().Should().Be("Asia/Tehran");
+        appointmentReview.GetProperty("status").GetString().Should().Be(nameof(ReservationStatus.Pending));
         scheduling.VerifyAll();
         search.VerifyAll();
+        shifts.VerifyAll();
+        services.VerifyAll();
+        providers.VerifyAll();
+        patients.VerifyAll();
     }
 
     [Fact]
@@ -229,7 +272,7 @@ public sealed class OperationsAgentCapabilityTests
         Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
         ListOperationsAppointmentsTool handler = new(scheduling.Object, new(
             Mock.Of<IAccessControlledShiftManager>(), Mock.Of<IServiceManager>(),
-            Mock.Of<IServiceProviderManager>(), Mock.Of<IPatientDirectory>()));
+            Mock.Of<IServiceProviderManager>(), Mock.Of<IPatientDirectory>(), Mock.Of<IShiftBookableDateQueryService>()));
         AssistantContext context = new(
             "practice-1", Guid.Empty, "owner-1", new HashSet<string>(StringComparer.Ordinal),
             AssistantOperationsScope.TenantOwnerRole, "en-US", "UTC", "conversation-1", SubjectKind: "practice");
@@ -265,7 +308,12 @@ public sealed class OperationsAgentCapabilityTests
                 It.IsAny<AgentAppointmentListRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AgentSchedulingResult<IReadOnlyList<ReservationReadDto>>(AgentSchedulingStatus.Succeeded, [first, second, incomplete]));
 
-        ListOperationsAppointmentsTool tool = new(scheduling.Object, new(shifts.Object, services.Object, providers.Object, patients.Object));
+        Mock<IShiftBookableDateQueryService> occurrences = new(MockBehavior.Strict);
+        occurrences.Setup(item => item.GetScheduledDatesAsync(It.IsAny<Guid>(), It.IsAny<ShiftDateRangeQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, ShiftDateRangeQuery range, CancellationToken _) =>
+                [new() { ShiftId = id, Date = range.DateFrom, StartTime = new(9, 0) }]);
+        ListOperationsAppointmentsTool tool = new(scheduling.Object,
+            new(shifts.Object, services.Object, providers.Object, patients.Object, occurrences.Object));
         AgentToolResult result = await tool.ExecuteAsync(
             new("call-1", ClinicPresentableToolNames.ListOperationsAppointments, "{}"), PracticeExecution());
 

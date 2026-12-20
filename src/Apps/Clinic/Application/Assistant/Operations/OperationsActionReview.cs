@@ -1,3 +1,5 @@
+using Vitarish.Clinic.Application.Assistant.Presentation;
+
 namespace Vitarish.Clinic.Application.Assistant.Operations;
 
 public sealed record OperationsActionReview(
@@ -10,12 +12,24 @@ public sealed record OperationsActionReview(
     Guid? EntityId,
     string? ExpectedAppointmentStatus,
     string? ExpectedShiftStatus,
-    DateTimeOffset ExpiresAt)
+    DateTimeOffset ExpiresAt,
+    AppointmentReviewDetails? AppointmentReview = null)
 {
     public const string ExpiredAction = "expired_action";
     public const string SchedulingCommitFailed = "scheduling_commit_failed";
+    public const string CandidateBookingUnavailable = "candidate_booking_unavailable";
     public const string CancellationTargetUnavailable = "cancellation_target_unavailable";
+    public const string MoveTargetUnavailable = "move_target_unavailable";
+    public const string BookAppointmentActionType = "book_appointment";
+    public const string RescheduleAppointmentActionType = "reschedule_appointment";
     public const string CancelAppointmentActionType = "cancel_appointment";
+    public const string RejectAppointmentActionType = "reject_appointment";
+    public const string CreateShiftActionType = "create_shift";
+    public const string EditShiftActionType = "edit_shift";
+    public const string CloseShiftActionType = "close_shift";
+    public const string CancelShiftActionType = "cancel_shift";
+    public const string ArchiveShiftActionType = "archive_shift";
+    public const string AppointmentOperationsWorkflowKey = "appointments.operations";
     public const string PrepareCancelAppointmentToolName = "prepare_cancel_appointment";
 }
 

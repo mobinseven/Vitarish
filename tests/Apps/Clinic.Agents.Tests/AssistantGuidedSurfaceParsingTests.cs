@@ -133,11 +133,9 @@ public sealed class AssistantGuidedSurfaceParsingTests
                 manifestComposer,
                 new AssistantResultParser(registry),
                 sender,
-                new PreparedActionLifecycle(actionStore, time),
-                registry,
-                time,
-                new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore()),
-                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!)),
+                new PrepareAssistantActions(new PreparedActionLifecycle(actionStore, time), registry,
+                    new AppointmentActionReviewProjector(null!, null!, null!), time),
+                new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore())),
             new AssistantToolResolver(manifestComposer),
             manifestComposer);
     }

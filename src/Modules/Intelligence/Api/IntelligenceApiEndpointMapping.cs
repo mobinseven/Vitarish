@@ -282,5 +282,8 @@ public static class IntelligenceApiEndpointMapping
         contract.ToolCallId, contract.ToolName, contract.CredentialVersion, contract.ExpiresAt,
         contract.CorrelationId, contract.Role, contract.Locale, contract.TimeZone, contract.Calendar,
         contract.CurrentUtc, contract.CurrentLocal, contract.Permissions, contract.PatientNationalId,
-        contract.CallbackSignature, contract.SelectedRecordId, contract.SelectedRecordDate);
+        contract.CallbackSignature, contract.SelectedRecordId, contract.SelectedRecordDate)
+    {
+        IsVoice = contract.IsVoice
+    };
 }

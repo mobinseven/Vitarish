@@ -26,6 +26,8 @@ public static class SurgeryAssistantActions
     public const string OperationsUpdate = "update_surgery";
     public const string OperationsComplete = "complete_surgery";
     public const string OperationsCancel = "cancel_surgery";
+    public static readonly string ExplicitSurgeryTypeSelectionInstruction =
+        $"Before preparing a new surgery, the requester must explicitly select or state the surgery type; never infer or choose a type from a default or from catalog size. First check the current catalog and verify any stated type against an exact catalog entry. If the requester has not provided an exact type and two to six valid types are available, include in the final reply's {AgentInteractiveReplyFormat.QuestionProperty} a structured single-select question with distinct valid catalog entries and wait. If exactly one valid type is available, ask a targeted plain-text question that names it and wait for explicit selection; do not emit a single-option structured question. If more than six are available, ask a targeted plain-text question for the exact catalog type and wait. Once explicitly selected, use the type name as the plan title only when no custom title was given.";
     public const string CreateType = "create_surgery_type";
     public const string UpdateType = "update_surgery_type";
     public const string DeleteType = "delete_surgery_type";
@@ -43,13 +45,13 @@ public static class SurgeryAssistantActions
 
     public const string OperationsListTool = Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames.ListOperationsSurgeries;
     public const string OperationsGetTool = Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames.GetOperationsSurgery;
-    public const string OperationsListTypesTool = "list_operations_surgery_types";
+    public const string OperationsListTypesTool = Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames.ListOperationsSurgeryTypes;
     public const string OperationsListStaffTool = "list_operations_surgery_staff";
     public const string OperationsConflictsTool = Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames.FindOperationsSurgeryConflicts;
     public const string OperationsSuggestionsTool = "get_operations_surgery_suggestions";
     public const string GetCancellationMessageTool = "get_surgery_cancellation_message";
-    public const string OperationsPrepareTool = "prepare_operations_surgery";
-    public const string OperationsPrepareUpdateTool = "prepare_operations_surgery_update";
+    public const string OperationsPrepareTool = Vitarish.Clinic.Application.Assistant.Capabilities.ClinicAssistantActionToolNames.PrepareOperationsSurgery;
+    public const string OperationsPrepareUpdateTool = Vitarish.Clinic.Application.Assistant.Capabilities.ClinicAssistantActionToolNames.PrepareOperationsSurgeryUpdate;
     public const string OperationsPrepareCompletionTool = "prepare_operations_surgery_completion";
     public const string OperationsPrepareCancellationTool = "prepare_operations_surgery_cancellation";
     public const string PrepareTypeCreationTool = "prepare_surgery_type_creation";
@@ -123,7 +125,7 @@ public sealed class PatientSurgeryAgentCapability(
         "Reminders are sent automatically to the patient and every team member; cancelling also sends them the clinic's cancellation message. " +
         "Only a planned surgery can be cancelled; a mistaken completion is corrected by editing its status back to planned. " +
         $"For a request to book or register a new surgery, use {SurgeryAssistantActions.PrepareTool} once the type and scheduled time are known. " +
-        "Use the selected type's name if the clinician gives no custom title. Ask about missing or ambiguous required details. Preparation opens the review for explicit confirmation and never applies the change.";
+        $"{SurgeryAssistantActions.ExplicitSurgeryTypeSelectionInstruction} Ask about missing or ambiguous required details. Preparation opens the review for explicit confirmation and never applies the change.";
 }
 
 /// <summary>
@@ -180,7 +182,7 @@ public sealed class SurgeryOperationsAgentCapability(
         context.SubjectKind == SurgeryAssistantScope.PracticeSubject && AssistantOperationsScope.IsAuthorizedRole(context.Role);
     public override string GetInstructions() =>
         $"For a request to book or register a new surgery, find the patient with {ClinicPresentableToolNames.SearchPatients} and pass its candidate token to {SurgeryAssistantActions.OperationsPrepareTool} once the patient, type and scheduled time are known. " +
-        $"Use the selected type's name if the clinician gives no custom title. Ask about missing or ambiguous required details. Use {SurgeryAssistantActions.OperationsListTool} or {SurgeryAssistantActions.OperationsGetTool} for surgery ids, " +
+        $"{SurgeryAssistantActions.ExplicitSurgeryTypeSelectionInstruction} Ask about missing or ambiguous required details. Use {SurgeryAssistantActions.OperationsListTool} or {SurgeryAssistantActions.OperationsGetTool} for surgery ids, " +
         $"{SurgeryAssistantActions.OperationsListTypesTool} for type ids, and {SurgeryAssistantActions.OperationsListStaffTool} for team user ids; check a slot with {SurgeryAssistantActions.OperationsConflictsTool} and report conflicts as warnings. " +
         "Only a planned surgery can be cancelled, which sends the patient and team the cancellation message; a mistaken completion is corrected by editing its status back to planned. " +
         "Every change is prepared for the owner's explicit confirmation; never claim it was applied during the run.";

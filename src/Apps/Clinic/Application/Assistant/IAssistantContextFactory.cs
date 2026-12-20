@@ -15,6 +15,14 @@ public interface IAssistantContextFactory
         string? agentKey = null);
 }
 
+/// <summary>Creates operations voice contexts only after the current server-owned session is revalidated.</summary>
+public interface IAssistantVoiceContextFactory
+{
+    Task<AssistantContext> CreateVoiceOperationsAsync(
+        string? conversationId,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IAssistantRoutePatientResolver
 {
     Task<bool> IsAvailableAsync(string practiceId, Guid patientId, CancellationToken cancellationToken);

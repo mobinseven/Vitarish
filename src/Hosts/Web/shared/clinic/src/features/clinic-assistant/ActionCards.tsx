@@ -315,8 +315,8 @@ export function OperationsActionCard({ payload, expiresAt, preparedActionType }:
   const reviewMatchesActionType = preparedActionType === undefined || actionType === preparedActionType;
   const appointmentReview = isAppointmentCancellation && reviewMatchesActionType ? readAppointmentReview(payload) : null;
   const actionLabels = {
-    book_appointment: t("clinic.operationsAssistant.actions.bookAppointment"),
-    reschedule_appointment: t("clinic.operationsAssistant.actions.rescheduleAppointment"),
+    [operationsReviewActionTypes.bookAppointment]: t("clinic.operationsAssistant.actions.bookAppointment"),
+    [operationsReviewActionTypes.rescheduleAppointment]: t("clinic.operationsAssistant.actions.rescheduleAppointment"),
     [operationsReviewActionTypes.cancelAppointment]: t("clinic.operationsAssistant.actions.cancelAppointment"),
     reject_appointment: t("clinic.operationsAssistant.actions.rejectAppointment"),
     [operationsReviewActionTypes.createShift]: t("clinic.operationsAssistant.actions.createShift"),

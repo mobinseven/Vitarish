@@ -54,7 +54,9 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddSingleton(new ProjectObjectTypeDefinition(SurgeryObjectTypes.CatalogOwnerEntityType, SurgeryObjectTypes.SettingsObjectType));
             _ = services.AddTransient<IClinicActorContext, RequestClinicActorContext>();
             _ = services.AddTransient<IAssistantContextFactory, HttpAssistantContextFactory>();
+            _ = services.AddTransient<IAssistantVoiceContextFactory, HttpAssistantVoiceContextFactory>();
             _ = services.AddTransient<AppointmentActionReviewProjector>();
+            _ = services.AddTransient<PrepareAssistantActions>();
             _ = services.AddTransient<IAssistantActionReviewProjector>(provider =>
                 provider.GetRequiredService<AppointmentActionReviewProjector>());
             _ = services.AddTransient<IAssistantRoutePatientResolver, ClinicRoutePatientResolver>();
@@ -142,13 +144,15 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddSingleton<IReminderSourceDefinition, AppointmentReminderSourceDefinition>();
             _ = services.AddSingleton<IReminderSourceDefinition, SeaReminderSourceDefinition>();
             _ = services.AddTransient<IAssistantCapability, SeaManagementAgentCapability>();
-            foreach (string toolName in new[] { "prepare_book_appointment", "prepare_reschedule_appointment", OperationsActionReview.PrepareCancelAppointmentToolName, "prepare_reject_appointment", "prepare_create_shift", "prepare_edit_shift", "prepare_close_shift", "prepare_cancel_shift", "prepare_archive_shift" })
+            foreach (string toolName in new[] { ClinicAssistantActionToolNames.PrepareBookAppointment, ClinicAssistantActionToolNames.PrepareRescheduleAppointment, OperationsActionReview.PrepareCancelAppointmentToolName, ClinicAssistantActionToolNames.PrepareRejectAppointment, ClinicAssistantActionToolNames.PrepareCreateShift, ClinicAssistantActionToolNames.PrepareEditShift, ClinicAssistantActionToolNames.PrepareCloseShift, ClinicAssistantActionToolNames.PrepareCancelShift, ClinicAssistantActionToolNames.PrepareArchiveShift })
             {
                 string capturedName = toolName;
                 _ = services.AddTransient<IClinicOperationsAgentTool>(provider =>
                     new PrepareScheduleActionTool(
                         provider.GetRequiredService<IAppointmentSchedulingAgentCapability>(),
-                        provider.GetRequiredService<IAssistantPatientSearch>(), capturedName));
+                        provider.GetRequiredService<IAssistantPatientSearch>(),
+                        capturedName,
+                        provider.GetRequiredService<AppointmentPresentation>()));
             }
             _ = services.AddTransient<IAssistantCapability, OperationsAgentCapability>();
             _ = services.AddTransient<PrepareInviteMemberTool>();

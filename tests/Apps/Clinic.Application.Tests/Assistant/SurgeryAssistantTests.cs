@@ -89,6 +89,57 @@ public sealed class SurgeryAssistantTests
     }
 
     [Fact]
+    public void Both_surgery_plan_scopes_may_omit_a_custom_name()
+    {
+        IAssistantPreparationTool[] tools =
+        [
+            Tool(Patient(), SurgeryAssistantActions.PrepareTool),
+            Tool(Operations(), SurgeryAssistantActions.OperationsPrepareTool)
+        ];
+
+        foreach (IAssistantPreparationTool tool in tools)
+        {
+            using JsonDocument schema = JsonDocument.Parse(tool.Definition.ParametersJsonSchema);
+
+            schema.RootElement.GetProperty("required").EnumerateArray()
+                .Select(value => value.GetString())
+                .Should().NotContain("name");
+        }
+    }
+
+    [Fact]
+    public async Task A_practice_plan_uses_the_selected_type_name_when_custom_name_is_omitted()
+    {
+        _patients.Setup(search => search.ResolveAsync(PracticeId, OwnerId, RunId, "opaque-candidate", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssistantCandidateReference(PatientId, PracticeId, OwnerId, RunId, "Ada Lovelace", "1******9", "0******1"));
+        IAssistantPreparationTool tool = Tool(Operations(), SurgeryAssistantActions.OperationsPrepareTool);
+
+        AgentToolResult result = await tool.ExecuteAsync(Call(SurgeryAssistantActions.OperationsPrepareTool,
+            $$"""{"candidateToken":"opaque-candidate","catalogId":"{{GeneralSurgery.Id}}","scheduledAt":"2030-01-12T09:00:00+03:30"}"""),
+            Execution(practice: true));
+        AssistantPreparedAction action = tool.GetPreparedAction(result)!;
+        using JsonDocument review = JsonDocument.Parse(action.ReviewDataJson);
+
+        review.RootElement.GetProperty("surgery").GetProperty("name").GetString().Should().Be(GeneralSurgery.Name);
+        _proposals.Saved.Single().Surgery!.Name.Should().Be(GeneralSurgery.Name);
+    }
+
+    [Fact]
+    public async Task A_patient_plan_uses_the_selected_type_name_when_custom_name_is_omitted()
+    {
+        IAssistantPreparationTool tool = Tool(Patient(), SurgeryAssistantActions.PrepareTool);
+
+        AgentToolResult result = await tool.ExecuteAsync(Call(SurgeryAssistantActions.PrepareTool,
+            $$"""{"catalogId":"{{GeneralSurgery.Id}}","scheduledAt":"2030-01-12T09:00:00+03:30"}"""),
+            Execution());
+        AssistantPreparedAction action = tool.GetPreparedAction(result)!;
+        using JsonDocument review = JsonDocument.Parse(action.ReviewDataJson);
+
+        review.RootElement.GetProperty("surgery").GetProperty("name").GetString().Should().Be(GeneralSurgery.Name);
+        _proposals.Saved.Single().Surgery!.Name.Should().Be(GeneralSurgery.Name);
+    }
+
+    [Fact]
     public async Task The_patient_assistant_cannot_reach_another_patients_surgery()
     {
         GivenSurgery(Surgery(OtherPatientId, SurgeryStatus.Planned, Now.AddDays(2)));

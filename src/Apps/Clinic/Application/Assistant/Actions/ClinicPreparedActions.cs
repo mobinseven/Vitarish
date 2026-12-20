@@ -13,7 +13,7 @@ public sealed class ClinicPreparedActionApp(
     AssistantContext context,
     AssistantCapabilityRegistry capabilityRegistry,
     IAssistantActionCommitterRegistry committers,
-    AppointmentActionReviewProjector? cancellations = null) : IPreparedActionApp
+    AppointmentActionReviewProjector? appointmentReviews = null) : IPreparedActionApp
 {
     public PreparedActionCaller Caller { get; } = new(
         AssistantSubjects.CanonicalAgentKey(context),
@@ -38,9 +38,20 @@ public sealed class ClinicPreparedActionApp(
             ?? throw new InvalidOperationException("The action type has no committer.");
         AssistantAction clinicAction = ClinicPreparedActionMapping.ToClinic(action);
         if (AppointmentActionReviewProjector.IsCancellation(clinicAction) &&
-            (cancellations is null || !await cancellations.CanConfirmAsync(context, clinicAction, cancellationToken)))
+            (appointmentReviews is null || !await appointmentReviews.CanConfirmAsync(context, clinicAction, cancellationToken)))
             return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.CancellationTargetUnavailable,
                 AppointmentActionReviewProjector.RecoveryMessage(context));
+
+        if (AppointmentActionReviewProjector.IsCandidateBooking(clinicAction) &&
+            (appointmentReviews is null || !await appointmentReviews.CanConfirmAsync(context, clinicAction, cancellationToken)))
+            return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.CandidateBookingUnavailable,
+                AppointmentActionReviewProjector.BookingRecoveryMessage(context));
+
+        if ((context.IsVoice && AppointmentActionReviewProjector.IsMove(clinicAction) ||
+             AppointmentActionReviewProjector.HasBoundMove(clinicAction)) &&
+            (appointmentReviews is null || !await appointmentReviews.CanConfirmAsync(context, clinicAction, cancellationToken)))
+            return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.MoveTargetUnavailable,
+                AppointmentActionReviewProjector.MoveRecoveryMessage(context));
 
         AssistantActionCommitResult result = await committer.CommitAsync(clinicAction, context, cancellationToken);
         return new(

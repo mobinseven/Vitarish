@@ -1,6 +1,7 @@
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Intelligence.Application.Agents;
 using Names = Vitarish.Clinic.Application.Assistant.Presentation.ClinicPresentableToolNames;
+using ActionToolNames = Vitarish.Clinic.Application.Assistant.Capabilities.ClinicAssistantActionToolNames;
 
 namespace Vitarish.Clinic.Agents;
 
@@ -104,7 +105,10 @@ public static class ClinicAssistantDomainModel
             operations:
             [
                 new("list", [Names.ListPatientAppointments, Names.ListOperationsAppointments]),
-                new("find the next one", [Names.GetNextPatientAppointment])
+                new("find the next one", [Names.GetNextPatientAppointment]),
+                new("check practice availability", [Names.GetOperationsAvailability], "practice schedule only", "in the practice workspace"),
+                new("prepare a booking", [ActionToolNames.PrepareBookAppointment], "choose an available occurrence for a patient candidate; the proposal requires confirmation", "in the practice workspace"),
+                new("prepare a reschedule", [ActionToolNames.PrepareRescheduleAppointment], "the proposal requires confirmation", "in the practice workspace")
             ]),
         new("Prescription",
             "A medication or item order written for a patient.",
@@ -113,7 +117,13 @@ public static class ClinicAssistantDomainModel
         new("Surgery",
             "A planned or performed surgical operation for a patient, with its team, room and time.",
             ["جراحی", "عمل جراحی", "surgery"],
-            operations: [new("list", [Names.ListPatientSurgeries, Names.ListOperationsSurgeries])])
+            operations:
+            [
+                new("list", [Names.ListPatientSurgeries, Names.ListOperationsSurgeries]),
+                new("list available surgery types", [Names.ListOperationsSurgeryTypes], "use the selected type when preparing the plan", "in the practice workspace"),
+                new("prepare a surgery plan", [ActionToolNames.PrepareOperationsSurgery], "the proposal requires confirmation", "in the practice workspace"),
+                new("edit a surgery plan", [ActionToolNames.PrepareOperationsSurgeryUpdate], "the proposal requires confirmation", "in the practice workspace")
+            ])
     ],
     [
         "When the user asks how a patient or a procedure is doing, its status, latest state, progress or where it stands, read procedure progress: it already gives each procedure's current and next step.",

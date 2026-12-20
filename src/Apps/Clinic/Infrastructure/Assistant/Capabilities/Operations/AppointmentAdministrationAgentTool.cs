@@ -23,7 +23,7 @@ public sealed class AppointmentAdministrationAgentTool(
 {
     private static readonly HashSet<string> Mutations = [
         CreateReservationOperation, "update_reservation", "delete_reservation", "confirm_reservation", "present_reservation",
-        "complete_reservation", CancelReservationOperation, "reject_reservation", "expire_reservation", "move_reservation",
+        "complete_reservation", CancelReservationOperation, "reject_reservation", "expire_reservation", MoveReservationOperation,
         "create_shift", "update_shift", "delete_shift", "activate_shift", "pause_shift", "close_shift", "cancel_shift", "archive_shift",
         "create_service", "update_service", "delete_service", "create_service_type", "update_service_type", "delete_service_type",
         "create_provider", "update_provider", "delete_provider", "link_provider_user", "unlink_provider_user",
@@ -34,7 +34,7 @@ public sealed class AppointmentAdministrationAgentTool(
     public AgentToolDefinition Definition { get; } = new(
         AppointmentAdministrationToolName,
         "Read or prepare a supported appointment-module operation for the authenticated practice. All mutations require confirmation.",
-        $$$"""{"type":"object","properties":{"{{{OperationProperty}}}":{"type":"string","enum":["list_reservations","get_reservation","count_reservations","{{{CreateReservationOperation}}}","update_reservation","delete_reservation","confirm_reservation","present_reservation","complete_reservation","{{{CancelReservationOperation}}}","reject_reservation","expire_reservation","move_reservation","list_shifts","get_shift","count_shifts","create_shift","update_shift","delete_shift","activate_shift","pause_shift","close_shift","cancel_shift","archive_shift","list_services","get_service","count_services","create_service","update_service","delete_service","list_service_types","get_service_type","count_service_types","create_service_type","update_service_type","delete_service_type","list_providers","get_provider","count_providers","create_provider","update_provider","delete_provider","link_provider_user","unlink_provider_user","list_booking_policies","get_booking_policy","count_booking_policies","create_booking_policy","update_booking_policy","delete_booking_policy","list_reminder_policies","get_reminder_policy","count_reminder_policies","create_reminder_policy","update_reminder_policy","delete_reminder_policy","list_bookable_dates","list_bookable_slots","create_hold","confirm_hold","release_hold"]},"{{{PayloadProperty}}}":{"type":"object"},"commit":{"type":"boolean"}},"required":["{{{OperationProperty}}}"],"additionalProperties":false}""");
+        $$$"""{"type":"object","properties":{"{{{OperationProperty}}}":{"type":"string","enum":["list_reservations","get_reservation","count_reservations","{{{CreateReservationOperation}}}","update_reservation","delete_reservation","confirm_reservation","present_reservation","complete_reservation","{{{CancelReservationOperation}}}","reject_reservation","expire_reservation","{{{MoveReservationOperation}}}","list_shifts","get_shift","count_shifts","create_shift","update_shift","delete_shift","activate_shift","pause_shift","close_shift","cancel_shift","archive_shift","list_services","get_service","count_services","create_service","update_service","delete_service","list_service_types","get_service_type","count_service_types","create_service_type","update_service_type","delete_service_type","list_providers","get_provider","count_providers","create_provider","update_provider","delete_provider","link_provider_user","unlink_provider_user","list_booking_policies","get_booking_policy","count_booking_policies","create_booking_policy","update_booking_policy","delete_booking_policy","list_reminder_policies","get_reminder_policy","count_reminder_policies","create_reminder_policy","update_reminder_policy","delete_reminder_policy","list_bookable_dates","list_bookable_slots","create_hold","confirm_hold","release_hold"]},"{{{PayloadProperty}}}":{"type":"object"},"commit":{"type":"boolean"}},"required":["{{{OperationProperty}}}"],"additionalProperties":false}""");
 
     public async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, AgentExecutionContext context, CancellationToken cancellationToken = default)
     {
@@ -68,7 +68,7 @@ public sealed class AppointmentAdministrationAgentTool(
             CancelReservationOperation => await reservations.CancelReservationAsync(Id(payload), cancellationToken),
             "reject_reservation" => await reservations.RejectReservationAsync(Id(payload), cancellationToken),
             "expire_reservation" => await reservations.ExpireReservationAsync(Id(payload), cancellationToken),
-            "move_reservation" => await reservations.MoveReservationAsync(Id(payload), GuidValue(payload, "targetShiftId"), Date(payload, "targetDate"), cancellationToken),
+            MoveReservationOperation => await reservations.MoveReservationAsync(Id(payload), GuidValue(payload, TargetShiftIdProperty), Date(payload, TargetDateProperty), cancellationToken),
             "list_shifts" => await List(shifts, Read<ShiftDescriptorDto>(payload), cancellationToken),
             "get_shift" => await Get(shifts, Id(payload), cancellationToken),
             "count_shifts" => await Count(shifts, Read<ShiftDescriptorDto>(payload), cancellationToken),
@@ -181,7 +181,7 @@ public sealed class AppointmentAdministrationAgentTool(
                 "create_booking_policy" or "update_booking_policy" => Read<ShiftBookingPolicyWriteDto>(payload),
                 "create_reminder_policy" or "update_reminder_policy" => Read<ShiftReminderPolicyWriteDto>(payload),
                 "link_provider_user" or "unlink_provider_user" => (Id(payload), RequiredString(payload, "userId")),
-                "move_reservation" => (Id(payload), GuidValue(payload, "targetShiftId"), Date(payload, "targetDate")),
+                MoveReservationOperation => (Id(payload), GuidValue(payload, TargetShiftIdProperty), Date(payload, TargetDateProperty)),
                 "create_hold" => (Id(payload), Date(payload, "date")),
                 _ => (object)Id(payload)
             };

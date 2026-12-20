@@ -16,5 +16,15 @@ public static class ClinicAssistantAppointmentFields
 /// <summary>Stable JSON property names added to the authorized assistant action-review payload.</summary>
 public static class ClinicAssistantActionReviewFields
 {
+    public const string Appointment = "appointment";
+    public const string AppointmentShiftId = "shiftId";
     public const string AppointmentReview = "appointmentReview";
+    public const string PreviousAppointmentReview = "previousAppointmentReview";
+    public const string MoveTargetFingerprint = "moveTargetFingerprint";
+    public const string BookingIdentityFingerprint = "bookingIdentityFingerprint";
+    public const string CancellationTargetFingerprint = "cancellationTargetFingerprint";
+    public const string Patient = "patient";
+    public const string DisplayName = "displayName";
+    public const string MaskedIdentification = "maskedIdentification";
+    public const string MaskedPhone = "maskedPhone";
 }

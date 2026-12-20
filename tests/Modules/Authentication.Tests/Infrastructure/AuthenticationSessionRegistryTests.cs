@@ -32,6 +32,33 @@ public sealed class AuthenticationSessionRegistryTests
         (await db.AuthenticationSessions.CountAsync(item => item.TerminatedAt == null)).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Passive_session_revalidation_observes_revocation_from_another_scope(bool revokeCentral)
+    {
+        const string userId = "user-1";
+        const string tenantId = "tenant-1";
+        TestTimeProvider clock = new(new DateTimeOffset(2026, 11, 7, 10, 0, 0, TimeSpan.Zero));
+        AuthenticationSessionLinkContext link = new();
+        var (registry, _, options) = CreateRegistryWithOptions(SecurityAccessPolicy.Default, clock, new RecordingAuditWriter(), link: link);
+        AuthenticationSessionEstablishmentResult root = await registry.EstablishAsync(userId, CancellationToken.None);
+        link.CentralSessionId = Guid.Parse(root.SessionId!);
+        AuthenticationSessionEstablishmentResult app = await registry.EstablishAsync(userId, CancellationToken.None);
+
+        (await registry.ValidatePassiveAsync(app.SessionId!, userId, tenantId, CancellationToken.None)).IsValid.Should().BeTrue();
+
+        await using AuthenticationDbContext anotherScope = new(options);
+        Guid revokedId = Guid.Parse((revokeCentral ? root : app).SessionId!);
+        AuthenticationSession revoked = await anotherScope.AuthenticationSessions.SingleAsync(item => item.Id == revokedId);
+        revoked.TerminatedAt = clock.UtcNow.UtcDateTime;
+        revoked.TerminationReason = AuthenticationSessionTerminationReason.AdministrativeRevocation;
+        await anotherScope.SaveChangesAsync();
+
+        (await registry.ValidatePassiveAsync(app.SessionId!, userId, tenantId, CancellationToken.None)).IsValid.Should().BeFalse();
+        (await registry.ValidatePassiveAsync(root.SessionId!, userId, tenantId, CancellationToken.None)).IsValid.Should().Be(!revokeCentral);
+    }
+
     [Fact]
     public async Task Linked_app_sessions_share_one_concurrency_slot_and_logout_ends_the_family()
     {
@@ -572,6 +599,13 @@ public sealed class AuthenticationSessionRegistryTests
 
     private static (AuthenticationSessionRegistry Registry, AuthenticationDbContext Db) CreateRegistry(SecurityAccessPolicy policy, TimeProvider clock, ISecurityAuditWriter audit, string address = "127.0.0.1", AuthenticationSessionLinkContext? link = null)
     {
+        (AuthenticationSessionRegistry registry, AuthenticationDbContext db, _) = CreateRegistryWithOptions(policy, clock, audit, address, link);
+        return (registry, db);
+    }
+
+    private static (AuthenticationSessionRegistry Registry, AuthenticationDbContext Db, DbContextOptions<AuthenticationDbContext> Options) CreateRegistryWithOptions(
+        SecurityAccessPolicy policy, TimeProvider clock, ISecurityAuditWriter audit, string address = "127.0.0.1", AuthenticationSessionLinkContext? link = null)
+    {
         DbContextOptions<AuthenticationDbContext> options = new DbContextOptionsBuilder<AuthenticationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
@@ -585,7 +619,7 @@ public sealed class AuthenticationSessionRegistryTests
         requestContext.SetupGet(context => context.UserId).Returns("admin-1");
         requestContext.SetupGet(context => context.RequestId).Returns("request-1");
         requestContext.SetupGet(context => context.TraceId).Returns("trace-1");
-        return (new AuthenticationSessionRegistry(db, policyProvider.Object, clientIp.Object, requestContext.Object, audit, clock, link), db);
+        return (new AuthenticationSessionRegistry(db, policyProvider.Object, clientIp.Object, requestContext.Object, audit, clock, link), db, options);
     }
 
     private static AuthenticationSession CreateSession(string userId, TestTimeProvider clock, TimeSpan offset) => new()

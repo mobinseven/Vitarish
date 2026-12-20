@@ -1,6 +1,7 @@
 using Vitarish.Entities.Contracts.Models;
 using Vitarish.Modules.Base.Core.Platform.Idempotency;
 using Vitarish.Appointments.Application.Abstractions;
+using Vitarish.Appointments.Domain.Services;
 
 namespace Vitarish.Appointments.Application.AgentCapabilities;
 
@@ -126,7 +127,16 @@ public interface IAppointmentSchedulingAgentCapability
     Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareCloseShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken);
     Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareCancelShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken);
     Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareArchiveShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken);
-    Task<AgentSchedulingResult> ExecutePreparedAsync(AgentSchedulingContext context, AgentSchedulingOperation operation, CancellationToken cancellationToken);
+    Task<AgentSchedulingResult<AgentSchedulingProposal>> GetPreparedProposalAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken);
+    Task<AgentSchedulingResult> ExecutePreparedAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken);
 }
 
 public sealed class AppointmentSchedulingAgentCapability(
@@ -144,15 +154,6 @@ public sealed class AppointmentSchedulingAgentCapability(
     private static readonly TimeSpan ProposalLifetime = TimeSpan.FromMinutes(10);
     private const int MaximumReadRangeDays = 366;
 
-    /// <summary>
-    /// The statuses of an active booked appointment: a reservation that holds its place (awaiting confirmation,
-    /// confirmed, present or completed). A temporary hold (<c>IsHold</c>, including one past its expiry that is not yet
-    /// swept) and a cancelled, rejected, expired or waitlisted reservation are not booked appointments. The count
-    /// of the chat tool and of the dashboard shortcut share this one definition.
-    /// </summary>
-    private static readonly ReservationStatus[] ActiveBookedStatuses =
-        [ReservationStatus.Pending, ReservationStatus.Confirmed, ReservationStatus.Present, ReservationStatus.Completed];
-
     public async Task<AgentSchedulingResult<IReadOnlyList<ReservationReadDto>>> ListAppointmentsAsync(AgentSchedulingContext context, AgentAppointmentListRequest request, CancellationToken cancellationToken)
     {
         if (!ValidContext(context) || !ValidAppointmentPage(request))
@@ -169,7 +170,7 @@ public sealed class AppointmentSchedulingAgentCapability(
     {
         if (!ValidContext(context) || !ValidDateRange(request.DateFrom, request.DateTo)) return new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context and date range are required.");
         int total = 0;
-        foreach (ReservationStatus status in ActiveBookedStatuses.Where(status => request.Status is null || request.Status == status))
+        foreach (ReservationStatus status in ReservationBookingStatus.Booked.Where(status => request.Status is null || request.Status == status))
         {
             EntityResult<int> counted = await reservations.CountAsync(new() { Status = status, IsHold = false, ShiftId = request.ShiftId, DateFrom = request.DateFrom, DateTo = request.DateTo, ReservingPartyId = request.ReservingPartyId }, cancellationToken);
             if (counted.IsFailure) return Map(counted);
@@ -257,14 +258,40 @@ public sealed class AppointmentSchedulingAgentCapability(
     public async Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareCancelShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken) => await PrepareShiftStatusAsync(context, AgentSchedulingOperation.CancelShift, shiftId, cancellationToken);
     public async Task<AgentSchedulingResult<AgentSchedulingProposal>> PrepareArchiveShiftAsync(AgentSchedulingContext context, Guid shiftId, CancellationToken cancellationToken) => await PrepareShiftStatusAsync(context, AgentSchedulingOperation.ArchiveShift, shiftId, cancellationToken);
 
-    public async Task<AgentSchedulingResult> ExecutePreparedAsync(AgentSchedulingContext context, AgentSchedulingOperation operation, CancellationToken cancellationToken)
+    public async Task<AgentSchedulingResult<AgentSchedulingProposal>> GetPreparedProposalAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken)
     {
-        if (!ValidContext(context)) return new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context is required.");
+        if (!ValidContext(context) || proposalId == Guid.Empty)
+            return new(AgentSchedulingStatus.ValidationFailure, Message: "A valid context and proposal ID are required.");
+
         OperationReceipt<AgentSchedulingProposal>? proposalReceipt = await proposals.GetAsync(Key("proposal", context, operation), cancellationToken);
         AgentSchedulingProposal? proposal = proposalReceipt?.Value;
         if (proposal is null) return new(AgentSchedulingStatus.NotFound, Message: "Prepared scheduling operation was not found or expired.");
-        if (!proposal.Context.Equals(context)) return new(AgentSchedulingStatus.Forbidden, proposal.Id, Message: "Prepared operation belongs to another trusted context.");
-        if (proposal.ExpiresAt <= timeProvider.GetUtcNow()) return new(AgentSchedulingStatus.Expired, proposal.Id, Message: "Prepared scheduling operation has expired.");
+        if (!proposal.Context.Equals(context))
+            return new(AgentSchedulingStatus.Forbidden, OperationId: proposal.Id, Message: "Prepared operation belongs to another trusted context.");
+        if (proposal.Id != proposalId || proposal.Operation != operation)
+            return new(AgentSchedulingStatus.Conflict, OperationId: proposalId, Message: "The prepared scheduling proposal has changed.");
+        if (proposal.ExpiresAt <= timeProvider.GetUtcNow())
+            return new(AgentSchedulingStatus.Expired, OperationId: proposal.Id, Message: "Prepared scheduling operation has expired.");
+
+        return new(AgentSchedulingStatus.Prepared, proposal, proposal.Id);
+    }
+
+    public async Task<AgentSchedulingResult> ExecutePreparedAsync(
+        AgentSchedulingContext context,
+        AgentSchedulingOperation operation,
+        Guid proposalId,
+        CancellationToken cancellationToken)
+    {
+        AgentSchedulingResult<AgentSchedulingProposal> proposalResult =
+            await GetPreparedProposalAsync(context, operation, proposalId, cancellationToken);
+        AgentSchedulingProposal? proposal = proposalResult.Value;
+        if (proposalResult.Status != AgentSchedulingStatus.Prepared || proposal is null)
+            return new(proposalResult.Status, proposalResult.OperationId ?? proposalId, Message: proposalResult.Message);
+
         if (proposal.ExpectedAppointmentStatus is { } expectedAppointment && proposal.EntityId is { } appointmentId)
         {
             AgentSchedulingResult<ReservationReadDto> current = await GetAppointmentAsync(context, appointmentId, cancellationToken);

@@ -37,6 +37,8 @@ public sealed record AssistantActionPolicy(
 
     public bool Authorizes(AssistantContext context)
     {
+        if (context.IsVoice && ExecutionMode == AssistantActionExecutionMode.DirectAllowlisted) return false;
+
         bool permissionsSatisfied = string.Equals(context.Role, AssistantOperationsScope.PlatformAdminRole, StringComparison.Ordinal) ||
             RequiredPermissions.All(context.Permissions.Contains);
         bool rolesSatisfied = RequiredRoles.Count == 0 ||

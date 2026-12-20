@@ -1,11 +1,15 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Vitarish.Clinic.Agents;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Presentation;
+using Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Surgery;
 using Vitarish.Intelligence.Agents;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Search.Agents;
+using Vitarish.Clinic.Agents.Tests.Live;
 using Xunit;
 
 namespace Vitarish.Clinic.Agents.Tests;
@@ -52,6 +56,117 @@ public sealed class AssistantCompositionTests
         allowed.Tools.Select(tool => tool.Definition.Name).Should().Equal("appointments", "convert_calendar_date");
         denied.Tools.Select(tool => tool.Definition.Name).Should().Equal("convert_calendar_date");
         allowed.CompatibilityKey.Should().NotBe(denied.CompatibilityKey);
+    }
+
+    [Fact]
+    public void The_final_voice_manifest_filters_direct_actions_consistently_and_preserves_chat_and_patient_reads()
+    {
+        MutableTimeProvider clock = new(DateTimeOffset.Parse("2026-11-20T21:00:00Z"));
+        using ServiceProvider services = (ServiceProvider)LiveOperationsAssistant.RealServices(clock);
+        AssistantManifestComposer composer = services.GetRequiredService<AssistantManifestComposer>();
+        AssistantCapabilityRegistry registry = services.GetRequiredService<AssistantCapabilityRegistry>();
+        AssistantContext practice = LiveOperationsAssistant.Context with
+        {
+            Locale = "fa-IR",
+            TimeZone = "Asia/Tehran",
+            Calendar = "persian"
+        };
+
+        AssistantManifest chat = composer.Compose(practice);
+        AssistantManifest voice = composer.Compose(practice with { IsVoice = true });
+        AssistantContext patientContext = LiveOperationsAssistant.Patient.Context;
+        AssistantManifest patient = composer.Compose(patientContext);
+        AssistantManifest patientVoice = composer.Compose(patientContext with { IsVoice = true });
+        AssistantManifest chatAfterCallback = RecomposeAfterSignedCallback(chat);
+        AssistantManifest voiceAfterCallback = RecomposeAfterSignedCallback(voice);
+
+        AssistantActionPolicy[] directPolicies = registry.GetAvailable(practice)
+            .SelectMany(capability => capability.ActionPolicies)
+            .Where(policy => policy.ExecutionMode == AssistantActionExecutionMode.DirectAllowlisted)
+            .ToArray();
+        directPolicies.Should().NotBeEmpty("the production composition must include the direct-action policy being filtered for Voice");
+        string[] directTools = directPolicies.SelectMany(policy => policy.ToolNames).ToArray();
+        string[] directActions = directPolicies.Select(policy => policy.ActionType).ToArray();
+
+        chat.Tools.Select(tool => tool.Definition.Name).Should().Contain(directTools);
+        chat.EnabledActions.Values.SelectMany(actions => actions).Should().Contain(directActions);
+        chat.Definition.Instructions.Should().Contain("direct_allowlist_only_else_confirm");
+        string[] voiceToolNames = voice.Tools.Select(tool => tool.Definition.Name).ToArray();
+        voiceToolNames.Should().NotContain(directTools);
+        voiceToolNames.Should().Contain(new[]
+        {
+            ClinicPresentableToolNames.SearchPatients,
+            ClinicPresentableToolNames.GetOperationsAvailability,
+            ClinicPresentableToolNames.GetNextPatientAppointment,
+            ClinicAssistantActionToolNames.PrepareBookAppointment,
+            ClinicPresentableToolNames.ListOperationsSurgeryTypes,
+            SurgeryAssistantActions.OperationsPrepareTool
+        }, "the production-composed Voice manifest must retain the patient lookup and preparation tools used by C/F");
+        voice.EnabledActions.Values.SelectMany(actions => actions).Should().NotContain(directActions);
+        voice.Definition.Instructions.Should().Contain("prepare_and_confirm_only")
+            .And.NotContain("direct_allowlist_only_else_confirm")
+            .And.NotContain("Direct transitions are limited to confirm, present, complete, activate, and pause");
+        voice.CompatibilityKey.Should().NotBe(chat.CompatibilityKey);
+
+        string typeSelectionInstruction = SurgeryAssistantActions.ExplicitSurgeryTypeSelectionInstruction;
+        foreach (AssistantManifest manifest in new[] { chat, voice, patient, patientVoice })
+        {
+            string policyJson = manifest.Definition.Instructions.Split('\n')
+                .Single(line => line.StartsWith('{'));
+            using JsonDocument policy = JsonDocument.Parse(policyJson);
+            policy.RootElement.GetProperty("capabilities").EnumerateArray()
+                .Select(capability => capability.GetProperty("instructions").GetString())
+                .Should().Contain(instructions => instructions != null && instructions.Contains(typeSelectionInstruction));
+        }
+        chat.Tools.Single(tool => tool.Definition.Name == SurgeryAssistantActions.OperationsPrepareTool)
+            .Definition.Description.Should().Contain(typeSelectionInstruction);
+        voice.Tools.Single(tool => tool.Definition.Name == SurgeryAssistantActions.OperationsPrepareTool)
+            .Definition.Description.Should().Contain(typeSelectionInstruction);
+        patient.Tools.Single(tool => tool.Definition.Name == SurgeryAssistantActions.PrepareTool)
+            .Definition.Description.Should().Contain(typeSelectionInstruction);
+        patientVoice.Tools.Single(tool => tool.Definition.Name == SurgeryAssistantActions.PrepareTool)
+            .Definition.Description.Should().Contain(typeSelectionInstruction);
+
+        patient.ToolCapabilities.Values.Should().Contain(AssistantCapabilityKeys.AppointmentReads);
+        patientVoice.ToolCapabilities.Values.Should().Contain(AssistantCapabilityKeys.AppointmentReads);
+        patientVoice.Tools.Select(tool => tool.Definition.Name).Should().Contain(patient.Tools
+            .Where(tool => patient.ToolCapabilities[tool.Definition.Name] == AssistantCapabilityKeys.AppointmentReads)
+            .Select(tool => tool.Definition.Name));
+
+        RehydratedToolNames(chatAfterCallback).Should().Equal(RehydratedToolNames(chat));
+        RehydratedActionNames(chatAfterCallback).Should().Equal(RehydratedActionNames(chat));
+        RehydratedToolNames(voiceAfterCallback).Should().Equal(RehydratedToolNames(voice));
+        RehydratedActionNames(voiceAfterCallback).Should().Equal(RehydratedActionNames(voice));
+        chatAfterCallback.CompatibilityKey.Should().Be(chat.CompatibilityKey);
+        voiceAfterCallback.CompatibilityKey.Should().Be(voice.CompatibilityKey);
+
+        clock.UtcNow = clock.UtcNow.AddHours(28);
+        AssistantManifest laterVoice = composer.Compose(practice with { IsVoice = true });
+        laterVoice.CompatibilityKey.Should().Be(voice.CompatibilityKey);
+        laterVoice.Definition.Instructions.Should().Contain("2026-11-22", "the Tehran local date advances independently of the compatibility key");
+
+        AssistantManifest RecomposeAfterSignedCallback(AssistantManifest original)
+        {
+            Dictionary<string, string> metadata = new(original.ExecutionContext.Metadata!, StringComparer.Ordinal)
+            {
+                [AgentRuntimeExecutionEnvelope.CorrelationIdMetadataKey] = original.ExecutionContext.ExecutionId
+            };
+            AgentExecutionContext conversationContext = original.ExecutionContext with { Metadata = metadata };
+            AgentRuntimeExecutionEnvelope envelope = AgentRuntimeExecutionEnvelope.FromContext(
+                conversationContext,
+                clock.UtcNow.AddMinutes(5));
+            return composer.Compose(practice with { IsVoice = false }, envelope.ToExecutionContext());
+        }
+
+        static string[] RehydratedToolNames(AssistantManifest manifest) => manifest.Tools
+            .Select(tool => tool.Definition.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        static string[] RehydratedActionNames(AssistantManifest manifest) => manifest.EnabledActions.Values
+            .SelectMany(actions => actions)
+            .OrderBy(action => action, StringComparer.Ordinal)
+            .ToArray();
     }
 
     [Fact]

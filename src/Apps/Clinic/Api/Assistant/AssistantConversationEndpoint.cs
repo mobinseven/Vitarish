@@ -3,6 +3,7 @@ using MediatR;
 using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Operations;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Contracts.ClinicAssistant;
 using Vitarish.Intelligence.Application.Agents;
 using ContractActionStatus = Vitarish.Clinic.Contracts.ClinicAssistant.ClinicAssistantActionStatus;
@@ -12,6 +13,7 @@ namespace Vitarish.Clinic.Api.Assistant;
 /// <summary>Adapts the Intelligence-owned conversation transport to Clinic's patient workflow.</summary>
 public sealed class AssistantConversationEndpoint(
     IAssistantContextFactory contextFactory,
+    IAssistantVoiceContextFactory voiceContextFactory,
     ISender sender) : IAgentConversationEndpoint, IVoiceConversation
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
@@ -103,7 +105,7 @@ public sealed class AssistantConversationEndpoint(
             AssistantGuidedSurface.Blocks(result));
     }
 
-    private readonly VoiceAssistant voice = new(contextFactory, sender);
+    private readonly VoiceAssistant voice = new(contextFactory, voiceContextFactory, sender);
 
     public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, CancellationToken ct) =>
         voice.AuthorizeAsync(patient, ct);
@@ -111,7 +113,7 @@ public sealed class AssistantConversationEndpoint(
     public async Task<VoiceReply> AskAsync(Guid? patient, string? conversation, string message, CancellationToken ct)
     {
         (AssistantResult result, VoiceProposal[] proposals) = await voice.AskAsync(patient, conversation, message, ct);
-        return new(result.ConversationId, string.Join(" ", result.Messages.Select(m => m.Content)),
+        return new(result.ConversationId, AssistantVoiceAnswer.Compose(result),
             ToResponse(result), AssistantGuidedSurface.Blocks(result), proposals);
     }
 

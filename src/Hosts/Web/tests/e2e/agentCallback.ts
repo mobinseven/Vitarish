@@ -10,7 +10,7 @@ export function base64UrlHmac(key: string, payload: string): string {
 /** The canonical text the agent runtime signs; the credential leaves out the callback fields, the callback signature covers them. */
 export function agentEnvelopeCanonical(envelope: Record<string, unknown>, includeCallbackFields: boolean): string {
   const permissions = [...(envelope.permissions as string[])].sort();
-  return [
+  const base = [
     envelope.version, envelope.executionId, envelope.agentKey, envelope.tenantId, envelope.practiceId,
     envelope.subjectKind, envelope.subjectId, envelope.authenticatedUserId, envelope.conversationId,
     includeCallbackFields ? envelope.toolCallId : "", includeCallbackFields ? envelope.toolName : "",
@@ -18,6 +18,11 @@ export function agentEnvelopeCanonical(envelope: Record<string, unknown>, includ
     envelope.role, envelope.locale, envelope.timeZone, envelope.calendar, envelope.currentUtc,
     envelope.currentLocal, JSON.stringify(permissions), envelope.patientNationalId ?? "",
   ].join("\n");
+  const voice = envelope.isVoice === true ? "\ntrue" : "";
+  const selectedRecord = typeof envelope.selectedRecordId === "string" && typeof envelope.selectedRecordDate === "string"
+    ? `\n${envelope.selectedRecordId.toLowerCase()}\n${envelope.selectedRecordDate}`
+    : "";
+  return `${base}${voice}${selectedRecord}`;
 }
 
 /** Signs an execution envelope as the agent runtime does, returning the credential header value. */

@@ -516,6 +516,12 @@ test("a new phone number signs up, creates a clinic, lands signed in on it, and 
   await expect(page.getByRole("heading", { level: 1, name: clinicMessages.patients.newPatient })).toBeVisible({
     timeout: pageCompileTimeoutMilliseconds,
   });
+  // The shell only renders its authenticated logout menu after hydration.
+  const hydratedClinicShell = page.getByRole("treegrid", {
+    name: ownerMessages.appShell.userMenu.signOut,
+    includeHidden: true,
+  });
+  await expect(hydratedClinicShell).toBeAttached({ timeout: pageCompileTimeoutMilliseconds });
   await page.getByRole("textbox", { name: fieldName(clinicMessages.patient.fields.firstName) }).fill(patientFirstName);
   await page.getByRole("textbox", { name: fieldName(clinicMessages.patient.fields.lastName) }).fill(patientLastName);
   await page
@@ -533,6 +539,7 @@ test("a new phone number signs up, creates a clinic, lands signed in on it, and 
   await expect(page.getByRole("heading", { level: 1, name: surgeryMessages.plan.createTitle })).toBeVisible({
     timeout: pageCompileTimeoutMilliseconds,
   });
+  await expect(hydratedClinicShell).toBeAttached({ timeout: pageCompileTimeoutMilliseconds });
   await page.getByRole("textbox", { name: clinicMessages.patient.identification.label }).fill(patientIdentificationCode);
   await page.getByRole("button", { name: clinicMessages.patient.identification.lookupAction }).click();
   await expect(page.getByText(patientFullName).first()).toBeVisible({ timeout: pageCompileTimeoutMilliseconds });

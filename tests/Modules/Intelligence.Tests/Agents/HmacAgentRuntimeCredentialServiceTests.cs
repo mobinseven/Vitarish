@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -33,22 +34,63 @@ public sealed class HmacAgentRuntimeCredentialServiceTests
         string credential = service.Create(envelope);
 
         service.Validate(credential, envelope with { SubjectId = "22222222-2222-2222-2222-222222222222" }).Should().BeFalse();
+        service.Validate(credential, envelope with { IsVoice = true }).Should().BeFalse();
     }
 
     [Fact]
-    public void Validate_BindsSelectedShiftAndDateTogether()
+    public void Voice_marker_is_signed_while_legacy_chat_envelopes_keep_their_canonical_form()
+    {
+        HmacAgentRuntimeCredentialService service = CreateService();
+        JsonSerializerOptions webJson = new(JsonSerializerDefaults.Web);
+        AgentRuntimeExecutionEnvelope currentChat = Envelope(time.GetUtcNow().AddMinutes(5)) with
+        {
+            ToolCallId = "call-1",
+            ToolName = "read_patient"
+        };
+        JsonObject legacyJson = JsonSerializer.SerializeToNode(currentChat, webJson)!.AsObject();
+        legacyJson.Remove(JsonNamingPolicy.CamelCase.ConvertName(nameof(AgentRuntimeExecutionEnvelope.IsVoice)));
+        AgentRuntimeExecutionEnvelope legacyChat = legacyJson.Deserialize<AgentRuntimeExecutionEnvelope>(webJson)!;
+        legacyChat.IsVoice.Should().BeFalse();
+
+        string chatCredential = service.Create(legacyChat);
+        AgentRuntimeExecutionEnvelope chatCallback = legacyChat with
+        {
+            CallbackSignature = SignCallback(chatCredential, legacyChat)
+        };
+        service.ValidateCallback(chatCredential, chatCallback).Should().BeTrue();
+
+        AgentRuntimeExecutionEnvelope voice = currentChat with { IsVoice = true };
+        string voiceCredential = service.Create(voice);
+        AgentRuntimeExecutionEnvelope voiceCallback = voice with
+        {
+            CallbackSignature = SignCallback(voiceCredential, voice)
+        };
+        service.ValidateCallback(voiceCredential, voiceCallback).Should().BeTrue();
+        service.ValidateCallback(voiceCredential, voiceCallback with { IsVoice = false }).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Validate_BindsSelectedShiftAndDateTogether(bool isVoice)
     {
         HmacAgentRuntimeCredentialService service = CreateService();
         AgentRuntimeExecutionEnvelope unselected = Envelope(time.GetUtcNow().AddMinutes(5)) with
         {
             AgentKey = "clinic.assistant.operations",
             SubjectKind = "practice",
-            SubjectId = "practice-1"
+            SubjectId = "practice-1",
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            IsVoice = isVoice
         };
         var date = new DateOnly(2026, 8, 3);
         AgentRuntimeExecutionEnvelope selected = unselected with { SelectedRecordId = Guid.NewGuid(), SelectedRecordDate = date };
         string credential = service.Create(selected);
 
+        AgentRuntimeExecutionEnvelope restored = AgentRuntimeExecutionEnvelope.FromContext(
+            selected.ToExecutionContext(), selected.ExpiresAt);
+        restored.Should().BeEquivalentTo(selected);
+        service.Validate(credential, restored).Should().BeTrue();
         service.Validate(credential, selected).Should().BeTrue();
         service.Validate(credential, selected with { SelectedRecordDate = date.AddDays(7) }).Should().BeFalse();
         service.Validate(credential, selected with { SelectedRecordId = Guid.NewGuid() }).Should().BeFalse();
@@ -87,7 +129,7 @@ public sealed class HmacAgentRuntimeCredentialServiceTests
                 ["subjectId"] = "11111111-1111-1111-1111-111111111111",
                 ["authenticatedUserId"] = "user-1",
                 ["conversationId"] = "conversation-1",
-                ["correlationId"] = "execution-1",
+                [AgentRuntimeExecutionEnvelope.CorrelationIdMetadataKey] = "execution-1",
                 ["agentKey"] = "clinic.assistant.patient",
                 ["role"] = "Clinician",
                 ["locale"] = "en-US",
@@ -176,7 +218,8 @@ public sealed class HmacAgentRuntimeCredentialServiceTests
             envelope.ExpiresAt.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), envelope.CorrelationId,
             envelope.Role, envelope.Locale, envelope.TimeZone, envelope.Calendar, envelope.CurrentUtc,
             envelope.CurrentLocal, JsonSerializer.Serialize(envelope.Permissions.OrderBy(value => value, StringComparer.Ordinal).ToArray()),
-            envelope.PatientNationalId ?? string.Empty);
+            envelope.PatientNationalId ?? string.Empty) +
+            (envelope.IsVoice ? "\ntrue" : string.Empty);
         byte[] signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(credential), Encoding.UTF8.GetBytes(canonical));
         return Convert.ToBase64String(signature).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }

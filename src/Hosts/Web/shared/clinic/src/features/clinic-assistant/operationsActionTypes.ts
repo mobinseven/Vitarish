@@ -18,17 +18,21 @@ export const datedShiftFailureCodes = {
 
 /** Appointment administration operation IDs used by its server-owned review projection. */
 export const appointmentManagementOperationIds = {
+  createReservation: "create_reservation",
   cancelReservation: "cancel_reservation",
 } as const;
 
 /** Action types carried in the legacy operations review payload. */
 export const operationsReviewActionTypes = {
+  bookAppointment: "book_appointment",
+  rescheduleAppointment: "reschedule_appointment",
   cancelAppointment: "cancel_appointment",
   createShift: "create_shift",
 } as const;
 
 /** The resolved target identity added by the guarded appointment action detail response. */
 export const appointmentReviewProjectionKey = "appointmentReview" as const;
+export const previousAppointmentReviewProjectionKey = "previousAppointmentReview" as const;
 
 /** Appointment administration payload field names used by its raw mutation contract. */
 export const appointmentManagementArgumentFields = {

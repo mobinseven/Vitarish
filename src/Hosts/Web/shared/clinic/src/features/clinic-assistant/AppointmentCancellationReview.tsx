@@ -3,31 +3,9 @@
 import { Alert } from "@heroui/react";
 import { formatDate, formatNumber, useLocalizedText } from "../../localization";
 import { formatAppointmentTimeOfDay } from "./appointmentPresentation";
-import {
-  appointmentReviewProjectionKey,
-  type AppointmentReviewPresentation,
-} from "./operationsActionTypes";
-import { asNumber, asRecord, asText } from "./actionPayload";
-
-/** Reads only the server-owned resolved target sibling; missing and malformed data stay explicitly unavailable. */
-export function readAppointmentReview(reviewPayload: unknown): AppointmentReviewPresentation | null {
-  const root = asRecord(reviewPayload);
-  const projection = root[appointmentReviewProjectionKey];
-  if (!projection || typeof projection !== "object" || Array.isArray(projection)) return null;
-  const target = asRecord(projection);
-  const review = {
-    patientName: asText(target.patientName),
-    serviceName: asText(target.serviceName),
-    providerName: asText(target.providerName),
-    date: asText(target.date),
-    shiftStartTime: asText(target.shiftStartTime),
-    timeZone: asText(target.timeZone),
-    status: asText(target.status),
-    estimatedSessionMinutes: asNumber(target.estimatedSessionMinutes),
-  };
-  return review.patientName && review.serviceName && review.providerName && review.date &&
-    review.shiftStartTime && review.timeZone && review.status ? review : null;
-}
+import type { AppointmentReviewPresentation } from "./operationsActionTypes";
+import { readAppointmentReview } from "./appointmentReview";
+export { readAppointmentReview } from "./appointmentReview";
 
 export function AppointmentCancellationReview({ review }: { review: AppointmentReviewPresentation | null }) {
   const { t, locale } = useLocalizedText();

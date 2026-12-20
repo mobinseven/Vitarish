@@ -350,7 +350,11 @@ public sealed class AuthenticationSessionRegistry(
         if (!Guid.TryParse(sessionId, out Guid id) || string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(tenantId))
             return new(false);
 
-        AuthenticationSession? session = await dbContext.AuthenticationSessions.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        IQueryable<AuthenticationSession> sessions = dbContext.AuthenticationSessions;
+        if (!recordActivity)
+            sessions = sessions.AsNoTracking();
+
+        AuthenticationSession? session = await sessions.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (session is null || session.TerminatedAt is not null || session.UserId != userId || session.TenantId != tenantId)
             return new(false);
 
@@ -358,7 +362,7 @@ public sealed class AuthenticationSessionRegistry(
         int inactivityMinutes = await GetEffectiveInactivityTimeoutAsync(userId, policy, cancellationToken);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         AuthenticationSession? central = session.CentralSessionId is Guid centralId
-            ? await dbContext.AuthenticationSessions.SingleOrDefaultAsync(item => item.Id == centralId, cancellationToken)
+            ? await sessions.SingleOrDefaultAsync(item => item.Id == centralId, cancellationToken)
             : session;
         if (central is null || central.TerminatedAt is not null || central.UserId != userId || central.CentralSessionId is not null)
             return new(false);

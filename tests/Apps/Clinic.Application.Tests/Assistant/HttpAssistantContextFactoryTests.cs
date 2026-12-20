@@ -82,7 +82,6 @@ public sealed class HttpAssistantContextFactoryTests
         owner.PracticeId.Should().Be("practice-1");
         owner.ConversationId.Should().Be("conversation-1");
         owner.Role.Should().Be(AssistantOperationsScope.TenantOwnerRole);
-
         DefaultHttpContext clinicianHttp = new();
         clinicianHttp.User = new ClaimsPrincipal(new ClaimsIdentity(
         [new Claim("sub", "clinician-1"), new Claim("tenant", "practice-1"), new Claim(ClaimTypes.Role, "TenantOwner")], "test"));
