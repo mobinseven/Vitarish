@@ -1,9 +1,20 @@
+using System.Text.Json;
 using FluentAssertions;
+using Moq;
+using Vitarish.Appointments.Application.Abstractions;
+using Vitarish.Appointments.Application.AgentCapabilities;
+using Vitarish.Appointments.Domain.Dto;
+using Vitarish.Appointments.Domain.Enums;
+using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
+using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Clinic.Application.Assistant.Policies;
+using Vitarish.Clinic.Application.Assistant.Presentation;
 using Vitarish.Clinic.Contracts.ClinicAssistant;
+using Vitarish.Clinic.Domain.Models;
+using Vitarish.Entities.Contracts.Models;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.PreparedActions;
 using Vitarish.Intelligence.Domain.PreparedActions;
@@ -105,28 +116,97 @@ public sealed class AssistantActionWorkflowTests
         committer.InvocationCount.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Practice_action_requires_the_same_owner_and_practice_on_confirmation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Practice_action_requires_the_same_owner_and_practice_on_confirmation(bool changeTarget)
     {
-        AssistantAction action = Action("book_appointment") with
+        const string patientName = "Sara Example";
+        const string serviceName = "Consultation";
+        const string providerName = "Dr Example";
+        Guid shiftId = Guid.NewGuid();
+        Guid serviceId = Guid.NewGuid();
+        Guid providerId = Guid.NewGuid();
+        DateOnly date = DateOnly.FromDateTime(Now.UtcDateTime);
+        TimeOnly shiftStartTime = new(9, 30);
+        AssistantContext context = Context(patientId: Guid.Empty, role: AssistantOperationsScope.TenantOwnerRole);
+        AssistantAction action = Action(OperationsActionReview.BookAppointmentActionType) with
         {
             PatientId = Guid.Empty,
-            SubjectKind = "practice"
+            SubjectKind = AssistantSubjects.PracticeKind,
+            ToolCallId = "call-1",
+            ToolName = ClinicAssistantActionToolNames.PrepareBookAppointment
         };
-        InMemoryActionStore store = new(action);
-        StubCommitter committer = new("book_appointment", AssistantActionCommitResult.Completed("{}"));
+        action = action with { OwningProposalId = action.ActionId };
+        AgentSchedulingContext scope = new(
+            context.PracticeId, action.AgentRunId, action.ToolCallId, action.ToolName, context.AuthenticatedUserId);
+        AgentSchedulingProposal proposal = new()
+        {
+            Id = action.OwningProposalId,
+            Operation = AgentSchedulingOperation.BookAppointment,
+            Context = scope,
+            Appointment = new(shiftId, date, DefaultPatientId.ToString("D"), null),
+            ExpiresAt = action.ExpiresAt
+        };
+        Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
+        scheduling.Setup(item => item.GetPreparedProposalAsync(scope, proposal.Operation, proposal.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSchedulingResult<AgentSchedulingProposal>(AgentSchedulingStatus.Prepared, proposal, proposal.Id));
+        AssistantSearchCandidate candidate = new("candidate", patientName, null, "***1234", "0912***1234");
+        Mock<IAssistantPatientSearch> search = new(MockBehavior.Strict);
+        search.Setup(item => item.DescribeAsync(scope.PracticeId, context.AuthenticatedUserId, action.AgentRunId,
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(DefaultPatientId)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, AssistantSearchCandidate> { [DefaultPatientId] = candidate });
+        Mock<IAccessControlledShiftManager> shifts = new(MockBehavior.Strict);
+        shifts.Setup(item => item.GetAsync(shiftId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => EntityResult<ShiftReadDto>.Success(new ShiftReadDto
+            {
+                Id = shiftId,
+                ServiceId = serviceId,
+                ServiceProviderId = providerId,
+                StartTime = shiftStartTime,
+                TimeZone = context.TimeZone
+            }));
+        Mock<IServiceManager> services = new(MockBehavior.Strict);
+        services.Setup(item => item.GetAsync(serviceId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EntityResult<ServiceReadDto>.Success(new ServiceReadDto { Id = serviceId, Name = serviceName }));
+        Mock<IServiceProviderManager> providers = new(MockBehavior.Strict);
+        providers.Setup(item => item.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) =>
+                EntityResult<ServiceProviderReadDto>.Success(new ServiceProviderReadDto { Id = id, Name = providerName }));
+        Mock<IPatientDirectory> patients = new(MockBehavior.Strict);
+        patients.Setup(item => item.FindByIdAsync(DefaultPatientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientView { Id = DefaultPatientId, Name = patientName });
+        AppointmentActionReviewProjector projector = new(scheduling.Object, search.Object,
+            new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object));
+        OperationsActionReview review = new(action.ActionType, proposal.Id,
+            new OperationsPatientReview(patientName, candidate.MaskedIdentification, candidate.MaskedPhone),
+            new OperationsAppointmentReview(shiftId, date, null), null, null, null, null, null, proposal.ExpiresAt,
+            new AppointmentReviewDetails(patientName, serviceName, providerName, date, shiftStartTime, context.TimeZone,
+                nameof(ReservationStatus.Pending), null));
+        AssistantAction? bound = await projector.BindTargetAsync(context,
+            action with { ReviewPayload = JsonSerializer.Serialize(review, new JsonSerializerOptions(JsonSerializerDefaults.Web)) },
+            null, CancellationToken.None);
+        bound.Should().NotBeNull();
+        InMemoryActionStore store = new(bound!);
+        StubCommitter committer = new(action.ActionType, AssistantActionCommitResult.Completed("{}"));
+        ConfirmAssistantActionHandler handler = new(Lifecycle(store), new AssistantActionCommitterRegistry([committer]),
+            RegistryFor(committer), projector);
 
-        AssistantActionResult nonOwner = await Handler(store, committer).Handle(
+        AssistantActionResult nonOwner = await handler.Handle(
             new(action.ActionId, Context(patientId: Guid.Empty, role: "Clinician")), CancellationToken.None);
-        AssistantActionResult wrongPractice = await Handler(store, committer).Handle(
-            new(action.ActionId, Context(patientId: Guid.Empty, practiceId: "other-practice", role: "TenantOwner")), CancellationToken.None);
-        AssistantActionResult owner = await Handler(store, committer).Handle(
-            new(action.ActionId, Context(patientId: Guid.Empty, role: "TenantOwner")), CancellationToken.None);
+        AssistantActionResult wrongPractice = await handler.Handle(
+            new(action.ActionId, context with { PracticeId = "other-practice" }), CancellationToken.None);
+        committer.InvocationCount.Should().Be(0);
+        if (changeTarget)
+            providerId = Guid.NewGuid();
+        AssistantActionResult owner = await handler.Handle(new(action.ActionId, context), CancellationToken.None);
 
         nonOwner.Outcome.Should().Be(AssistantActionOutcome.PermissionDenied);
         wrongPractice.Outcome.Should().Be(AssistantActionOutcome.ScopeMismatch);
-        owner.Outcome.Should().Be(AssistantActionOutcome.Succeeded);
-        committer.InvocationCount.Should().Be(1);
+        owner.Outcome.Should().Be(changeTarget ? AssistantActionOutcome.Failed : AssistantActionOutcome.Succeeded);
+        if (changeTarget)
+            owner.Action!.Failure!.Code.Should().Be(OperationsActionReview.CandidateBookingUnavailable);
+        committer.InvocationCount.Should().Be(changeTarget ? 0 : 1);
     }
 
     [Fact]

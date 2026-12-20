@@ -13,10 +13,20 @@ public sealed class VoiceAssistant(
     private async Task<AssistantContext> VoiceContextAsync(Guid? patient, string? conversation, CancellationToken ct)
     {
         AssistantContext owner = await voiceContextFactory.CreateVoiceOperationsAsync(conversation, ct);
-        if (owner.Role != AssistantOperationsScope.TenantOwnerRole) throw new UnauthorizedAccessException();
-        AssistantContext context = patient is Guid id
-            ? await contextFactory.CreateAsync(id, conversation, ct)
-            : owner;
+        if (owner.Role != AssistantOperationsScope.TenantOwnerRole ||
+            owner.SubjectKind != AssistantSubjects.PracticeKind || owner.PatientId != Guid.Empty)
+            throw new UnauthorizedAccessException();
+
+        if (patient is not Guid id)
+            return owner with { IsVoice = true };
+
+        if (id == Guid.Empty)
+            throw new UnauthorizedAccessException();
+
+        AssistantContext context = await contextFactory.CreateAsync(id, conversation, ct);
+        if (context.PracticeId != owner.PracticeId || context.AuthenticatedUserId != owner.AuthenticatedUserId ||
+            context.PatientId != id || context.SubjectKind != AssistantSubjects.PatientKind)
+            throw new UnauthorizedAccessException();
         return context with { IsVoice = true };
     }
 
@@ -36,6 +46,9 @@ public sealed class VoiceAssistant(
         AssistantContext reviewContext = context with { ConversationId = result.ConversationId, IsNewConversation = false };
         foreach (AssistantAction candidate in result.Actions.Where(action => action.Status == AssistantActionStatus.Proposed))
         {
+            if (!MatchesVoiceScope(candidate, candidate.ActionId, reviewContext))
+                continue;
+
             AssistantActionResult reviewed = await sender.Send(new GetAssistantAction(candidate.ActionId, reviewContext), ct);
             if (reviewed.Outcome != AssistantActionOutcome.Succeeded ||
                 reviewed.Action is not { Status: AssistantActionStatus.Proposed } action)
@@ -43,7 +56,10 @@ public sealed class VoiceAssistant(
                 bookingReviewUnavailable |= AppointmentActionReviewProjector.IsCandidateBooking(candidate);
                 continue;
             }
-            if (action.ConversationId != reviewContext.ConversationId || !AppointmentActionReviewProjector.HasVoiceReview(action))
+            if (!MatchesVoiceScope(action, candidate.ActionId, reviewContext) ||
+                action.ActionPolicyRevision != candidate.ActionPolicyRevision ||
+                action.ActionType != candidate.ActionType ||
+                !AppointmentActionReviewProjector.HasVoiceReview(action))
             {
                 bookingReviewUnavailable |= AppointmentActionReviewProjector.IsCandidateBooking(action);
                 continue;
@@ -67,13 +83,17 @@ public sealed class VoiceAssistant(
         AssistantActionResult current = await sender.Send(new GetAssistantAction(proposal.Id, context), ct);
         if (current.Outcome != AssistantActionOutcome.Succeeded ||
             current.Action is not { Status: AssistantActionStatus.Proposed } action ||
-            action.ActionId != proposal.Id || action.PracticeId != context.PracticeId ||
-            action.PatientId != context.PatientId || action.SubjectKind != context.SubjectKind ||
+            !MatchesVoiceScope(action, proposal.Id, context) ||
             action.ActionPolicyRevision != proposal.Revision || action.ReviewPayload != proposal.Review ||
-            !AppointmentActionReviewProjector.HasVoiceReview(action) ||
-            action.ConversationId != conversation || action.RequestedByUserId != context.AuthenticatedUserId)
+            !AppointmentActionReviewProjector.HasVoiceReview(action))
             return false;
         AssistantActionResult committed = await sender.Send(new ConfirmAssistantAction(proposal.Id, context), ct);
         return committed.Outcome == AssistantActionOutcome.Succeeded && committed.Action?.Status == AssistantActionStatus.Completed;
     }
+
+    private static bool MatchesVoiceScope(AssistantAction action, Guid actionId, AssistantContext context) =>
+        actionId != Guid.Empty && action.ActionId == actionId &&
+        action.PracticeId == context.PracticeId && action.PatientId == context.PatientId &&
+        action.SubjectKind == context.SubjectKind && action.ConversationId == context.ConversationId &&
+        action.RequestedByUserId == context.AuthenticatedUserId;
 }

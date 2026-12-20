@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Vitarish.Clinic.Agents;
@@ -107,10 +108,15 @@ public sealed class AssistantCompositionTests
         voice.CompatibilityKey.Should().NotBe(chat.CompatibilityKey);
 
         string typeSelectionInstruction = SurgeryAssistantActions.ExplicitSurgeryTypeSelectionInstruction;
-        chat.Definition.Instructions.Should().Contain(typeSelectionInstruction);
-        voice.Definition.Instructions.Should().Contain(typeSelectionInstruction);
-        patient.Definition.Instructions.Should().Contain(typeSelectionInstruction);
-        patientVoice.Definition.Instructions.Should().Contain(typeSelectionInstruction);
+        foreach (AssistantManifest manifest in new[] { chat, voice, patient, patientVoice })
+        {
+            string policyJson = manifest.Definition.Instructions.Split('\n')
+                .Single(line => line.StartsWith('{'));
+            using JsonDocument policy = JsonDocument.Parse(policyJson);
+            policy.RootElement.GetProperty("capabilities").EnumerateArray()
+                .Select(capability => capability.GetProperty("instructions").GetString())
+                .Should().Contain(instructions => instructions != null && instructions.Contains(typeSelectionInstruction));
+        }
         chat.Tools.Single(tool => tool.Definition.Name == SurgeryAssistantActions.OperationsPrepareTool)
             .Definition.Description.Should().Contain(typeSelectionInstruction);
         voice.Tools.Single(tool => tool.Definition.Name == SurgeryAssistantActions.OperationsPrepareTool)

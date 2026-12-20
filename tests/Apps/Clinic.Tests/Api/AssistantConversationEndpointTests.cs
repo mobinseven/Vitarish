@@ -304,6 +304,87 @@ public sealed class AssistantConversationEndpointTests
     }
 
     [Fact]
+    public async Task Voice_checks_the_route_patient_context_against_the_verified_owner_before_running()
+    {
+        AssistantContext owner = OperationsContext();
+        Guid patientId = Guid.NewGuid();
+        AssistantContext patient = owner with { PatientId = patientId, SubjectKind = AssistantSubjects.PatientKind };
+        AssistantContext resolvedPatient = patient;
+        Mock<IAssistantContextFactory> contexts = new(MockBehavior.Strict);
+        contexts.Setup(item => item.CreateAsync(patientId, owner.ConversationId, default, null))
+            .ReturnsAsync(() => resolvedPatient);
+        Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
+        voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(owner.ConversationId, default)).ReturnsAsync(owner);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        VoiceAssistant voice = new(contexts.Object, voiceContexts.Object, sender.Object);
+
+        foreach (AssistantContext changed in new[]
+        {
+            patient with { PracticeId = "other-practice" },
+            patient with { AuthenticatedUserId = "other-user" },
+            patient with { PatientId = Guid.NewGuid() },
+            patient with { SubjectKind = AssistantSubjects.PracticeKind }
+        })
+        {
+            resolvedPatient = changed;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => voice.AskAsync(patientId, owner.ConversationId, "List appointments", default));
+        }
+
+        sender.VerifyNoOtherCalls();
+        resolvedPatient = patient;
+        sender.Setup(item => item.Send(It.Is<RunAssistant>(request =>
+            request.Context.PatientId == patientId && request.Context.IsVoice), default)).ReturnsAsync(Success(patient));
+        var (result, _) = await voice.AskAsync(patientId, owner.ConversationId, "List appointments", default);
+        result.Outcome.Should().Be(AssistantRunOutcome.Succeeded);
+    }
+
+    [Fact]
+    public async Task Voice_challenges_only_the_same_reviewed_action_in_the_current_scope()
+    {
+        AssistantContext context = OperationsContext();
+        Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
+        voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(context.ConversationId, default)).ReturnsAsync(context);
+        Mock<ISender> sender = new(MockBehavior.Strict);
+        VoiceAssistant voice = new(Mock.Of<IAssistantContextFactory>(), voiceContexts.Object, sender.Object);
+        AssistantAction original = new(Guid.NewGuid(), "run", context.ConversationId, context.PatientId,
+            context.PracticeId, context.AuthenticatedUserId, "capability", "action", Guid.NewGuid(), "{}",
+            AssistantActionStatus.Proposed, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue,
+            SubjectKind: context.SubjectKind, ActionPolicyRevision: 1);
+        AssistantAction candidate = original;
+        AssistantAction current = original;
+        sender.Setup(item => item.Send(It.IsAny<RunAssistant>(), default))
+            .ReturnsAsync(() => new AssistantResult(original.AgentRunId, context.ConversationId, [], [candidate]));
+        sender.Setup(item => item.Send(It.Is<GetAssistantAction>(r => r.Context.IsVoice && r.ActionId == original.ActionId), default))
+            .ReturnsAsync(() => new AssistantActionResult(AssistantActionOutcome.Succeeded, current));
+
+        candidate = original with { RequestedByUserId = "other-user" };
+        (await voice.AskAsync(null, context.ConversationId, "Prepare a change", default)).Proposals.Should().BeEmpty();
+        sender.Verify(item => item.Send(It.IsAny<GetAssistantAction>(), default), Times.Never);
+        candidate = original;
+        foreach (AssistantAction changed in new[]
+        {
+            original with { ActionId = Guid.NewGuid() },
+            original with { PracticeId = "other-practice" },
+            original with { PatientId = Guid.NewGuid() },
+            original with { SubjectKind = AssistantSubjects.PatientKind },
+            original with { RequestedByUserId = "other-user" },
+            original with { ConversationId = "other-conversation" },
+            original with { ActionPolicyRevision = 2 },
+            original with { ActionType = "other-action" },
+            original with { Status = AssistantActionStatus.Confirming }
+        })
+        {
+            current = changed;
+            (await voice.AskAsync(null, context.ConversationId, "Prepare a change", default)).Proposals.Should().BeEmpty();
+        }
+
+        current = original;
+        (await voice.AskAsync(null, context.ConversationId, "Prepare a change", default)).Proposals
+            .Should().ContainSingle(proposal => proposal.Id == original.ActionId);
+    }
+
+    [Fact]
     public async Task Voice_confirmation_rechecks_the_exact_proposal_and_scope_before_commit()
     {
         AssistantContext context = OperationsContext();
