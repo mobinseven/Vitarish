@@ -90,12 +90,18 @@ function verifyResult(payload, sample, expectation) {
   if (sample.transport === "shortcut") return payload.count === expectation.appointmentCount;
   const { messages, actions } = payload.result;
   if (!Array.isArray(messages) || !Array.isArray(actions)) return false;
-  const text = messages.map((message) => typeof message?.content === "string" ? message.content : "")
-    .join(" ").toLocaleLowerCase(sample.locale);
+  const answer = messages.map((message) => typeof message?.content === "string" ? message.content : "")
+    .join(" ").normalize();
+  const text = answer.toLocaleLowerCase(sample.locale);
   if (sample.scenario === "shiftProposal") {
     return actions.length === 1 && actions[0]?.actionType === expectation.shiftAction;
   }
   if (actions.length !== 0) return false;
+  if (sample.scenario === "dependentLookup" && expectation.availabilityTerms) {
+    return answer.includes(expectation.serviceName.normalize()) &&
+      expectation.availabilityTerms[sample.locale].some((term) =>
+        text.includes(term.normalize().toLocaleLowerCase(sample.locale)));
+  }
   const expected = sample.scenario === "dependentLookup" ? [expectation.serviceName]
     : sample.scenario === "help" ? expectation.helpTerms[sample.locale] : expectation.countTerms[sample.locale];
   return expected.some((term) => text.includes(term.toLocaleLowerCase(sample.locale)));
@@ -346,6 +352,7 @@ async function runCli() {
       !Number.isSafeInteger(expectation?.appointmentCount) || expectation.appointmentCount < 0 ||
       !label(expectation.serviceName) || !label(expectation.shiftAction) ||
       !terms(expectation.countTerms) || !terms(expectation.helpTerms) ||
+      (expectation.availabilityTerms !== undefined && !terms(expectation.availabilityTerms)) ||
       config.fixture.practice.agentKey === config.fixture.help.agentKey) {
     throw new Error("Invalid synthetic benchmark configuration.");
   }
