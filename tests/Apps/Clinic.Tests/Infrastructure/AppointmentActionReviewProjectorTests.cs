@@ -6,6 +6,7 @@ using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Appointments.Domain.Enums;
+using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
@@ -414,6 +415,64 @@ public sealed class AppointmentActionReviewProjectorTests
         AppointmentPresentation.IsCompleteReview(incompleteDocument.RootElement).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Voice_move_binds_the_same_old_and_new_times_for_both_operations(bool dedicated)
+    {
+        AssistantContext context = PracticeContext() with { IsVoice = true };
+        ReservationReadDto original = Reservation(ReservationId);
+        ReservationReadDto current = original;
+        DateOnly targetDate = original.Date.AddDays(7);
+        AssistantAction action = dedicated
+            ? Action(RescheduleAppointmentActionType, "{}") with { ToolName = ClinicAssistantActionToolNames.PrepareRescheduleAppointment }
+            : Action(AppointmentAdministrationToolName, new JsonObject
+            {
+                [OperationProperty] = MoveReservationOperation,
+                [PayloadProperty] = new JsonObject
+                {
+                    [IdProperty] = ReservationId.ToString("D"),
+                    [TargetShiftIdProperty] = ShiftId.ToString("D"),
+                    [TargetDateProperty] = targetDate.ToString("O")
+                }
+            }.ToJsonString());
+
+        AgentSchedulingContext scope = new(context.PracticeId, action.AgentRunId, action.ToolCallId!, action.ToolName!,
+            context.AuthenticatedUserId);
+        Mock<IAppointmentSchedulingAgentCapability> scheduling = new(MockBehavior.Strict);
+        scheduling.Setup(item => item.GetAppointmentAsync(scope, ReservationId, default))
+            .ReturnsAsync(() => new AgentSchedulingResult<ReservationReadDto>(AgentSchedulingStatus.Succeeded, current));
+        if (dedicated)
+            scheduling.Setup(item => item.GetPreparedProposalAsync(scope, AgentSchedulingOperation.RescheduleAppointment, ProposalId, default))
+                .ReturnsAsync(new AgentSchedulingResult<AgentSchedulingProposal>(AgentSchedulingStatus.Prepared, new()
+                {
+                    Id = ProposalId,
+                    Context = scope,
+                    Operation = AgentSchedulingOperation.RescheduleAppointment,
+                    Reschedule = new(ReservationId, ShiftId, targetDate),
+                    ExpectedAppointmentStatus = original.Status
+                }));
+        AppointmentActionReviewProjector projector = Projector(scheduling.Object, original);
+
+        (await projector.BindTargetAsync(context, action, Guid.NewGuid(), default)).Should().BeNull();
+        AssistantAction? bound = await projector.BindTargetAsync(context, action, ReservationId, default);
+        bound.Should().NotBeNull();
+        AssistantAction review = await projector.ProjectAsync(context, bound!);
+
+        AppointmentActionReviewProjector.HasVoiceReview(review).Should().BeTrue();
+        JsonObject spoken = JsonNode.Parse(review.ReviewPayload)!.AsObject();
+        spoken[ClinicAssistantActionReviewFields.PreviousAppointmentReview]![ClinicAssistantAppointmentFields.Date]!
+            .GetValue<string>().Should().Be(original.Date.ToString("O"));
+        spoken[ClinicAssistantActionReviewFields.AppointmentReview]![ClinicAssistantAppointmentFields.Date]!
+            .GetValue<string>().Should().Be(targetDate.ToString("O"));
+        review.ReviewPayload.Should().NotContain(ClinicAssistantActionReviewFields.MoveTargetFingerprint);
+        (await projector.CanConfirmAsync(context, bound!, default)).Should().BeTrue();
+
+        current = original with { Date = original.Date.AddDays(1) };
+        (await projector.CanConfirmAsync(context, bound!, default)).Should().BeFalse();
+        AppointmentActionReviewProjector.HasVoiceReview(await projector.ProjectAsync(context, bound!)).Should().BeFalse();
+    }
+
     private static AppointmentActionReviewProjector Projector(
         IAppointmentSchedulingAgentCapability scheduling,
         ReservationReadDto reservation)
@@ -441,7 +500,17 @@ public sealed class AppointmentActionReviewProjectorTests
 
         Mock<IAssistantPatientSearch> patientSearch = new(MockBehavior.Strict);
         return new(scheduling, patientSearch.Object,
-            new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object));
+            new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object,
+                Occurrences(() => new TimeOnly(9, 30))));
+    }
+
+    private static IShiftBookableDateQueryService Occurrences(Func<TimeOnly> startTime)
+    {
+        Mock<IShiftBookableDateQueryService> occurrences = new(MockBehavior.Strict);
+        occurrences.Setup(item => item.GetScheduledDatesAsync(It.IsAny<Guid>(), It.IsAny<ShiftDateRangeQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, ShiftDateRangeQuery range, CancellationToken _) =>
+                [new() { ShiftId = id, Date = range.DateFrom, StartTime = startTime() }]);
+        return occurrences.Object;
     }
 
     private static AssistantAction CandidateBookingAction(AppointmentReviewDetails appointmentReview) =>
@@ -529,7 +598,8 @@ public sealed class AppointmentActionReviewProjectorTests
             patients.Setup(directory => directory.FindByIdAsync(PatientId, It.IsAny<CancellationToken>()))
                 .Returns(() => Task.FromResult<PatientView?>(new PatientView { Id = PatientId, Name = PatientName }));
 
-            Presentation = new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object);
+            Presentation = new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object,
+                Occurrences(() => ShiftStartTime));
             Projector = new(Scheduling.Object, PatientSearch.Object, Presentation);
         }
 

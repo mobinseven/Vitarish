@@ -19,6 +19,7 @@ public sealed record OperationsActionReview(
     public const string SchedulingCommitFailed = "scheduling_commit_failed";
     public const string CandidateBookingUnavailable = "candidate_booking_unavailable";
     public const string CancellationTargetUnavailable = "cancellation_target_unavailable";
+    public const string MoveTargetUnavailable = "move_target_unavailable";
     public const string BookAppointmentActionType = "book_appointment";
     public const string RescheduleAppointmentActionType = "reschedule_appointment";
     public const string CancelAppointmentActionType = "cancel_appointment";

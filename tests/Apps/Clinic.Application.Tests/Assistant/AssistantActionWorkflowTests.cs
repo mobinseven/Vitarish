@@ -5,6 +5,7 @@ using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Appointments.Domain.Enums;
+using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
@@ -163,7 +164,7 @@ public sealed class AssistantActionWorkflowTests
                 Id = shiftId,
                 ServiceId = serviceId,
                 ServiceProviderId = providerId,
-                StartTime = shiftStartTime,
+                StartTime = new(8, 30),
                 TimeZone = context.TimeZone
             }));
         Mock<IServiceManager> services = new(MockBehavior.Strict);
@@ -176,8 +177,12 @@ public sealed class AssistantActionWorkflowTests
         Mock<IPatientDirectory> patients = new(MockBehavior.Strict);
         patients.Setup(item => item.FindByIdAsync(DefaultPatientId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PatientView { Id = DefaultPatientId, Name = patientName });
+        Mock<IShiftBookableDateQueryService> occurrences = new(MockBehavior.Strict);
+        occurrences.Setup(item => item.GetScheduledDatesAsync(shiftId,
+                It.Is<ShiftDateRangeQuery>(range => range.DateFrom == date && range.DateTo == date), CancellationToken.None))
+            .ReturnsAsync([new() { ShiftId = shiftId, Date = date, StartTime = shiftStartTime }]);
         AppointmentActionReviewProjector projector = new(scheduling.Object, search.Object,
-            new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object));
+            new AppointmentPresentation(shifts.Object, services.Object, providers.Object, patients.Object, occurrences.Object));
         OperationsActionReview review = new(action.ActionType, proposal.Id,
             new OperationsPatientReview(patientName, candidate.MaskedIdentification, candidate.MaskedPhone),
             new OperationsAppointmentReview(shiftId, date, null), null, null, null, null, null, proposal.ExpiresAt,

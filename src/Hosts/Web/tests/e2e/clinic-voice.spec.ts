@@ -180,6 +180,7 @@ test.describe("enabled clinic voice", () => {
         await expect.poll(() => phraseLabel.isVisible()).toBe(true);
         const phrase = (await phraseLabel.textContent())!.trim();
         const readback = await page.evaluate(() => window.voiceProof.reviewText());
+        expect(readback).toContain(messages.operationsAssistant.actions.bookAppointment);
         expect(Boolean(readback?.includes(phrase))).toBe(false);
         expect(Boolean(readback?.includes(patientName) && readback.includes(serviceName) && readback.includes(providerName))).toBe(true);
         const reviewDate = formatDate(bookingDate, "fa", { dateStyle: "long", timeZone: "UTC" });
@@ -305,6 +306,7 @@ test.describe("enabled clinic voice", () => {
         await expect(approval).toBeVisible();
         const phrase = (await approval.textContent())!.trim();
         const readback = await page.evaluate(() => window.voiceProof.reviewText());
+        expect(readback).toContain(messages.surgeries.actions.plan);
         expect(readback).toContain(patientName);
         expect(readback).toContain(surgeryName);
         expect(readback).toContain(catalog.name);

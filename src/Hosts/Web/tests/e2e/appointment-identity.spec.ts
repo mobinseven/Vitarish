@@ -96,6 +96,10 @@ const appointmentManagementTool = sourceStringConstant(
   "src/Apps/Clinic/Application/Assistant/Operations/AppointmentAdministrationPayload.cs",
   "AppointmentAdministrationToolName",
 );
+const presentAppointmentTool = sourceStringConstant(
+  "src/Apps/Clinic/Infrastructure/Assistant/Capabilities/Operations/OperationsAgentCapability.cs",
+  "PresentAppointmentToolName",
+);
 const prepareCancelAppointmentTool = sourceStringConstant(
   "src/Apps/Clinic/Application/Assistant/Operations/OperationsActionReview.cs",
   "PrepareCancelAppointmentToolName",
@@ -457,6 +461,23 @@ test(`signed appointment callbacks and browser review preserve appointment ident
     expect(modelOutput.presentation.fields).toEqual(expect.arrayContaining(appointmentIdentityFields));
     for (const name of [...patientNames, ...serviceNames, ...providerNames])
       expect(directListBody.output).not.toContain(name);
+
+    const voiceEnvelope = { ...callbackEnvelope, executionId: randomUUID(), toolCallId: randomUUID(), isVoice: true };
+    const voiceList = await executeSignedCallback(page, voiceEnvelope, { dateFrom: appointmentDate, dateTo: appointmentDate });
+    expect(voiceList.status()).toBe(200);
+    const voiceListBody = await voiceList.json() as { output: string; isError: boolean };
+    expect(voiceListBody.isError).toBe(false);
+    expect(JSON.parse(voiceListBody.output).presentation).toMatchObject({ isList: true, records: 3 });
+    for (const name of [...patientNames, ...serviceNames, ...providerNames])
+      expect(voiceListBody.output).not.toContain(name);
+
+    const voiceTransition = await executeSignedCallback(page,
+      { ...voiceEnvelope, toolCallId: randomUUID(), toolName: presentAppointmentTool },
+      { id: reservationIds[0] });
+    expect(voiceTransition.status()).toBe(404);
+    const unchanged = await callApi(page, "GET", operationPath(appointmentsGetReservation, { id: reservationIds[0] }));
+    expect(unchanged.status, errorMessage(unchanged)).toBe(200);
+    expect(unchanged.body).toMatchObject({ status: confirmedReservationStatus });
 
     const surfaceEnvelope = { ...callbackEnvelope, toolCallId: randomUUID(), toolName: presentSurfaceTool };
     const presentedSurface = await executeSignedCallback(page, surfaceEnvelope, {

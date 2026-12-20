@@ -9,4 +9,7 @@ public static class AssistantRunMetadata
     public const string PracticeId = "practiceId";
     public const string AuthenticatedUserId = "authenticatedUserId";
     public const string TimeZone = "timeZone";
+    public const string CurrentUtc = "currentUtc";
+    public const string PatientId = "patientId";
+    public const string SubjectKind = "subjectKind";
 }

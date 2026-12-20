@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Vitarish.Appointments.Application.Abstractions;
 using Vitarish.Appointments.Domain.Dto;
 using Vitarish.Appointments.Domain.Enums;
+using Vitarish.Appointments.Domain.Models;
 using Vitarish.Clinic.Application.Abstractions;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Intelligence.Application.Agents;
@@ -17,7 +18,8 @@ public sealed class AppointmentPresentation(
     IAccessControlledShiftManager shifts,
     IServiceManager services,
     IServiceProviderManager providers,
-    IPatientDirectory patients)
+    IPatientDirectory patients,
+    IShiftBookableDateQueryService occurrences)
 {
     public async Task<AgentToolResult> AddAsync(
         AgentToolResult result,
@@ -34,6 +36,7 @@ public sealed class AppointmentPresentation(
 
         var byReference = reservations.ToDictionary(reservation => reservation.Id.ToString());
         Dictionary<Guid, ShiftReadDto?> shiftById = [];
+        Dictionary<(Guid ShiftId, DateOnly Date), ShiftReservationReadDto?> occurrenceByDate = [];
         Dictionary<Guid, string?> serviceNames = [];
         Dictionary<Guid, string?> providerNames = [];
         Dictionary<Guid, string?> patientNames = [];
@@ -44,6 +47,7 @@ public sealed class AppointmentPresentation(
             AppointmentReviewDetails details = await ResolveDetailsAsync(
                 ToReviewTarget(reservation),
                 shiftById,
+                occurrenceByDate,
                 serviceNames,
                 providerNames,
                 patientNames,
@@ -68,14 +72,14 @@ public sealed class AppointmentPresentation(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reservation);
-        return ResolveDetailsAsync(ToReviewTarget(reservation), [], [], [], [], cancellationToken);
+        return ResolveDetailsAsync(ToReviewTarget(reservation), [], [], [], [], [], cancellationToken);
     }
 
     public Task<AppointmentReviewDetails> GetBookingReviewDetailsAsync(
         ReservationWriteDto request,
         CancellationToken cancellationToken) =>
         ResolveDetailsAsync(new(request.ShiftId, request.ReservingPartyId, request.Date, request.Status,
-            request.EstimatedSessionLength), [], [], [], [], cancellationToken);
+            request.EstimatedSessionLength), [], [], [], [], [], cancellationToken);
 
     public static bool IsCompleteReview(AppointmentReviewDetails? review) =>
         review is not null &&
@@ -189,6 +193,7 @@ public sealed class AppointmentPresentation(
     private async Task<AppointmentReviewDetails> ResolveDetailsAsync(
         ReviewTarget reservation,
         Dictionary<Guid, ShiftReadDto?> shiftById,
+        Dictionary<(Guid ShiftId, DateOnly Date), ShiftReservationReadDto?> occurrenceByDate,
         Dictionary<Guid, string?> serviceNames,
         Dictionary<Guid, string?> providerNames,
         Dictionary<Guid, string?> patientNames,
@@ -198,6 +203,16 @@ public sealed class AppointmentPresentation(
         {
             shift = (await shifts.GetAsync(reservation.ShiftId, cancellationToken)).Value;
             shiftById[reservation.ShiftId] = shift;
+        }
+
+        var occurrenceKey = (reservation.ShiftId, reservation.Date);
+        if (!occurrenceByDate.TryGetValue(occurrenceKey, out ShiftReservationReadDto? occurrence) && shift is not null)
+        {
+            IReadOnlyList<ShiftReservationReadDto> scheduled = await occurrences.GetScheduledDatesAsync(
+                reservation.ShiftId, new ShiftDateRangeQuery { DateFrom = reservation.Date, DateTo = reservation.Date },
+                cancellationToken);
+            occurrence = scheduled.SingleOrDefault(item => item.ShiftId == reservation.ShiftId && item.Date == reservation.Date);
+            occurrenceByDate.Add(occurrenceKey, occurrence);
         }
 
         string? patientName = null;
@@ -226,7 +241,7 @@ public sealed class AppointmentPresentation(
             string.IsNullOrWhiteSpace(serviceName) ? null : serviceName,
             string.IsNullOrWhiteSpace(providerName) ? null : providerName,
             reservation.Date == default ? null : reservation.Date,
-            shift?.StartTime,
+            occurrence?.StartTime,
             string.IsNullOrWhiteSpace(shift?.TimeZone) ? null : shift.TimeZone,
             Enum.IsDefined(reservation.Status) ? reservation.Status.ToString() : null,
             reservation.EstimatedSessionLength is { } duration && duration > TimeSpan.Zero

@@ -18,17 +18,17 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
         {
             ["tenantId"] = context.PracticeId,
             [AssistantRunMetadata.PracticeId] = context.PracticeId,
-            ["patientId"] = context.PatientId.ToString("D"),
+            [AssistantRunMetadata.PatientId] = context.PatientId.ToString("D"),
             [AssistantRunMetadata.AuthenticatedUserId] = context.AuthenticatedUserId,
             ["permissions"] = JsonSerializer.Serialize(context.Permissions),
             ["role"] = context.Role,
             ["locale"] = context.Locale,
             ["calendar"] = context.Calendar,
             [AssistantRunMetadata.TimeZone] = context.TimeZone,
-            ["currentUtc"] = currentUtc.ToString("O"),
+            [AssistantRunMetadata.CurrentUtc] = currentUtc.ToString("O"),
             ["currentLocal"] = currentLocal.ToString("O"),
             ["conversationId"] = context.ConversationId,
-            ["subjectKind"] = context.SubjectKind,
+            [AssistantRunMetadata.SubjectKind] = context.SubjectKind,
             ["subjectId"] = SubjectId(context),
             ["agentKey"] = AgentKey(context)
         };
@@ -53,7 +53,7 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             ? value
             : throw new InvalidOperationException($"Agent execution metadata is missing {name}.");
 
-        string subjectKind = Required("subjectKind");
+        string subjectKind = Required(AssistantRunMetadata.SubjectKind);
         bool isVoice = metadata.ContainsKey(AgentRuntimeExecutionEnvelope.VoiceChannelMetadataKey);
         if (!string.Equals(subjectKind, expected.SubjectKind, StringComparison.Ordinal) ||
             !string.Equals(Required("tenantId"), expected.PracticeId, StringComparison.Ordinal) ||
@@ -74,7 +74,7 @@ public sealed class AssistantExecutionContextFactory(TimeProvider timeProvider)
             envelope.IsVoice != isVoice)
             throw new InvalidOperationException("The signed Clinic execution envelope does not match the trusted scope.");
 
-        Guid patientId = Guid.Parse(Required("patientId"));
+        Guid patientId = Guid.Parse(Required(AssistantRunMetadata.PatientId));
         if (subjectKind == "patient" && patientId != expected.PatientId ||
             subjectKind == "practice" && patientId != Guid.Empty)
             throw new InvalidOperationException("Agent execution patient scope is invalid.");

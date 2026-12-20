@@ -97,6 +97,7 @@ public sealed class AssistantCompositionTests
         {
             ClinicPresentableToolNames.SearchPatients,
             ClinicPresentableToolNames.GetOperationsAvailability,
+            ClinicPresentableToolNames.GetNextPatientAppointment,
             ClinicAssistantActionToolNames.PrepareBookAppointment,
             ClinicPresentableToolNames.ListOperationsSurgeryTypes,
             SurgeryAssistantActions.OperationsPrepareTool

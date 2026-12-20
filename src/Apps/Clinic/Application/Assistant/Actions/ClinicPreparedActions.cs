@@ -47,6 +47,12 @@ public sealed class ClinicPreparedActionApp(
             return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.CandidateBookingUnavailable,
                 AppointmentActionReviewProjector.BookingRecoveryMessage(context));
 
+        if ((context.IsVoice && AppointmentActionReviewProjector.IsMove(clinicAction) ||
+             AppointmentActionReviewProjector.HasBoundMove(clinicAction)) &&
+            (appointmentReviews is null || !await appointmentReviews.CanConfirmAsync(context, clinicAction, cancellationToken)))
+            return PreparedActionCommitResult.Failed(Operations.OperationsActionReview.MoveTargetUnavailable,
+                AppointmentActionReviewProjector.MoveRecoveryMessage(context));
+
         AssistantActionCommitResult result = await committer.CommitAsync(clinicAction, context, cancellationToken);
         return new(
             result.Succeeded,

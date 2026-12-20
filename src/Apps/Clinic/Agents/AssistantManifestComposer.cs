@@ -36,7 +36,7 @@ public sealed class AssistantManifestComposer(
         bool help = AssistantSubjects.IsOperationsHelp(trustedContext);
         IReadOnlyCollection<IAssistantCapability> available = help ? [] : capabilityRegistry.GetAvailable(trustedContext);
         IReadOnlyCollection<string> profileKeys = help ? [] : trustedContext.SubjectKind == "practice"
-            ? AssistantCapabilityKeys.OperationsProfile
+            ? AssistantCapabilityKeys.ForOperations(trustedContext)
             : AssistantCapabilityKeys.Patient;
         IReadOnlyCollection<IAssistantCapability> profileCapabilities = available
             .Where(capability => profileKeys.Contains(capability.Name, StringComparer.Ordinal))

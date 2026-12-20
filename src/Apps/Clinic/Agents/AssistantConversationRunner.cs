@@ -213,6 +213,13 @@ public sealed class AssistantConversationRunner(
                 }
                 action = action with { ReviewPayload = bound.ReviewPayload };
             }
+            else if (context.IsVoice && AppointmentActionReviewProjector.IsMove(clinicAction))
+            {
+                AssistantAction? bound = await cancellations.BindTargetAsync(
+                    context, clinicAction, selectedAppointmentId, cancellationToken);
+                if (bound is not null)
+                    action = action with { ReviewPayload = bound.ReviewPayload };
+            }
             await preparedActions.PrepareAsync(action, cancellationToken);
             actions.Add(clinicAction);
         }

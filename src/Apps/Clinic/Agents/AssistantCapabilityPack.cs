@@ -39,6 +39,10 @@ public static class AssistantCapabilityKeys
         ClinicPatientReads, ProcedureReads, ProcedureChanges, ClinicalEvents, Surgeries, Presentation];
 
     public static readonly string[] OperationsProfile = [Operations, OperationsProcedureReads, OperationsProcedureChanges, CareTeamAccess, SurgeryOperations, Search, PracticeData, Contents, Setup, Staff, Presentation];
+    private static readonly string[] OperationsVoiceProfile = [.. OperationsProfile, AppointmentReads];
+
+    public static IReadOnlyList<string> ForOperations(AssistantContext context) =>
+        context.IsVoice ? OperationsVoiceProfile : OperationsProfile;
 
     /// <summary>Every key a profile composes; each one needs a registered capability pack.</summary>
     public static IEnumerable<string> All => Patient.Concat(OperationsProfile).Distinct(StringComparer.Ordinal);

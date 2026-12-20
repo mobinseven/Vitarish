@@ -29,10 +29,26 @@ public sealed class AppointmentActionReviewProjector(
     public static bool IsCandidateBooking(AssistantAction action) =>
         string.Equals(action.ActionType, BookAppointmentActionType, StringComparison.Ordinal);
 
+    public static bool IsMove(AssistantAction action) =>
+        action.ActionType == RescheduleAppointmentActionType ||
+        action.ActionType == AppointmentAdministrationToolName &&
+        ParseObject(action.ReviewPayload) is { } payload && ReadString(payload, OperationProperty) == MoveReservationOperation;
+
+    public static bool HasBoundMove(AssistantAction action) =>
+        IsMove(action) && ParseObject(action.ReviewPayload)?[ClinicAssistantActionReviewFields.MoveTargetFingerprint] is not null;
+
     public static bool HasVoiceReview(AssistantAction action)
     {
-        if (IsBooking(action, out JsonObject? payload))
-            return AppointmentPresentation.IsCompleteReview(payload?[ClinicAssistantActionReviewFields.AppointmentReview]);
+        if (IsBooking(action, out _) || IsCancellation(action))
+            return AppointmentPresentation.IsCompleteReview(
+                ParseObject(action.ReviewPayload)?[ClinicAssistantActionReviewFields.AppointmentReview]);
+
+        if (IsMove(action))
+        {
+            JsonObject? payload = ParseObject(action.ReviewPayload);
+            return AppointmentPresentation.IsCompleteReview(payload?[ClinicAssistantActionReviewFields.AppointmentReview]) &&
+                AppointmentPresentation.IsCompleteReview(payload?[ClinicAssistantActionReviewFields.PreviousAppointmentReview]);
+        }
 
         return !IsCandidateBooking(action) ||
             HasCandidateBookingReview(action);
@@ -48,12 +64,27 @@ public sealed class AppointmentActionReviewProjector(
             ? "جزئیات رزرو دیگر قابل تأیید نیست. بیماران را دوباره جست‌وجو کنید، بیمار و زمان موجود را انتخاب کنید و درخواست رزرو تازه‌ای بدهید."
             : "This booking can no longer be verified. Search patients again, select the patient and an available time, then prepare a new booking.";
 
+    public static string MoveRecoveryMessage(AssistantContext context) =>
+        CultureInfo.GetCultureInfo(context.Locale).TwoLetterISOLanguageName == "fa"
+            ? "زمان قبلی و زمان جدید این نوبت دیگر قابل تأیید نیست. نوبت را دوباره انتخاب کنید و درخواست تازه‌ای بدهید."
+            : "The old and new appointment times can no longer be verified. Select the appointment again and prepare a new move.";
+
     public async Task<AssistantAction?> BindTargetAsync(
         AssistantContext context,
         AssistantAction action,
         Guid? selectedAppointmentId,
         CancellationToken cancellationToken)
     {
+        if (IsMove(action))
+        {
+            JsonObject? movePayload = ParseObject(action.ReviewPayload);
+            MoveReviewTarget? move = movePayload is null ? null :
+                await ReadMoveAsync(context, action, movePayload, selectedAppointmentId, cancellationToken);
+            if (move is null || movePayload is null) return null;
+            movePayload[ClinicAssistantActionReviewFields.MoveTargetFingerprint] = move.Fingerprint;
+            return action with { ReviewPayload = movePayload.ToJsonString() };
+        }
+
         if (IsCandidateBooking(action))
         {
             JsonObject? booking = ParseObject(action.ReviewPayload);
@@ -81,6 +112,9 @@ public sealed class AppointmentActionReviewProjector(
         AssistantAction action,
         CancellationToken cancellationToken)
     {
+        if (IsMove(action))
+            return await ReadBoundMoveAsync(context, action, ParseObject(action.ReviewPayload), cancellationToken) is not null;
+
         if (IsCandidateBooking(action))
         {
             JsonObject? payload = ParseObject(action.ReviewPayload);
@@ -103,6 +137,22 @@ public sealed class AppointmentActionReviewProjector(
         AssistantAction action,
         CancellationToken cancellationToken = default)
     {
+        if (IsMove(action) && context.IsVoice && ParseObject(action.ReviewPayload) is { } movePayload)
+        {
+            MoveReviewTarget? move = await ReadBoundMoveAsync(context, action, movePayload, cancellationToken);
+            movePayload.Remove(ClinicAssistantActionReviewFields.MoveTargetFingerprint);
+            movePayload[ReviewActionTypeProperty] = RescheduleAppointmentActionType;
+            movePayload[ClinicAssistantActionReviewFields.PreviousAppointmentReview] = move?.Previous;
+            movePayload[ClinicAssistantActionReviewFields.AppointmentReview] = move?.Destination;
+            return action with { ReviewPayload = movePayload.ToJsonString() };
+        }
+
+        if (HasBoundMove(action) && ParseObject(action.ReviewPayload) is { } screenMove)
+        {
+            screenMove.Remove(ClinicAssistantActionReviewFields.MoveTargetFingerprint);
+            return action with { ReviewPayload = screenMove.ToJsonString() };
+        }
+
         if (IsCandidateBooking(action))
         {
             JsonObject? candidateBooking = ParseObject(action.ReviewPayload);
@@ -125,6 +175,7 @@ public sealed class AppointmentActionReviewProjector(
 
         if (context.IsVoice && IsBooking(action, out JsonObject? booking) && booking is not null)
         {
+            booking[ReviewActionTypeProperty] = action.ActionType;
             booking[ClinicAssistantActionReviewFields.AppointmentReview] =
                 IsAuthorizedScope(context, action) ? await ReadBookingDetailsAsync(booking, cancellationToken) : null;
             return action with { ReviewPayload = booking.ToJsonString() };
@@ -135,11 +186,11 @@ public sealed class AppointmentActionReviewProjector(
 
         JsonObject? details = await ReadBoundDetailsAsync(context, action, payload, cancellationToken);
         payload.Remove(ClinicAssistantActionReviewFields.CancellationTargetFingerprint);
-        if (details is not null && string.Equals(action.ActionType, CancelAppointmentActionType, StringComparison.Ordinal))
+        if (details is not null && (context.IsVoice || string.Equals(action.ActionType, CancelAppointmentActionType, StringComparison.Ordinal)))
         {
             // Proposals created by the original serializer used CLR property names.
             payload.Remove(nameof(OperationsActionReview.ActionType));
-            payload[ReviewActionTypeProperty] = CancelAppointmentActionType;
+            payload[ReviewActionTypeProperty] = action.ActionType;
         }
         payload[ClinicAssistantActionReviewFields.AppointmentReview] = details;
         return action with { ReviewPayload = payload.ToJsonString() };
@@ -306,6 +357,77 @@ public sealed class AppointmentActionReviewProjector(
         AppointmentReviewDetails AppointmentReview,
         Guid ShiftId,
         string IdentityFingerprint);
+
+    private async Task<MoveReviewTarget?> ReadBoundMoveAsync(
+        AssistantContext context, AssistantAction action, JsonObject? payload, CancellationToken cancellationToken)
+    {
+        if (payload is null || ReadString(payload, ClinicAssistantActionReviewFields.MoveTargetFingerprint) is not { } expected)
+            return null;
+        MoveReviewTarget? current = await ReadMoveAsync(context, action, payload, null, cancellationToken);
+        return current is not null && current.Fingerprint == expected ? current : null;
+    }
+
+    private async Task<MoveReviewTarget?> ReadMoveAsync(
+        AssistantContext context, AssistantAction action, JsonObject payload, Guid? selectedId, CancellationToken cancellationToken)
+    {
+        if (!IsAuthorizedScope(context, action) || action.ToolCallId is not { } callId || action.ToolName is not { } toolName)
+            return null;
+
+        AgentSchedulingContext scope = new(context.PracticeId, action.AgentRunId, callId, toolName, context.AuthenticatedUserId);
+        AgentRescheduleInput? target = null;
+        ReservationStatus? expectedStatus = null;
+        if (action.ActionType == RescheduleAppointmentActionType)
+        {
+            AgentSchedulingResult<AgentSchedulingProposal> proposal = await scheduling.GetPreparedProposalAsync(
+                scope, AgentSchedulingOperation.RescheduleAppointment, action.OwningProposalId, cancellationToken);
+            if (proposal.Status != AgentSchedulingStatus.Prepared || proposal.Value is not { } prepared ||
+                prepared.Id != action.OwningProposalId || prepared.Operation != AgentSchedulingOperation.RescheduleAppointment)
+                return null;
+            target = prepared.Reschedule;
+            expectedStatus = prepared.ExpectedAppointmentStatus;
+        }
+        else if (payload[PayloadProperty] is JsonObject arguments &&
+                 Guid.TryParse(ReadString(arguments, IdProperty), out Guid appointmentId) &&
+                 Guid.TryParse(ReadString(arguments, TargetShiftIdProperty), out Guid shiftId) &&
+                 DateOnly.TryParseExact(ReadString(arguments, TargetDateProperty), "yyyy-MM-dd",
+                     CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date))
+        {
+            target = new(appointmentId, shiftId, date);
+        }
+        if (target is null || target.ReservationId == Guid.Empty || target.TargetShiftId == Guid.Empty ||
+            target.TargetDate == default || selectedId is { } selected && selected != target.ReservationId)
+            return null;
+
+        AgentSchedulingResult<ReservationReadDto> source = await scheduling.GetAppointmentAsync(scope, target.ReservationId, cancellationToken);
+        if (source.Status != AgentSchedulingStatus.Succeeded || source.Value is not { IsHold: false } reservation ||
+            reservation.Id != target.ReservationId || reservation.ReservingPartyId is null ||
+            reservation.Status is not (ReservationStatus.Pending or ReservationStatus.Confirmed) ||
+            expectedStatus is { } status && status != reservation.Status ||
+            reservation.ShiftId == target.TargetShiftId && reservation.Date == target.TargetDate)
+            return null;
+
+        AppointmentReviewDetails previous = await appointmentPresentation.GetReviewDetailsAsync(reservation, cancellationToken);
+        AppointmentReviewDetails destination = await appointmentPresentation.GetBookingReviewDetailsAsync(new ReservationWriteDto
+        {
+            ShiftId = target.TargetShiftId,
+            Date = target.TargetDate,
+            ReservingPartyId = reservation.ReservingPartyId,
+            Status = ReservationStatus.Pending
+        }, cancellationToken);
+        if (!AppointmentPresentation.IsCompleteReview(previous) || !AppointmentPresentation.IsCompleteReview(destination) ||
+            previous.ServiceId is null || previous.ServiceProviderId is null ||
+            destination.ServiceId is null || destination.ServiceProviderId is null)
+            return null;
+
+        JsonObject before = ToJson(previous);
+        JsonObject after = ToJson(destination);
+        string identity = $"{target.ReservationId:D}:{reservation.ReservingPartyId}:{reservation.ShiftId:D}:{target.TargetShiftId:D}:" +
+            $"{previous.ServiceId:D}:{previous.ServiceProviderId:D}:{destination.ServiceId:D}:{destination.ServiceProviderId:D}:" +
+            $"{before.ToJsonString()}:{after.ToJsonString()}";
+        return new(before, after, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))));
+    }
+
+    private sealed record MoveReviewTarget(JsonObject Previous, JsonObject Destination, string Fingerprint);
 
     private async Task<JsonObject?> ReadBookingDetailsAsync(JsonObject payload, CancellationToken cancellationToken)
     {

@@ -103,7 +103,9 @@ public sealed class ReviseAssistantActionHandler(
         PreparedAction original,
         CancellationToken cancellationToken)
     {
-        if (AppointmentActionReviewProjector.IsCancellation(ClinicPreparedActionMapping.ToClinic(original)))
+        AssistantAction originalAction = ClinicPreparedActionMapping.ToClinic(original);
+        if (AppointmentActionReviewProjector.IsCancellation(originalAction) ||
+            AppointmentActionReviewProjector.HasBoundMove(originalAction))
             return null;
 
         AssistantActionPolicy? policy = capabilityRegistry.ResolveAction(original.ActionType);

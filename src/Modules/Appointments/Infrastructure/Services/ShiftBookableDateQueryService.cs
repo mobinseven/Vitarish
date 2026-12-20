@@ -27,7 +27,7 @@ internal class ShiftBookableDateQueryService(
         }
 
         Shift? shift = await shiftRepository.GetAsync(shiftId, cancellationToken);
-        if (shift is null || shift.Status != ShiftStatus.Active)
+        if (shift is null || (!includeClosed && shift.Status != ShiftStatus.Active))
         {
             return [];
         }
@@ -88,7 +88,7 @@ internal class ShiftBookableDateQueryService(
                 DateOnly originalDate = occurrence.Key.OriginalDate;
                 ShiftBookingPolicy? policy = shiftPolicies.FirstOrDefault(candidate => candidate.Date == originalDate);
                 bool closed = occurrence.IsClosed || policy?.Closed == true;
-                if (closed ? !includeClosed : !ShiftBookingRules.IsBookingOpen(shift, occurrence.Window, now, policy))
+                if (!includeClosed && (closed || !ShiftBookingRules.IsBookingOpen(shift, occurrence.Window, now, policy)))
                 {
                     continue;
                 }

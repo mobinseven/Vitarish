@@ -95,7 +95,7 @@ internal sealed class ClinicPatientAssistantProfile(
 internal sealed class ClinicOperationsAssistantProfile(
     AssistantCompositionContext context,
     AssistantOptions options)
-    : AssistantProfile(context, options, AssistantCapabilityKeys.OperationsProfile)
+    : AssistantProfile(context, options, AssistantCapabilityKeys.ForOperations(context.Context))
 {
     protected override string AgentKey => AssistantSubjects.OperationsAgentKey;
     protected override string DisplayName => "Clinic operations workspace";

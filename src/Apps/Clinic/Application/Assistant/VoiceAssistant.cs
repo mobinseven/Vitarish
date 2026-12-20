@@ -43,6 +43,7 @@ public sealed class VoiceAssistant(
         if (result.Outcome != AssistantRunOutcome.Succeeded) throw new InvalidOperationException();
         List<VoiceProposal> proposals = [];
         bool bookingReviewUnavailable = false;
+        bool moveReviewUnavailable = false;
         AssistantContext reviewContext = context with { ConversationId = result.ConversationId, IsNewConversation = false };
         foreach (AssistantAction candidate in result.Actions.Where(action => action.Status == AssistantActionStatus.Proposed))
         {
@@ -54,6 +55,7 @@ public sealed class VoiceAssistant(
                 reviewed.Action is not { Status: AssistantActionStatus.Proposed } action)
             {
                 bookingReviewUnavailable |= AppointmentActionReviewProjector.IsCandidateBooking(candidate);
+                moveReviewUnavailable |= AppointmentActionReviewProjector.IsMove(candidate);
                 continue;
             }
             if (!MatchesVoiceScope(action, candidate.ActionId, reviewContext) ||
@@ -62,6 +64,7 @@ public sealed class VoiceAssistant(
                 !AppointmentActionReviewProjector.HasVoiceReview(action))
             {
                 bookingReviewUnavailable |= AppointmentActionReviewProjector.IsCandidateBooking(action);
+                moveReviewUnavailable |= AppointmentActionReviewProjector.IsMove(candidate);
                 continue;
             }
             proposals.Add(new(action.ActionId,
@@ -73,6 +76,12 @@ public sealed class VoiceAssistant(
             {
                 Messages = [.. result.Messages, new(AssistantMessageKind.AssistantMessage,
                     AppointmentActionReviewProjector.BookingRecoveryMessage(reviewContext))]
+            };
+        if (moveReviewUnavailable)
+            result = result with
+            {
+                Messages = [.. result.Messages, new(AssistantMessageKind.AssistantMessage,
+                    AppointmentActionReviewProjector.MoveRecoveryMessage(reviewContext))]
             };
         return (result, [.. proposals]);
     }

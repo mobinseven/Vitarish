@@ -89,6 +89,12 @@ public sealed class ShiftOccurrencePersistenceTests
         var bookable = await reader.GetBookableDatesAsync(shift.Id, range, default);
         Assert.DoesNotContain(bookable, row => row.Date == FirstDate || row.Date == FirstDate.AddDays(7));
         Assert.Contains(bookable, row => row.Date == sibling && row.StartTime == Start && row.EndTime == End);
+
+        var afterBookingWindow = new ShiftBookableDateQueryService(new ShiftRepository(reloaded),
+            new ShiftReservationViewRepository(reloaded), reloaded, new TestClock(Now.AddDays(40)));
+        Assert.Contains(await afterBookingWindow.GetScheduledDatesAsync(shift.Id, range, default),
+            row => row.Date == FirstDate.AddDays(8) && row.OriginalDate == FirstDate.AddDays(7));
+        Assert.Empty(await afterBookingWindow.GetBookableDatesAsync(shift.Id, range, default));
     }
 
     [DockerFact]
@@ -188,9 +194,9 @@ public sealed class ShiftOccurrencePersistenceTests
         return context.Object;
     }
 
-    private sealed class TestClock : TimeProvider
+    private sealed class TestClock(DateTimeOffset? current = null) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow() => current ?? Now;
     }
 
     private sealed class TestContextFactory(string connection, IRequestContext context) : IDbContextFactory<AppointmentsDbContext>

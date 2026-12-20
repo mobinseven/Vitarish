@@ -2,6 +2,8 @@ import type { MessageKey } from "../../localization";
 
 const createPatientSurgery = "create_patient_surgery";
 const createOperationsSurgery = "create_surgery";
+const updatePatientSurgery = "update_patient_surgery";
+const updateOperationsSurgery = "update_surgery";
 const planSurgeryLabel = "clinic.surgeries.actions.plan";
 
 /**
@@ -11,11 +13,11 @@ const planSurgeryLabel = "clinic.surgeries.actions.plan";
  */
 export const surgeryActionLabelKeys = {
   [createPatientSurgery]: planSurgeryLabel,
-  update_patient_surgery: "clinic.surgeries.actions.edit",
+  [updatePatientSurgery]: "clinic.surgeries.actions.edit",
   complete_patient_surgery: "clinic.surgeries.actions.complete",
   cancel_patient_surgery: "clinic.surgeries.actions.cancel",
   [createOperationsSurgery]: planSurgeryLabel,
-  update_surgery: "clinic.surgeries.actions.edit",
+  [updateOperationsSurgery]: "clinic.surgeries.actions.edit",
   complete_surgery: "clinic.surgeries.actions.complete",
   cancel_surgery: "clinic.surgeries.actions.cancel",
   create_surgery_type: "clinic.surgeries.assistant.actions.createType",
@@ -32,4 +34,8 @@ export function isSurgeryActionType(actionType: string): actionType is SurgeryAc
 
 export function isSurgeryCreationAction(actionType: string): boolean {
   return actionType === createPatientSurgery || actionType === createOperationsSurgery;
+}
+
+export function isSurgeryUpdateAction(actionType: string): actionType is typeof updatePatientSurgery | typeof updateOperationsSurgery {
+  return actionType === updatePatientSurgery || actionType === updateOperationsSurgery;
 }

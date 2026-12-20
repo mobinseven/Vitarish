@@ -17,12 +17,12 @@ import { AssistantPresentedSurfaces, presentsPatientCandidates } from "./Assista
 import { useQueryClient } from "@tanstack/react-query";
 import { usePatientDetail } from "../../hooks/patients/usePatientDetail";
 import { clinicAssistantActionKey, operationsAssistantActionQueryKey, publishVoiceReply, readOperationsConversationId, type ClinicAssistantReply } from "./hooks";
-import { clinicMessageCatalogs, formatDate, formatDateTime, formatTimeOfDay, getReactAriaLocale, useLocalizedText } from "../../localization";
+import { clinicMessageCatalogs, formatList, formatNumber, getReactAriaLocale, useLocalizedText } from "../../localization";
 import { AssistantActionList, OperationsAssistantActionList } from "./AssistantActions";
 import { AssistantCandidateList } from "./AssistantCandidateList";
-import { readAppointmentReview } from "./AppointmentCancellationReview";
 import { asRecord, asText } from "./actionPayload";
 import { isSurgeryCreationAction } from "./surgeryActionTypes";
+import { formatClinicVoiceReview } from "./voiceReview";
 
 interface VoiceControls {
   launchLabel: string;
@@ -192,23 +192,26 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
       },
       stream: setStream,
       caption: (text, append) => setCaption(previous => (append ? previous + text : text).slice(-2000)),
-      formatReview: value => {
-        const payload = asRecord(value);
-        if (typeof payload.actionType === "string" && isSurgeryCreationAction(payload.actionType)) {
-          const surgery = asRecord(payload.surgery);
-          const scheduledAt = asText(surgery.scheduledAt);
-          const name = asText(asRecord(payload.patient).displayName) ?? detail?.name;
-          if (scheduledAt && name && asText(surgery.name)) {
-            return [name, surgery.name, surgery.typeName, formatDateTime(scheduledAt, locale), surgery.location]
-              .filter(part => typeof part === "string" && part).join(". ");
-          }
-        }
-        const review = readAppointmentReview(value);
-        if (!review?.date || !review.shiftStartTime) return undefined;
-        const date = formatDate(review.date, locale, { dateStyle: "long", timeZone: "UTC" });
-        const time = formatTimeOfDay(review.shiftStartTime, locale);
-        return [review.patientName, review.serviceName, review.providerName, date, time, review.timeZone].join(". ");
-      },
+      formatReview: value => formatClinicVoiceReview(value, locale, {
+        booking: t("clinic.operationsAssistant.actions.bookAppointment"),
+        move: t("clinic.operationsAssistant.actions.rescheduleAppointment"),
+        cancellation: t("clinic.operationsAssistant.actions.cancelAppointment"),
+        surgeryPlan: t("clinic.surgeries.actions.plan"),
+        surgeryTimeChange: t("clinic.voice.surgeryTimeChange"),
+        previousTime: t("clinic.voice.previousTime"),
+        newTime: t("clinic.voice.newTime"),
+        practiceTimeZone: timeZone => t("clinic.voice.practiceTimeZone", { zone: timeZone }),
+        location: location => `${t("clinic.surgeries.fields.location")}: ${location}`,
+        duration: minutes => t("clinic.surgeries.durationValue", { minutes: formatNumber(minutes, locale) }),
+        team: members => `${t("clinic.surgeries.fields.team")}: ${formatList(members, locale)}`,
+        tools: tools => `${t("clinic.surgeries.fields.tools")}: ${formatList(tools, locale)}`,
+        reminders: reminders => `${t("clinic.surgeries.fields.reminders")}: ${formatList(reminders, locale)}`,
+        teamMember: (name, role) => t("clinic.surgeries.assistant.teamMember", { name, role }),
+        reminder: (minutesBefore, subject) => t("clinic.surgeries.assistant.reminder", {
+          offset: `${formatNumber(minutesBefore, locale)} ${t("clinic.surgeries.fields.minutesBefore")}`,
+          subject,
+        }),
+      }, detail?.name),
       result: (value, message, blocks) => {
         const response = value as ClinicAssistantReply;
         if (!Array.isArray(response.actions) || !Array.isArray(response.messages)) throw new Error("Invalid clinic response");
