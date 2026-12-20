@@ -5,6 +5,7 @@ using FluentAssertions;
 using MediatR;
 using Moq;
 using Vitarish.Clinic.Application.Assistant;
+using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Policies;
 using Vitarish.Intelligence.Agents;
@@ -240,11 +241,9 @@ public sealed class AssistantOperationsHelpTests
                 manifestComposer,
                 new AssistantResultParser(registry),
                 sender,
-                new PreparedActionLifecycle(new NoopActionStore(), time),
-                registry,
-                time,
-                new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore()),
-                new Vitarish.Clinic.Application.Assistant.Actions.AppointmentActionReviewProjector(null!, null!, null!)),
+                new PrepareAssistantActions(new PreparedActionLifecycle(new NoopActionStore(), time), registry,
+                    new AppointmentActionReviewProjector(null!, null!, null!), time),
+                new Vitarish.Intelligence.Application.GuidedSurfaces.PresentedSurfaceCollector(new InMemoryPresentableResultStore())),
             new AssistantToolResolver(manifestComposer),
             manifestComposer);
     }

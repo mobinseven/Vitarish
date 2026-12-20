@@ -56,6 +56,7 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddTransient<IAssistantContextFactory, HttpAssistantContextFactory>();
             _ = services.AddTransient<IAssistantVoiceContextFactory, HttpAssistantVoiceContextFactory>();
             _ = services.AddTransient<AppointmentActionReviewProjector>();
+            _ = services.AddTransient<PrepareAssistantActions>();
             _ = services.AddTransient<IAssistantActionReviewProjector>(provider =>
                 provider.GetRequiredService<AppointmentActionReviewProjector>());
             _ = services.AddTransient<IAssistantRoutePatientResolver, ClinicRoutePatientResolver>();

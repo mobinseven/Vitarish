@@ -3,12 +3,9 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
-using Vitarish.Clinic.Application.Assistant.Capabilities;
 using Vitarish.Clinic.Application.Assistant.Operations;
 using Vitarish.Intelligence.Application.Agents;
 using Vitarish.Intelligence.Application.GuidedSurfaces;
-using Vitarish.Intelligence.Application.PreparedActions;
-using Vitarish.Intelligence.Domain.PreparedActions;
 
 namespace Vitarish.Clinic.Agents;
 
@@ -16,11 +13,8 @@ public sealed class AssistantConversationRunner(
     AssistantManifestComposer manifestComposer,
     AssistantResultParser resultParser,
     ISender sender,
-    PreparedActionLifecycle preparedActions,
-    AssistantCapabilityRegistry capabilityRegistry,
-    TimeProvider timeProvider,
+    PrepareAssistantActions preparedActions,
     PresentedSurfaceCollector surfaces,
-    AppointmentActionReviewProjector cancellations,
     ILogger<AssistantConversationRunner>? logger = null)
 {
     public async Task<AssistantResult> RunAsync(
@@ -93,26 +87,18 @@ public sealed class AssistantConversationRunner(
                     };
                     if (parsedResult.PreparedActions.Count > 0)
                     {
-                        (IReadOnlyList<AssistantAction> actions, bool unavailableCancellation, bool unavailableBooking) = await PersistActionsAsync(
+                        AssistantActionPreparationResult preparation = await preparedActions.PrepareAsync(
                             parsedResult,
                             persistedContext,
                             input.SelectedAppointmentId,
                             callbackCancellationToken);
-                        parsedResult = parsedResult with { Actions = actions, PreparedActions = [] };
-                        List<AssistantMessage> unavailableReviews = [];
-                        if (unavailableCancellation)
-                            unavailableReviews.Add(new(AssistantMessageKind.MissingInformationRequest,
-                                AppointmentActionReviewProjector.RecoveryMessage(persistedContext)));
-                        if (unavailableBooking)
-                            unavailableReviews.Add(new(AssistantMessageKind.MissingInformationRequest,
-                                AppointmentActionReviewProjector.BookingRecoveryMessage(persistedContext)));
-                        if (unavailableReviews.Count > 0)
+                        parsedResult = parsedResult with
                         {
-                            parsedResult = parsedResult with
-                            {
-                                Messages = unavailableReviews
-                            };
-                        }
+                            Actions = preparation.Actions,
+                            PreparedActions = [],
+                            Messages = preparation.Failures.Count == 0 ? parsedResult.Messages :
+                                preparation.Failures.Select(failure => PrepareAssistantActions.RecoveryMessage(failure, persistedContext)).ToArray()
+                        };
                     }
                     return AgentConversationOutcome.Succeeded;
                 }
@@ -162,67 +148,5 @@ public sealed class AssistantConversationRunner(
         return parsedResult is null
             ? AssistantResult.Failure(manifest.ExecutionContext.ExecutionId, context.ConversationId, "The clinic assistant returned an invalid structured result.")
             : parsedResult with { ConversationId = conversation.ConversationId!.Value.ToString("N") };
-    }
-
-    private async Task<(IReadOnlyList<AssistantAction> Actions, bool UnavailableCancellation, bool UnavailableBooking)> PersistActionsAsync(
-        AssistantResult result,
-        AssistantContext context,
-        Guid? selectedAppointmentId,
-        CancellationToken cancellationToken)
-    {
-        DateTimeOffset preparedAt = timeProvider.GetUtcNow();
-        List<AssistantAction> actions = [];
-        bool unavailableCancellation = false;
-        bool unavailableBooking = false;
-        foreach (AssistantPreparedAction prepared in result.PreparedActions)
-        {
-            AssistantActionPolicy? policy = capabilityRegistry.ResolveAction(prepared.ActionType);
-            if (policy is null || !policy.RequiresConfirmation || prepared.ToolName is null ||
-                capabilityRegistry.ResolveTool(prepared.ToolName) is not { } toolPolicy ||
-                !string.Equals(toolPolicy.ActionType, policy.ActionType, StringComparison.Ordinal))
-                throw new InvalidOperationException("The prepared action does not have a valid Clinic action policy.");
-
-            PreparedAction action = ClinicPreparedActionMapping.ToPrepared(
-                context,
-                prepared,
-                prepared.AgentRunId ?? result.AgentRunId,
-                result.ConversationId,
-                preparedAt,
-                prepared.Expiration ?? preparedAt.Add(policy.DefaultProposalLifetime ?? TimeSpan.FromMinutes(30)),
-                policy.Revision);
-            AssistantAction clinicAction = ClinicPreparedActionMapping.ToClinic(action);
-            if (AppointmentActionReviewProjector.IsCancellation(clinicAction))
-            {
-                AssistantAction? bound = await cancellations.BindTargetAsync(
-                    context, clinicAction, selectedAppointmentId, cancellationToken);
-                if (bound is null)
-                {
-                    unavailableCancellation = true;
-                    continue;
-                }
-                action = action with { ReviewPayload = bound.ReviewPayload };
-            }
-            else if (AppointmentActionReviewProjector.IsCandidateBooking(clinicAction))
-            {
-                AssistantAction? bound = await cancellations.BindTargetAsync(
-                    context, clinicAction, null, cancellationToken);
-                if (bound is null)
-                {
-                    unavailableBooking = true;
-                    continue;
-                }
-                action = action with { ReviewPayload = bound.ReviewPayload };
-            }
-            else if (context.IsVoice && AppointmentActionReviewProjector.IsMove(clinicAction))
-            {
-                AssistantAction? bound = await cancellations.BindTargetAsync(
-                    context, clinicAction, selectedAppointmentId, cancellationToken);
-                if (bound is not null)
-                    action = action with { ReviewPayload = bound.ReviewPayload };
-            }
-            await preparedActions.PrepareAsync(action, cancellationToken);
-            actions.Add(clinicAction);
-        }
-        return (actions, unavailableCancellation, unavailableBooking);
     }
 }

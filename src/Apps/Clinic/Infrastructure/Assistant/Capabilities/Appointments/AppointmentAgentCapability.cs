@@ -15,13 +15,13 @@ namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Appointments;
 public sealed class AppointmentAgentCapability(
     CheckAppointmentAvailabilityTool check,
     PrepareAppointmentTool prepare) : AssistantCapability([check, prepare], [
-        AssistantActionPolicies.Prepare("create_appointment", "appointments", ["Appointments.Create"], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)
+        AssistantActionPolicies.Prepare("create_appointment", "appointments", [AppointmentsAssistantCapability.CreatePermission], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)
     ])
 {
     public override string Name => "Appointments";
     public override string Description => "Check appointment availability and prepare an exact proposal for later explicit confirmation.";
     public override IReadOnlySet<string> RequiredPermissions { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { AppointmentsAssistantCapability.ReadPermission, "Appointments.Create" };
+        new HashSet<string>(StringComparer.Ordinal) { AppointmentsAssistantCapability.ReadPermission, AppointmentsAssistantCapability.CreatePermission };
     public override string GetInstructions() =>
         "Use appointment query tools for existing appointments. Ask for a local date and time, duration, and appointment type or service when preparing a new appointment; do not commit it.";
 }

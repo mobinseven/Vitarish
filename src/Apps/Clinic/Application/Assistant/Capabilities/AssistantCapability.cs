@@ -22,9 +22,10 @@ public interface IClinicalEventsAssistantTool : IAgentTool;
 public sealed class AppointmentsAssistantCapability(
     IEnumerable<IAppointmentsAssistantTool> tools,
     IReadOnlyCollection<AssistantActionPolicy>? actionPolicies = null) : AssistantCapability(
-        [.. tools], actionPolicies ?? [AssistantActionPolicies.Prepare("create_appointment", "appointments", ["Appointments.Create"], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)])
+        [.. tools], actionPolicies ?? [AssistantActionPolicies.Prepare("create_appointment", "appointments", [CreatePermission], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)])
 {
     public const string ReadPermission = "Appointments.Read";
+    public const string CreatePermission = "Appointments.Create";
 
     public override string Name => "Appointments";
     public override string Description => "Review and prepare patient appointment operations.";
