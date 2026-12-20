@@ -21,7 +21,7 @@ public sealed class AppointmentAgentCapability(
     public override string Name => "Appointments";
     public override string Description => "Check appointment availability and prepare an exact proposal for later explicit confirmation.";
     public override IReadOnlySet<string> RequiredPermissions { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "Appointments.Read", "Appointments.Create" };
+        new HashSet<string>(StringComparer.Ordinal) { AppointmentsAssistantCapability.ReadPermission, "Appointments.Create" };
     public override string GetInstructions() =>
         "Use appointment query tools for existing appointments. Ask for a local date and time, duration, and appointment type or service when preparing a new appointment; do not commit it.";
 }
@@ -31,8 +31,6 @@ public sealed class AppointmentReadAgentCapability(
     ListPatientAppointmentsTool list,
     CountPatientAppointmentsTool count) : AssistantCapability([next, list, count])
 {
-    public const string ReadPermission = "Appointments.Read";
-
     public override string Name => "AppointmentReads";
     public override string Description => "Read upcoming and past appointments for one authorized patient.";
     public override IReadOnlySet<string> RequiredPermissions { get; } = new HashSet<string>(StringComparer.Ordinal);
@@ -40,7 +38,7 @@ public sealed class AppointmentReadAgentCapability(
         "Use these tools for factual appointment questions. In practice scope, resolve the patient with search first and pass the current candidate token. Do not infer unavailable schedule details.";
     public override bool IsAvailable(AssistantContext context) => context.SubjectKind switch
     {
-        AssistantSubjects.PatientKind => context.Permissions.Contains(ReadPermission) ||
+        AssistantSubjects.PatientKind => context.Permissions.Contains(AppointmentsAssistantCapability.ReadPermission) ||
             context.Role == AssistantOperationsScope.PlatformAdminRole,
         AssistantSubjects.PracticeKind => context.IsVoice && context.Role == AssistantOperationsScope.TenantOwnerRole,
         _ => false

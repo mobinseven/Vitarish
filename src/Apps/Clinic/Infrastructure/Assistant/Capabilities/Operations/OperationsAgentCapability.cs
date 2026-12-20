@@ -15,25 +15,25 @@ namespace Vitarish.Clinic.Infrastructure.Assistant.Capabilities.Operations;
 
 public sealed class OperationsAgentCapability(IEnumerable<IClinicOperationsAgentTool> tools)
     : AssistantCapability([.. tools], [
-        AssistantActionPolicies.Prepare(BookAppointmentActionType, "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareBookAppointment]),
-        AssistantActionPolicies.Prepare(RescheduleAppointmentActionType, "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareRescheduleAppointment]),
-        AssistantActionPolicies.Prepare(CancelAppointmentActionType, "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], [PrepareCancelAppointmentToolName]),
-        AssistantActionPolicies.Prepare("reject_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_reject_appointment"]),
-        AssistantActionPolicies.Prepare("create_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_create_shift"]),
+        AssistantActionPolicies.Prepare(BookAppointmentActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareBookAppointment]),
+        AssistantActionPolicies.Prepare(RescheduleAppointmentActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareRescheduleAppointment]),
+        AssistantActionPolicies.Prepare(CancelAppointmentActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [PrepareCancelAppointmentToolName]),
+        AssistantActionPolicies.Prepare(RejectAppointmentActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareRejectAppointment]),
+        AssistantActionPolicies.Prepare(CreateShiftActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareCreateShift]),
         AssistantActionPolicies.Prepare(DatedShiftActionContract.ActionType, DatedShiftActionContract.Workflow, [],
             [AssistantOperationsScope.TenantOwnerRole], [DatedShiftActionContract.PrepareTool],
             retryClassification: AssistantActionRetryClassification.Idempotent),
-        AssistantActionPolicies.Prepare("edit_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_edit_shift"]),
-        AssistantActionPolicies.Prepare("close_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_close_shift"]),
-        AssistantActionPolicies.Prepare("cancel_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_cancel_shift"]),
-        AssistantActionPolicies.Prepare("archive_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["prepare_archive_shift"]),
+        AssistantActionPolicies.Prepare(EditShiftActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareEditShift]),
+        AssistantActionPolicies.Prepare(CloseShiftActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareCloseShift]),
+        AssistantActionPolicies.Prepare(CancelShiftActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareCancelShift]),
+        AssistantActionPolicies.Prepare(ArchiveShiftActionType, AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [ClinicAssistantActionToolNames.PrepareArchiveShift]),
         AssistantActionPolicies.Prepare(AppointmentAdministrationToolName, AppointmentAdministrationWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [AppointmentAdministrationToolName], revisable: true),
         AssistantActionPolicies.Prepare("reminder_manage", "reminder-management", [], [AssistantOperationsScope.TenantOwnerRole], ["reminder_manage"]),
-        AssistantActionPolicies.Direct("confirm_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_confirm_appointment"]),
-        AssistantActionPolicies.Direct("present_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], [PresentOperationTool.PresentAppointmentToolName]),
-        AssistantActionPolicies.Direct("complete_appointment", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_complete_appointment"]),
-        AssistantActionPolicies.Direct("activate_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_activate_shift"]),
-        AssistantActionPolicies.Direct("pause_shift", "appointments.operations", [], [AssistantOperationsScope.TenantOwnerRole], ["operations_pause_shift"])
+        AssistantActionPolicies.Direct("confirm_appointment", AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], ["operations_confirm_appointment"]),
+        AssistantActionPolicies.Direct("present_appointment", AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], [PresentOperationTool.PresentAppointmentToolName]),
+        AssistantActionPolicies.Direct("complete_appointment", AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], ["operations_complete_appointment"]),
+        AssistantActionPolicies.Direct("activate_shift", AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], ["operations_activate_shift"]),
+        AssistantActionPolicies.Direct("pause_shift", AppointmentOperationsWorkflowKey, [], [AssistantOperationsScope.TenantOwnerRole], ["operations_pause_shift"])
     ])
 {
     public override string Name => "Operations";
@@ -230,12 +230,12 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
         [ClinicAssistantActionToolNames.PrepareBookAppointment] = BookAppointmentActionType,
         [ClinicAssistantActionToolNames.PrepareRescheduleAppointment] = RescheduleAppointmentActionType,
         [PrepareCancelAppointmentToolName] = CancelAppointmentActionType,
-        ["prepare_reject_appointment"] = "reject_appointment",
-        ["prepare_create_shift"] = "create_shift",
-        ["prepare_edit_shift"] = "edit_shift",
-        ["prepare_close_shift"] = "close_shift",
-        ["prepare_cancel_shift"] = "cancel_shift",
-        ["prepare_archive_shift"] = "archive_shift"
+        [ClinicAssistantActionToolNames.PrepareRejectAppointment] = RejectAppointmentActionType,
+        [ClinicAssistantActionToolNames.PrepareCreateShift] = CreateShiftActionType,
+        [ClinicAssistantActionToolNames.PrepareEditShift] = EditShiftActionType,
+        [ClinicAssistantActionToolNames.PrepareCloseShift] = CloseShiftActionType,
+        [ClinicAssistantActionToolNames.PrepareCancelShift] = CancelShiftActionType,
+        [ClinicAssistantActionToolNames.PrepareArchiveShift] = ArchiveShiftActionType
     };
     public override AgentToolDefinition Definition { get; }
     private readonly string _actionType;
@@ -257,8 +257,8 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
     {
         ClinicAssistantActionToolNames.PrepareBookAppointment => "{\"type\":\"object\",\"properties\":{\"candidateToken\":{\"type\":\"string\"},\"shiftId\":{\"type\":\"string\"},\"date\":{\"type\":\"string\"}},\"required\":[\"candidateToken\",\"shiftId\",\"date\"],\"additionalProperties\":false}",
         ClinicAssistantActionToolNames.PrepareRescheduleAppointment => "{\"type\":\"object\",\"properties\":{\"reservationId\":{\"type\":\"string\"},\"targetShiftId\":{\"type\":\"string\"},\"targetDate\":{\"type\":\"string\"}},\"required\":[\"reservationId\",\"targetShiftId\",\"targetDate\"],\"additionalProperties\":false}",
-        "prepare_create_shift" => ShiftSchema(false),
-        "prepare_edit_shift" => ShiftSchema(true),
+        ClinicAssistantActionToolNames.PrepareCreateShift => ShiftSchema(false),
+        ClinicAssistantActionToolNames.PrepareEditShift => ShiftSchema(true),
         _ => "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"additionalProperties\":false}"
     };
     private static string ShiftSchema(bool edit) => $"{{\"type\":\"object\",\"properties\":{{\"shiftId\":{{\"type\":\"string\"}},\"visibility\":{{\"type\":\"string\"}},\"dayOfWeek\":{{\"type\":\"string\"}},\"startTime\":{{\"type\":\"string\"}},\"endTime\":{{\"type\":\"string\"}},\"timeZone\":{{\"type\":\"string\"}},\"totalSeats\":{{\"type\":\"integer\"}},\"serviceProviderId\":{{\"type\":\"string\"}},\"serviceId\":{{\"type\":\"string\"}},\"bookingOpensBefore\":{{\"type\":\"integer\"}},\"bookingCloseBefore\":{{\"type\":\"integer\"}}}},\"required\":[{(edit ? "\"shiftId\"," : "")}\"visibility\",\"dayOfWeek\",\"startTime\",\"endTime\",\"timeZone\",\"totalSeats\"],\"additionalProperties\":false}}";
@@ -273,12 +273,12 @@ public sealed class PrepareScheduleActionTool : OperationsTool, IAssistantPrepar
             BookAppointmentActionType => await Scheduling.PrepareBookAppointmentAsync(s, new(Guid(a,"shiftId"), Date(a,"date"), patient!.PatientId.ToString("D")), cancellationToken),
             RescheduleAppointmentActionType => await Scheduling.PrepareRescheduleAppointmentAsync(s, new(Guid(a,"reservationId"),Guid(a,"targetShiftId"),Date(a,"targetDate")), cancellationToken),
             CancelAppointmentActionType => await Scheduling.PrepareCancelAppointmentAsync(s, Guid(a, IdProperty), cancellationToken),
-            "reject_appointment" => await Scheduling.PrepareRejectAppointmentAsync(s, Guid(a,"id"), cancellationToken),
-            "create_shift" => await Scheduling.PrepareCreateShiftAsync(s, Shift(a,false), cancellationToken),
-            "edit_shift" => await Scheduling.PrepareEditShiftAsync(s, Shift(a,true), cancellationToken),
-            "close_shift" => await Scheduling.PrepareCloseShiftAsync(s, Guid(a,"id"), cancellationToken),
-            "cancel_shift" => await Scheduling.PrepareCancelShiftAsync(s, Guid(a,"id"), cancellationToken),
-            "archive_shift" => await Scheduling.PrepareArchiveShiftAsync(s, Guid(a,"id"), cancellationToken),
+            RejectAppointmentActionType => await Scheduling.PrepareRejectAppointmentAsync(s, Guid(a,"id"), cancellationToken),
+            CreateShiftActionType => await Scheduling.PrepareCreateShiftAsync(s, Shift(a,false), cancellationToken),
+            EditShiftActionType => await Scheduling.PrepareEditShiftAsync(s, Shift(a,true), cancellationToken),
+            CloseShiftActionType => await Scheduling.PrepareCloseShiftAsync(s, Guid(a,"id"), cancellationToken),
+            CancelShiftActionType => await Scheduling.PrepareCancelShiftAsync(s, Guid(a,"id"), cancellationToken),
+            ArchiveShiftActionType => await Scheduling.PrepareArchiveShiftAsync(s, Guid(a,"id"), cancellationToken),
             _ => throw new InvalidOperationException("Unsupported schedule action.")
         };
         return new AgentToolResult(

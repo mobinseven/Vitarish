@@ -143,7 +143,7 @@ namespace Vitarish.Clinic.Infrastructure.Extensions
             _ = services.AddSingleton<IReminderSourceDefinition, AppointmentReminderSourceDefinition>();
             _ = services.AddSingleton<IReminderSourceDefinition, SeaReminderSourceDefinition>();
             _ = services.AddTransient<IAssistantCapability, SeaManagementAgentCapability>();
-            foreach (string toolName in new[] { ClinicAssistantActionToolNames.PrepareBookAppointment, ClinicAssistantActionToolNames.PrepareRescheduleAppointment, OperationsActionReview.PrepareCancelAppointmentToolName, "prepare_reject_appointment", "prepare_create_shift", "prepare_edit_shift", "prepare_close_shift", "prepare_cancel_shift", "prepare_archive_shift" })
+            foreach (string toolName in new[] { ClinicAssistantActionToolNames.PrepareBookAppointment, ClinicAssistantActionToolNames.PrepareRescheduleAppointment, OperationsActionReview.PrepareCancelAppointmentToolName, ClinicAssistantActionToolNames.PrepareRejectAppointment, ClinicAssistantActionToolNames.PrepareCreateShift, ClinicAssistantActionToolNames.PrepareEditShift, ClinicAssistantActionToolNames.PrepareCloseShift, ClinicAssistantActionToolNames.PrepareCancelShift, ClinicAssistantActionToolNames.PrepareArchiveShift })
             {
                 string capturedName = toolName;
                 _ = services.AddTransient<IClinicOperationsAgentTool>(provider =>

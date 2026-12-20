@@ -3,6 +3,7 @@ using Vitarish.Appointments.Application.AgentCapabilities;
 using Vitarish.Clinic.Application.Assistant;
 using Vitarish.Clinic.Application.Assistant.Actions;
 using Vitarish.Clinic.Application.Assistant.Operations;
+using static Vitarish.Clinic.Application.Assistant.Operations.OperationsActionReview;
 
 namespace Vitarish.Clinic.Infrastructure.Assistant.Actions;
 
@@ -11,18 +12,18 @@ public sealed class OperationsAssistantActionCommitter(IAppointmentSchedulingAge
 {
     private static readonly IReadOnlyDictionary<string, AgentSchedulingOperation> Operations = new Dictionary<string, AgentSchedulingOperation>(StringComparer.Ordinal)
     {
-        ["book_appointment"] = AgentSchedulingOperation.BookAppointment,
-        ["reschedule_appointment"] = AgentSchedulingOperation.RescheduleAppointment,
+        [BookAppointmentActionType] = AgentSchedulingOperation.BookAppointment,
+        [RescheduleAppointmentActionType] = AgentSchedulingOperation.RescheduleAppointment,
         [OperationsActionReview.CancelAppointmentActionType] = AgentSchedulingOperation.CancelAppointment,
-        ["reject_appointment"] = AgentSchedulingOperation.RejectAppointment,
-        ["create_shift"] = AgentSchedulingOperation.CreateShift,
-        ["edit_shift"] = AgentSchedulingOperation.EditShift,
-        ["close_shift"] = AgentSchedulingOperation.CloseShift,
-        ["cancel_shift"] = AgentSchedulingOperation.CancelShift,
-        ["archive_shift"] = AgentSchedulingOperation.ArchiveShift
+        [RejectAppointmentActionType] = AgentSchedulingOperation.RejectAppointment,
+        [CreateShiftActionType] = AgentSchedulingOperation.CreateShift,
+        [EditShiftActionType] = AgentSchedulingOperation.EditShift,
+        [CloseShiftActionType] = AgentSchedulingOperation.CloseShift,
+        [CancelShiftActionType] = AgentSchedulingOperation.CancelShift,
+        [ArchiveShiftActionType] = AgentSchedulingOperation.ArchiveShift
     };
     public string ActionType => "operations";
-    public string WorkflowKey => "appointments.operations";
+    public string WorkflowKey => AppointmentOperationsWorkflowKey;
     public IReadOnlySet<string> ActionTypes { get; } = Operations.Keys.ToHashSet(StringComparer.Ordinal);
     public async Task<AssistantActionCommitResult> CommitAsync(AssistantAction action, AssistantContext context, CancellationToken cancellationToken)
     {

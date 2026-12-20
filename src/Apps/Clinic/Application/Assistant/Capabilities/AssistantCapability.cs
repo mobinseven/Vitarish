@@ -24,9 +24,11 @@ public sealed class AppointmentsAssistantCapability(
     IReadOnlyCollection<AssistantActionPolicy>? actionPolicies = null) : AssistantCapability(
         [.. tools], actionPolicies ?? [AssistantActionPolicies.Prepare("create_appointment", "appointments", ["Appointments.Create"], toolNames: ["prepare_appointment"], retryClassification: AssistantActionRetryClassification.Retryable)])
 {
+    public const string ReadPermission = "Appointments.Read";
+
     public override string Name => "Appointments";
     public override string Description => "Review and prepare patient appointment operations.";
-    public override IReadOnlySet<string> RequiredPermissions { get; } = new HashSet<string>(StringComparer.Ordinal) { "Appointments.Read" };
+    public override IReadOnlySet<string> RequiredPermissions { get; } = new HashSet<string>(StringComparer.Ordinal) { ReadPermission };
 }
 
 public sealed class PrescriptionsAssistantCapability(

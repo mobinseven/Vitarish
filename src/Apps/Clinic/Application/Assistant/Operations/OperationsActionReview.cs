@@ -23,6 +23,13 @@ public sealed record OperationsActionReview(
     public const string BookAppointmentActionType = "book_appointment";
     public const string RescheduleAppointmentActionType = "reschedule_appointment";
     public const string CancelAppointmentActionType = "cancel_appointment";
+    public const string RejectAppointmentActionType = "reject_appointment";
+    public const string CreateShiftActionType = "create_shift";
+    public const string EditShiftActionType = "edit_shift";
+    public const string CloseShiftActionType = "close_shift";
+    public const string CancelShiftActionType = "cancel_shift";
+    public const string ArchiveShiftActionType = "archive_shift";
+    public const string AppointmentOperationsWorkflowKey = "appointments.operations";
     public const string PrepareCancelAppointmentToolName = "prepare_cancel_appointment";
 }
 
