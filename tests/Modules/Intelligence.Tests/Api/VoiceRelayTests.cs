@@ -96,6 +96,33 @@ public sealed class VoiceRelayTests
         Assert.Equal(trusted ? 1 : 0, clinic.Commits);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(VoiceProtocol.MaximumReviewCharacters + 1)]
+    public async Task Ineligible_reviews_leave_the_relay_open_without_a_challenge(int reviewLength)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        CancellationToken ct = timeout.Token;
+        using Pair browser = await Pair.CreateAsync(ct);
+        using Pair runtime = await Pair.CreateAsync(ct);
+        Clinic clinic = new(new string('a', reviewLength));
+        Task relay = Start(browser, runtime, clinic, ct);
+        await ReadyAsync(browser, runtime, ct);
+        await AskAsync(runtime, ct);
+
+        Assert.Equal(VoiceProtocol.Result, (await browser.ReadAsync(ct)).GetProperty("type").GetString());
+        JsonElement reply = await runtime.ReadAsync(ct);
+        Assert.Equal(VoiceProtocol.Reply, reply.GetProperty("type").GetString());
+        Assert.False(reply.GetProperty("review").GetBoolean());
+        await runtime.SendAsync(new { type = VoiceProtocol.Listening }, ct);
+        Assert.Equal(VoiceProtocol.Listening, (await browser.ReadAsync(ct)).GetProperty("type").GetString());
+
+        await browser.Client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+        await relay.WaitAsync(ct);
+        Assert.Equal(1, clinic.Questions);
+        Assert.Equal(0, clinic.Commits);
+    }
+
     private static Task Start(Pair browser, Pair runtime, Clinic clinic, CancellationToken ct) =>
         VoiceSocket.RelayAsync(browser.Server, runtime.Server, clinic, clinic.Owner,
             null, null, new VoicePilotOptions { SpokenConfirmation = true }, NullLogger.Instance, ct);
@@ -135,14 +162,14 @@ public sealed class VoiceRelayTests
             [VoiceProtocol.FreshApprovalProperty] = true
         }, ct);
 
-    private sealed class Clinic : IVoiceConversation
+    private sealed class Clinic(string review = "{}") : IVoiceConversation
     {
         public VoiceIdentity Owner { get; } = new("practice", "owner");
         public Exception? AccessFailure { get; set; }
         public int Authorizations { get; private set; }
         public int Questions { get; private set; }
         public int Commits { get; private set; }
-        private readonly VoiceProposal proposal = new(Guid.NewGuid(), "Review appointment", "{}", 1);
+        private readonly VoiceProposal proposal = new(Guid.NewGuid(), "Review appointment", review, 1);
 
         public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, CancellationToken ct)
         {

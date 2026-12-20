@@ -192,7 +192,7 @@ internal static class VoiceSocket
                                 if (proposal.Review.Length is > 0 and <= MaximumReviewCharacters)
                                     reviews.Enqueue(new VoiceConfirmation(proposal, message));
                             }
-                            await BeginReviewAsync();
+                            if (reviews.Count > 0) await BeginReviewAsync();
                         }
                         await SendAsync(runtime, new { type = Reply, answer = reply.Answer, review = pending is not null }, token);
                     }
