@@ -14,8 +14,12 @@ export function voiceUrl() {
 type Events = {
   phase: (phase: VoicePhase) => void;
   stream: (stream: MediaStream | null) => void;
-  caption: (text: string, append: boolean) => void;
-  result: (value: unknown, message: string, blocks: unknown) => void;
+  transcript: (text: string) => void;
+  caption: (text: string) => void;
+  speechEnded: (reason: "finished" | "interrupted") => void;
+  readback: (text: string, phrase: string) => void;
+  reviewUnavailable: () => void;
+  result: (value: unknown, blocks: unknown) => void;
   select: (position: number) => void;
   outcome: (accepted: boolean, actionId: string) => void;
   formatReview: (review: unknown) => string | undefined;
@@ -37,10 +41,6 @@ export class VoiceSession {
   private reviewDeadline?: number;
 
   constructor(private events: Events) {}
-
-  get isCapturing() {
-    return Boolean(this.stream && !this.closed && !this.muted && !this.reviewing);
-  }
 
   async start(patient?: string, deviceId?: string, conversation?: string) {
     this.events.phase("connecting");
@@ -98,7 +98,7 @@ export class VoiceSession {
   }
 
   private control(frame: Record<string, unknown>) {
-    if (frame.type === wire.Result && typeof frame.message === "string") this.events.result(frame.display, frame.message, frame.blocks);
+    if (frame.type === wire.Result && typeof frame.message === "string") this.events.result(frame.display, frame.blocks);
     if (this.muted && frame.type !== wire.Outcome) return;
     switch (frame.type) {
       case wire.Selection:
@@ -106,14 +106,17 @@ export class VoiceSession {
         break;
       case wire.Interrupted:
         this.flush();
-        this.events.caption("", false);
+        this.events.speechEnded("interrupted");
         this.events.phase("listening");
         break;
       case wire.Caption:
+        if (typeof frame.text === "string" && !this.reviewing) this.events.caption(frame.text);
+        break;
       case wire.Transcript:
-        if (typeof frame.text === "string" && !this.reviewing) this.events.caption(frame.text, frame.type === wire.Caption);
+        if (typeof frame.text === "string" && !this.reviewing) this.events.transcript(frame.text);
         break;
       case wire.Listening:
+        if (!this.reviewing) this.events.speechEnded("finished");
         if (!this.playing.size && !this.reviewing && this.stream) this.events.phase("listening");
         break;
       case wire.Thinking:
@@ -121,33 +124,38 @@ export class VoiceSession {
         break;
       case wire.Challenge: {
         this.flush();
+        const unavailable = () => {
+          this.mute(true);
+          this.events.reviewUnavailable();
+        };
         const language = frame.fa ? "fa" : "en";
         const voice = window.speechSynthesis?.getVoices().find(v => v.localService && v.lang.startsWith(language));
         if (!voice || typeof frame.phrase !== "string" || typeof frame.summary !== "string" ||
-            typeof frame.review !== "string" || frame.review.length > wire.MaximumReviewCharacters) return this.mute(true);
+            typeof frame.review !== "string" || frame.review.length > wire.MaximumReviewCharacters) return unavailable();
         let review: unknown;
         try { review = JSON.parse(frame.review); }
-        catch { return this.mute(true); }
+        catch { return unavailable(); }
         // Never play the exact approval phrase into the microphone. The user reads it from the review.
         let text: string | undefined;
         try { text = this.events.formatReview(review); }
-        catch { return this.mute(true); }
-        if (typeof text !== "string" || !text.trim()) return this.mute(true);
+        catch { return unavailable(); }
+        if (typeof text !== "string" || !text.trim()) return unavailable();
         const utterance = this.review = new SpeechSynthesisUtterance(text);
         this.reviewing = true;
-        this.events.caption(frame.phrase, false);
         this.events.phase("review");
         utterance.voice = voice;
         utterance.lang = voice.lang;
         utterance.onend = () => {
           if (this.closed || this.review !== utterance) return;
           this.review = undefined;
+          this.events.speechEnded("finished");
           this.socket?.send(JSON.stringify({ type: wire.Played }));
           this.reviewDeadline = window.setTimeout(() => this.mute(true), wire.ConfirmationSeconds * 1000);
         };
-        utterance.onerror = () => { if (this.review === utterance) this.mute(true); };
+        utterance.onerror = () => { if (this.review === utterance) unavailable(); };
+        this.events.readback(text, frame.phrase);
         try { window.speechSynthesis.speak(utterance); }
-        catch { this.mute(true); }
+        catch { unavailable(); }
         break;
       }
       case wire.Outcome:
@@ -193,7 +201,7 @@ export class VoiceSession {
   mute(muted: boolean) {
     if (this.closed || !this.stream) return;
     this.muted = muted;
-    if (muted) this.events.caption("", false);
+    if (muted) this.events.speechEnded("interrupted");
     this.stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
     this.flush();
     this.socket?.send(JSON.stringify({ type: muted ? wire.Mute : wire.Resume }));

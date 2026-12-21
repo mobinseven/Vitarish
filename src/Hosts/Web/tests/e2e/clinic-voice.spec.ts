@@ -232,7 +232,7 @@ test.describe("enabled clinic voice", () => {
     }
   });
 
-  test("Persian voice confirms a surgery and opens the saved record", async ({ page, context }, testInfo) => {
+  test("Persian voice confirms a surgery without leaving the voice conversation", async ({ page, context }, testInfo) => {
     const sharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
     const port = Number(process.env[twoHostE2eVoicePortEnvironmentKey]);
     const password = process.env[twoHostE2ePasswordEnvironmentKey];
@@ -313,6 +313,11 @@ test.describe("enabled clinic voice", () => {
         expect(readback).toContain(formatDateTime(scheduledAt, "fa", { timeZone: practiceTimeZone }));
         expect(readback).toContain(location);
         expect(readback).not.toContain(phrase);
+        const transcript = sheet.getByRole("region", { name: messages.voice.transcript });
+        await expect(transcript.getByRole("group", { name: messages.voice.assistantSpeaker }).last())
+          .toContainText(readback!);
+        await expect(transcript.getByRole("group", { name: messages.voice.userSpeaker }).last())
+          .toContainText(request);
         expect(await listSurgeries()).toHaveLength(0);
         await page.evaluate(() => window.voiceProof.finishReview());
         return phrase;
@@ -324,13 +329,13 @@ test.describe("enabled clinic voice", () => {
       expect(await listSurgeries()).toHaveLength(0);
       const phrase = await prepare();
       await runtime.speak(page, phrase);
-      await expect(page.getByRole("heading", { name: surgeryName, exact: true })).toBeVisible();
+      await expect(sheet.getByText(messages.voice.completed, { exact: true })).toBeVisible();
       const surgeries = await listSurgeries();
       expect(surgeries).toHaveLength(1);
       expect(surgeries[0]).toMatchObject({ name: surgeryName, catalogId: catalog.id, patientId: patient.id, location });
       expect(Date.parse(surgeries[0].scheduledAt)).toBe(Date.parse(scheduledAt));
-      await expect(page).toHaveURL(new URL(Routes.Clinic.Surgeries.Detail(surgeries[0].id), defaultClinicOrigin).href);
-      await expect(sheet).not.toBeVisible();
+      await expect(page).toHaveURL(new URL(Routes.Clinic.Assistant, defaultClinicOrigin).href);
+      await expect(sheet).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath("saved-surgery.png") });
     } finally {
       await context.close();

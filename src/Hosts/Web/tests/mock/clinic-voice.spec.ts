@@ -1,5 +1,6 @@
 import { ClinicAssistantMessageResponseKind } from "../../shared/clinic/src/api/generated/clinic/model/clinicAssistantMessageResponseKind";
 import { VoiceProtocol as wire } from "../../shared/intelligence/src/api/voiceProtocol";
+import { GuidedSurfaceBlockKindResponse } from "../../shared/intelligence/src/api/generated/intelligence/model/guidedSurfaceBlockKindResponse";
 import { expect, test } from "@playwright/test";
 import { Routes } from "../../apps/private-practice-owner/src/app/routes";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
@@ -10,23 +11,36 @@ import { describeSurgeryFlow } from "./surgerySteps";
 describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   test.skip(process.env[voicePilotEnvironmentKey] !== "true", "The voice pilot is disabled.");
   const labels = clinicMessageCatalogs[locale].clinic.voice;
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
-      const context = new AudioContext();
-      return context.createMediaStreamDestination().stream;
-    } });
-  });
-  let sendReply: () => void = () => { throw new Error("Missing voice socket"); };
+  const microphones = [
+    { deviceId: "sample-microphone", label: "Sample microphone" },
+    { deviceId: "alternate-microphone", label: "Alternate microphone" },
+  ];
+  await page.addInitScript(devices => {
+    Object.defineProperties(navigator.mediaDevices, {
+      enumerateDevices: { value: async () => devices.map(device => ({ ...device, kind: "audioinput", groupId: "" })) },
+      getUserMedia: { value: async (constraints: MediaStreamConstraints) => {
+        const requested = typeof constraints.audio === "object" ? constraints.audio.deviceId : undefined;
+        const deviceId = (typeof requested === "object" && !Array.isArray(requested) ? requested.exact : undefined) ?? devices[0].deviceId;
+        const context = new AudioContext();
+        const stream = context.createMediaStreamDestination().stream;
+        Object.defineProperty(stream.getAudioTracks()[0], "getSettings", { value: () => ({ deviceId }) });
+        return stream;
+      } },
+    });
+  }, microphones);
+  let send: (frame: Record<string, unknown>) => void = () => { throw new Error("Missing voice socket"); };
+  let disconnect: () => void = () => { throw new Error("Missing voice socket"); };
   const question = locale === "fa" ? "چه روزی وقت خالی داریم؟" : "Which day is free?";
   const answer = locale === "fa" ? "دوشنبه وقت خالی داریم." : "Monday is free.";
+  const followup = locale === "fa" ? "ساعت چند؟" : "What time?";
+  const partial = locale === "fa" ? "ساعت ۱۰:۳۰…" : "At 10:30…";
+  const rewritten = "Rewritten request omitted from the transcript";
+  const toolResult = "Tool result omitted from the transcript";
   const starts: Array<string | undefined> = [];
   let audioFrames = 0;
   await page.routeWebSocket(`**${wire.RouteSuffix}`, socket => {
-    sendReply = () => socket.send(JSON.stringify({
-      type: wire.Result, message: question, blocks: [],
-      display: { agentRunId: crypto.randomUUID(), conversationId: crypto.randomUUID(), actions: [],
-        messages: [{ kind: ClinicAssistantMessageResponseKind.AssistantMessage, content: answer }] },
-    }));
+    send = frame => socket.send(JSON.stringify(frame));
+    disconnect = () => socket.close();
     socket.onMessage(message => {
       if (typeof message !== "string") {
         audioFrames++;
@@ -62,14 +76,68 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   await expect(sheet).toBeHidden();
   await expect(launcher).toBeFocused();
   await capture("minimized");
-  sendReply();
-  await expect(page.getByText(answer, { exact: true })).toBeVisible();
+  const sendSpeech = (type: typeof wire.Transcript | typeof wire.Caption, text: string) => send({ type, text });
+  sendSpeech(wire.Transcript, question);
+  send({ type: wire.Result, message: rewritten, blocks: [], display: {
+    agentRunId: crypto.randomUUID(), conversationId: crypto.randomUUID(), actions: [],
+    messages: [{ kind: ClinicAssistantMessageResponseKind.AssistantMessage, content: toolResult }],
+  } });
+  sendSpeech(wire.Caption, answer.slice(0, 8));
+  sendSpeech(wire.Caption, answer.slice(8));
+  send({ type: wire.Listening });
   await expect(sheet).toBeHidden();
   await control(labels.mute).click();
   await expect(page.getByText(labels.muted, { exact: true })).toBeVisible();
   await control(labels.unmute).click();
   await launcher.click();
-  await expect(sheet).toBeVisible();
+  const transcript = sheet.getByRole("region", { name: labels.transcript });
+  const userRows = transcript.getByRole("group", { name: labels.userSpeaker });
+  const assistantRows = transcript.getByRole("group", { name: labels.assistantSpeaker });
+  await expect(userRows).toHaveText([labels.userSpeaker + question]);
+  await expect(assistantRows).toHaveText([labels.assistantSpeaker + answer]);
+  await expect(page.getByText(rewritten, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(toolResult, { exact: true })).toHaveCount(0);
+  await capture("transcript");
+  sendSpeech(wire.Transcript, followup);
+  sendSpeech(wire.Caption, partial);
+  send({ type: wire.Interrupted });
+  await expect(userRows).toHaveText([labels.userSpeaker + question, labels.userSpeaker + followup]);
+  await expect(assistantRows).toHaveText([
+    labels.assistantSpeaker + answer, labels.assistantSpeaker + partial + labels.interrupted,
+  ]);
+  for (let index = 0; index < 18; index++) {
+    sendSpeech(wire.Transcript, followup);
+    sendSpeech(wire.Caption, answer.repeat(3));
+    send({ type: wire.Listening });
+  }
+  await expect.poll(() => transcript.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(5);
+  await transcript.focus();
+  await page.keyboard.press("Home");
+  await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBe(0);
+  sendSpeech(wire.Transcript, followup);
+  sendSpeech(wire.Caption, partial);
+  await expect(assistantRows.last()).toContainText(partial);
+  await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBe(0);
+  await expect(control(labels.stop)).toBeInViewport();
+  await capture("reading-history");
+  await control(clinicMessageCatalogs[locale].clinic.assistantWorkspace.latest).click();
+  await expect(assistantRows.last()).toBeInViewport();
+
+  const candidateName = "Synthetic candidate";
+  const actionSummary = "Synthetic action";
+  send({ type: wire.Result, message: rewritten, display: {
+    agentRunId: crypto.randomUUID(), conversationId: crypto.randomUUID(), messages: [],
+    actions: [{ id: crypto.randomUUID(), summary: actionSummary }],
+    candidates: [{ candidateToken: "synthetic-token", displayName: candidateName }],
+  }, blocks: [{ kind: GuidedSurfaceBlockKindResponse.Surface, surface: { components: [] } }] });
+  await expect(sheet.getByText(labels.screenReview, { exact: true })).toBeVisible();
+  await expect(sheet.getByText(candidateName, { exact: true })).toHaveCount(0);
+  await expect(sheet.getByText(actionSummary, { exact: true })).toHaveCount(0);
+  await expect(sheet.getByRole("textbox")).toHaveCount(0);
+  send({ type: wire.Selection, position: 1 });
+  await expect(sheet.getByText(labels.muted, { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(Routes.Clinic.Assistant);
+  await control(labels.unmute).click();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   expect(starts).toEqual([undefined]);
@@ -130,5 +198,18 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   await control(labels.start).click();
   await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
   expect(starts).toHaveLength(6);
+  disconnect();
+  await expect(sheet.getByText(labels.failed, { exact: true })).toBeVisible();
+  await control(labels.start).click();
+  await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
+  expect(starts).toHaveLength(7);
+  sendSpeech(wire.Transcript, followup);
+  await expect(userRows).toHaveText([labels.userSpeaker + followup]);
+  await control(labels.microphone).click();
+  await page.getByRole("option", { name: microphones[1].label }).click();
+  await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
+  expect(starts).toHaveLength(8);
+  await expect(userRows).toHaveText([labels.userSpeaker + followup]);
   await control(labels.stop).click();
+  await expect(sheet).toBeHidden();
 }]);
