@@ -77,6 +77,30 @@ public sealed class EfAgentConversationStoreTests
         keyed.Lease!.ProfileChanged.Should().BeTrue();
     }
 
+    [DockerFact]
+    public async Task Legacy_chat_and_isolated_voice_cannot_read_or_resume_each_others_conversations()
+    {
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        await using IntelligenceDbContext context = await CreateContextAsync(postgres.GetConnectionString());
+        EfAgentConversationStore store = new(context, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        AgentConversationScope voice = Scope with { StorageAgentKey = "voice-test-scope" };
+        var chatLease = (await store.AcquireAsync(null, Scope, Lease, default)).Lease!;
+        var voiceLease = (await store.AcquireAsync(null, voice, Lease, default)).Lease!;
+        await store.ReleaseAsync(chatLease, default);
+        await store.ReplaceHistoryAsync(voiceLease, voice, "[\"voice question\"]", RunAgentConversationHandler.HistoryFormat, default);
+
+        (await store.ListAsync(Scope, null, 10, default)).Select(item => item.Id).Should().Equal(chatLease.ConversationId);
+        (await store.ListAsync(voice, null, 10, default)).Select(item => item.Id).Should().Equal(voiceLease.ConversationId);
+        (await store.GetDisplayAsync(chatLease.ConversationId, voice, default)).Should().BeNull();
+        (await store.GetDisplayAsync(voiceLease.ConversationId, Scope, default)).Should().BeNull();
+        (await store.AcquireAsync(chatLease.ConversationId, voice, Lease, default)).Outcome.Should().Be(AgentConversationOutcome.NotFound);
+        (await store.AcquireAsync(voiceLease.ConversationId, Scope, Lease, default)).Outcome.Should().Be(AgentConversationOutcome.NotFound);
+        var resumed = await store.AcquireAsync(voiceLease.ConversationId, voice, Lease, default);
+        resumed.Outcome.Should().Be(AgentConversationOutcome.Succeeded);
+        resumed.Lease!.History.Should().Be("[\"voice question\"]");
+    }
+
     // Production enables the retrying execution strategy; the store must work under it.
     private static async Task<IntelligenceDbContext> CreateContextAsync(string connectionString)
     {

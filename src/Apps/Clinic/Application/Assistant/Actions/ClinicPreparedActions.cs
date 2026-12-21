@@ -16,7 +16,7 @@ public sealed class ClinicPreparedActionApp(
     AppointmentActionReviewProjector? appointmentReviews = null) : IPreparedActionApp
 {
     public PreparedActionCaller Caller { get; } = new(
-        AssistantSubjects.CanonicalAgentKey(context),
+        AssistantSubjects.ChannelAgentKey(context),
         context.PracticeId,
         context.SubjectKind,
         AssistantSubjects.SubjectId(context),
@@ -74,7 +74,7 @@ public static class ClinicPreparedActionMapping
         int policyRevision) =>
         new(
             prepared.OwningId,
-            AssistantSubjects.CanonicalAgentKey(context),
+            AssistantSubjects.ChannelAgentKey(context),
             context.PracticeId,
             context.SubjectKind,
             AssistantSubjects.SubjectId(context),

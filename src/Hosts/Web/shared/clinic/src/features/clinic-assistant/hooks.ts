@@ -2,7 +2,7 @@
 
 import { refreshConfirmedAction } from "./actionEffects";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { VoiceWorkspaceContext } from "./voiceContext";
+import { PatientChatHistoryContext } from "./PatientChatHistory";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   emptyGuidedSurface,
@@ -110,13 +110,13 @@ const operationsAssistantActionKey = (actionId: string) =>
 export const operationsAssistantActionQueryKey = operationsAssistantActionKey;
 
 export function useAssistantConversation(patientId: string, isOpen: boolean) {
-  const voice = useContext(VoiceWorkspaceContext);
-  const previous = voice?.patientConversation.current;
-  const remember = useCallback((id: string | null) => {
-    if (!voice || !patientId) return;
-    if (id) voice.patientConversation.current = { patient: patientId, id };
-    else if (voice.patientConversation.current?.patient === patientId) voice.patientConversation.current = null;
-  }, [voice, patientId]);
+  const history = useContext(PatientChatHistoryContext);
+  const previous = history?.current;
+  const remember = useCallback((conversationId: string | null) => {
+    if (!history || !patientId) return;
+    if (conversationId) history.current = { patientId, conversationId };
+    else if (history.current?.patientId === patientId) history.current = null;
+  }, [history, patientId]);
   const runTurn = useCallback(
     async (message: string, conversationId: string | null, signal: AbortSignal) => {
       const response = await intelligenceRunAgentConversation({
@@ -141,9 +141,9 @@ export function useAssistantConversation(patientId: string, isOpen: boolean) {
   );
   return useConversationController({
     ownerKey: patientId,
-    initialConversationId: previous?.patient === patientId ? previous.id : null,
+    initialConversationId: previous?.patientId === patientId ? previous.conversationId : null,
     onConversationIdChange: remember,
-    resetOnClose: !voice,
+    resetOnClose: !history,
     isOpen,
     run: runTurn,
     deleteConversation,
@@ -200,23 +200,6 @@ export function useOperationsAssistantConversation(isOpen: boolean) {
   });
 }
 
-const voiceListeners = new Map<string, (message: string, result: ClinicAssistantReply) => void>();
-
-export function publishVoiceReply(userId: string, message: string, result: ClinicAssistantReply) {
-  const key = operationsSurfaceMemoryKey(userId);
-  writeOperationsConversationId(result.conversationId);
-  const listener = voiceListeners.get(key);
-  if (listener) return listener(message, result);
-  const previous = surfaceMemory.get(key) ?? emptySnapshot;
-  surfaceMemory.set(key, {
-    messages: [...previous.messages, userMessage(message), ...result.messages],
-    lastMessage: message,
-    actionIds: [...previous.actionIds, ...result.actions.map(action => action.id)],
-    actionGroups: [...previous.actionGroups, ...(result.guidedSurface?.actionGroups ?? [])],
-    surface: result.guidedSurface ?? emptyGuidedSurface,
-  });
-}
-
 export function readOperationsConversationId(): string | null {
   try {
     return typeof window === "undefined" ? null : window.sessionStorage.getItem(operationsConversationStorageKey);
@@ -240,9 +223,7 @@ export function useClinicAssistantConversationSurface(
   scopeKey: string,
   /** Keeps what the surface shows in memory under this key, so another mount in the same tab shows it again. */
   memoryKey?: string,
-  voicePatient?: string,
 ) {
-  const voice = useContext(VoiceWorkspaceContext);
   const identity = `${scopeKey}|${memoryKey ?? ""}`;
   const [initial] = useState(() => (memoryKey && surfaceMemory.get(memoryKey)) || emptySnapshot);
   const [messages, setMessages] = useState<ClinicAssistantChatMessage[]>(initial.messages);
@@ -315,28 +296,8 @@ export function useClinicAssistantConversationSurface(
     [],
   );
 
-  useEffect(() => {
-    const receive = (message: string, result: ClinicAssistantReply) => {
-      conversation.continueWith?.(result.conversationId);
-      setMessages(previous => [...previous, userMessage(message)]);
-      setLastMessage(message);
-      appendResult(result, scopeKey, message, requestSequence.current);
-    };
-    if (voicePatient && voice) {
-      const receivePatient = (id: string, message: string, result: ClinicAssistantReply) => {
-        if (id === voicePatient) receive(message, result);
-      };
-      voice.patientReply.current = receivePatient;
-      return () => { if (voice.patientReply.current === receivePatient) voice.patientReply.current = null; };
-    }
-    if (!voice || !memoryKey || scopeKey !== practiceSubject) return;
-    voiceListeners.set(memoryKey, receive);
-    return () => { if (voiceListeners.get(memoryKey) === receive) voiceListeners.delete(memoryKey); };
-  }, [appendResult, conversation, memoryKey, scopeKey, voice, voicePatient]);
-
   const submit = useCallback(
     async (message: string, contextualMessage = message, target?: { id: string; date?: string; label?: string }) => {
-      voice?.end();
       const submittedScope = activeScope.current;
       const requestId = requestSequence.current + 1;
       requestSequence.current = requestId;
@@ -354,7 +315,7 @@ export function useClinicAssistantConversationSurface(
       const selection: [string, string?] | [] = target ? target.date ? [target.id, target.date] : [target.id] : [];
       appendResult(await conversation.submit(contextualMessage, ...selection), submittedScope, message, requestId);
     },
-    [appendResult, conversation, surface.surfaces, voice],
+    [appendResult, conversation, surface.surfaces],
   );
 
   const retry = useCallback(async () => {
@@ -384,7 +345,6 @@ export function useClinicAssistantConversationSurface(
     setCandidatePresentation(null);
   }, []);
   const deleteCurrent = useCallback(async () => {
-    voice?.end();
     requestSequence.current += 1;
     await conversation.deleteCurrent();
     setMessages([]);
@@ -393,7 +353,7 @@ export function useClinicAssistantConversationSurface(
     setSurface(emptyGuidedSurface);
     setLastMessage("");
     setCandidatePresentation(null);
-  }, [conversation, voice]);
+  }, [conversation]);
 
   return {
     messages,

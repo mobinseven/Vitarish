@@ -51,7 +51,7 @@ public sealed class EfAgentConversationStore(
                 Id = Guid.CreateVersion7(),
                 TenantId = scope.TenantId,
                 CreatingUserId = scope.CreatingUserId,
-                AgentKey = scope.AgentKey,
+                AgentKey = scope.PersistenceAgentKey,
                 SubjectKind = scope.SubjectKind,
                 SubjectId = scope.SubjectId,
                 HistoryFormat = RunAgentConversationHandler.HistoryFormat,
@@ -301,7 +301,7 @@ public sealed class EfAgentConversationStore(
         dbContext.AgentConversations.Where(conversation =>
             conversation.TenantId == scope.TenantId &&
             conversation.CreatingUserId == scope.CreatingUserId &&
-            conversation.AgentKey == scope.AgentKey &&
+            conversation.AgentKey == scope.PersistenceAgentKey &&
             conversation.SubjectKind == scope.SubjectKind &&
             conversation.SubjectId == scope.SubjectId);
 }

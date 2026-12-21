@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocket as BrowserSocket } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { parseZonedDateTime, today } from "@internationalized/date";
 import { Routes } from "../../apps/private-practice-owner/src/app/routes";
@@ -33,6 +33,7 @@ import { callApi, sourceEnumOrdinal, sourceStringConstant } from "./clinicProofA
 import { installVoiceDevices, startVoiceProvider } from "./voiceProvider";
 
 const voiceOwnerIp = "198.51.100.217";
+const assistantMessageKind = ClinicAssistantMessageResponseKind.AssistantMessage.replace(/^./u, first => first.toLowerCase());
 const approvalPhrasePattern = /^تأیید درخواست [0-9]{4}$/u;
 const voicePath = generatedOperationPath(intelligenceRunAgentConversation) + VoiceProtocol.RouteSuffix;
 const locale = process.env[twoHostE2eLocaleEnvironmentKey] === "fa" ? "fa" : "en";
@@ -88,6 +89,97 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 test.describe("enabled clinic voice", () => {
   test.skip(!voiceEnabled, "Run this case in a separate two-host invocation with the isolated pilot enabled.");
   test.use({ locale: "fa-IR", timezoneId: practiceTimeZone });
+
+  test("Chat and Voice reject each other's handles and Voice resumes after a dropped transport", async ({ page, context }) => {
+    const sharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
+    const port = Number(process.env[twoHostE2eVoicePortEnvironmentKey]);
+    const password = process.env[twoHostE2ePasswordEnvironmentKey];
+    const owner = process.env[twoHostE2eOwnerUsernameEnvironmentKey];
+    if (!owner || !password || !sharedSecret || !Number.isInteger(port)) throw new Error("Run through the two-host runner.");
+
+    await installVoiceDevices(page);
+    await page.setExtraHTTPHeaders({ [forwardedForHeaderName]: "198.51.100.218" });
+    await signInToClinic(page, owner, password);
+    await context.addCookies([{ name: localeCookieName, value: "fa", url: defaultClinicOrigin }]);
+    await page.goto(Routes.Clinic.Assistant);
+    const subjectSource = "src/Apps/Clinic/Application/Assistant/AssistantSubjects.cs";
+    const subjectKind = sourceStringConstant(subjectSource, "PracticeKind");
+    const agentKey = sourceStringConstant(subjectSource, "OperationsAgentKey");
+    const script = (content: string) => scriptPrefix + JSON.stringify({
+      result: { messages: [{ kind: assistantMessageKind, content }], actions: [] },
+    });
+    const chatRequest = { agentKey, subjectKind, subjectId: subjectKind, message: script("پاسخ آزمایشی گفتگو") };
+    const chat = await post(page, intelligenceRunAgentConversation, chatRequest) as { conversationId: string };
+
+    const denied = await page.evaluate(({ path, protocol, start, conversation }) => new Promise<number>(resolve => {
+      const socket = new WebSocket(new URL(path, location.href), protocol);
+      socket.onopen = () => socket.send(JSON.stringify({ type: start, conversation }));
+      socket.onclose = event => resolve(event.code);
+    }), { path: voicePath, protocol: VoiceProtocol.BrowserVersion, start: VoiceProtocol.Start, conversation: chat.conversationId });
+    expect(denied).toBe(1008);
+
+    const messages = clinicMessageCatalogs.fa.clinic.voice;
+    const runtime = await startVoiceProvider(port, sharedSecret);
+    try {
+      const launcher = page.getByRole("button", { name: messages.expand, exact: true })
+        .or(page.getByRole("row", { name: messages.expand, exact: true })).filter({ visible: true }).first();
+      await launcher.press("Enter");
+      const sheet = page.getByRole("dialog", { name: messages.idle });
+      const openSocket = async (label: string) => {
+        const opening = page.waitForEvent("websocket", socket => new URL(socket.url()).pathname === voicePath);
+        await sheet.getByRole("button", { name: label, exact: true }).click();
+        await expect(sheet.getByText(messages.listening, { exact: true })).toBeVisible();
+        return await opening;
+      };
+      const turn = async (socket: BrowserSocket, spoken: string, answer: string) => {
+        const received = socket.waitForEvent("framereceived", {
+          predicate: ({ payload }) => typeof payload === "string" && JSON.parse(payload).type === VoiceProtocol.Turn,
+        });
+        await runtime.speak(page, spoken, script(answer));
+        const frame = JSON.parse(String((await received).payload));
+        expect(Object.keys(frame).sort()).toEqual(["actions", "conversationId", "requiresChat", "type"]);
+        return frame.conversationId as string;
+      };
+
+      const socket = await openSocket(messages.start);
+      const question = "چه روزی وقت خالی داریم؟";
+      const voiceId = await turn(socket, question, "دوشنبه وقت خالی داریم.");
+      expect(Boolean(voiceId && voiceId !== chat.conversationId)).toBe(true);
+      const transcript = sheet.getByRole("region", { name: messages.transcript });
+      await expect(transcript.getByText(question, { exact: true })).toBeVisible();
+      await sheet.getByRole("button", { name: messages.minimize, exact: true }).click();
+      await expect(sheet).toBeHidden();
+      await launcher.press("Enter");
+      await expect(transcript.getByText(question, { exact: true })).toBeVisible();
+
+      runtime.dropRelay();
+      await expect(sheet.getByText(messages.failed, { exact: true })).toBeVisible();
+      const reconnected = await openSocket(messages.reconnect);
+      const followup = "ساعت چند؟";
+      const resumed = await turn(reconnected, followup, "دوشنبه ساعت ده.");
+      expect(resumed === voiceId).toBe(true);
+      await expect(transcript.getByText(question, { exact: true })).toBeVisible();
+      await expect(transcript.getByText(followup, { exact: true })).toBeVisible();
+
+      await post(page, intelligenceRunAgentConversation, { ...chatRequest, conversationId: voiceId }, 404);
+      const continued = await post(page, intelligenceRunAgentConversation,
+        { ...chatRequest, conversationId: chat.conversationId }) as { conversationId: string };
+      expect(continued.conversationId === chat.conversationId).toBe(true);
+      await sheet.getByRole("button", { name: messages.stop, exact: true }).click();
+      await expect(sheet).toBeHidden();
+      const start = page.getByRole("button", { name: messages.start, exact: true })
+        .or(page.getByRole("row", { name: messages.start, exact: true })).filter({ visible: true }).first();
+      const freshSocket = page.waitForEvent("websocket", browserSocket => new URL(browserSocket.url()).pathname === voicePath);
+      await start.press("Enter");
+      await expect(sheet.getByText(messages.listening, { exact: true })).toBeVisible();
+      await expect(transcript).toHaveCount(0);
+      const fresh = await turn(await freshSocket, followup, "سؤال تازه");
+      expect(Boolean(fresh && fresh !== voiceId && fresh !== chat.conversationId)).toBe(true);
+    } finally {
+      await context.close();
+      await runtime.close();
+    }
+  });
 
   test("Persian microphone input books once and updates the already-open calendar", async ({ page, context }) => {
     const sharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
@@ -172,7 +264,7 @@ test.describe("enabled clinic voice", () => {
           } }],
           result: {
             messages: [{
-              kind: ClinicAssistantMessageResponseKind.AssistantMessage.replace(/^./u, first => first.toLowerCase()),
+              kind: assistantMessageKind,
               content: summary,
             }],
             actions: [],
@@ -299,7 +391,7 @@ test.describe("enabled clinic voice", () => {
         ],
         result: {
           messages: [{
-            kind: ClinicAssistantMessageResponseKind.AssistantMessage.replace(/^./u, first => first.toLowerCase()),
+            kind: assistantMessageKind,
             content: "پیشنهاد برنامه‌ریزی جراحی",
           }],
           actions: [],

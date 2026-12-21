@@ -3,8 +3,8 @@ import { surgeriesEnMessages } from "./surgeries";
 export const clinicEnMessages = {
   clinic: {
     voice: {
+      reconnect: "Reconnect voice",
       screenReview: "This request needs on-screen review. Continue in Chat.",
-      turnFailed: "Voice could not complete this request.",
       transcript: "Voice transcript",
       userSpeaker: "You",
       assistantSpeaker: "Darman",

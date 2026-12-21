@@ -4,14 +4,13 @@ import { refreshActionEffects } from "./actionEffects";
 import { MicSelector, VoiceVisualizer, Waveform } from "@heroui-pro/react";
 import { Sidebar, useSidebar } from "@heroui-pro/react/sidebar";
 import { Button, Sheet, Tooltip } from "@heroui/react";
-import { ClinicAssistantMessageResponseKind } from "../../api/generated/clinic/model/clinicAssistantMessageResponseKind";
-import { listenLocally, toGuidedSurface, VoiceSession, type GuidedSurfaceBlockResponse, type VoicePhase } from "@vitarish/intelligence";
+import { listenLocally, VoiceSession, type VoicePhase, type VoiceTurn } from "@vitarish/intelligence";
 import { FaIcon, voiceLauncherClassName } from "@vitarish/ui";
 import { VoiceWorkspaceContext, type VoiceWorkspace } from "./voiceContext";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePatientDetail } from "../../hooks/patients/usePatientDetail";
-import { clinicAssistantActionKey, operationsAssistantActionQueryKey, readOperationsConversationId, type ClinicAssistantReply } from "./hooks";
+import { clinicAssistantActionKey, operationsAssistantActionQueryKey } from "./hooks";
 import { clinicMessageCatalogs, formatList, formatNumber, getReactAriaLocale, useLocalizedText } from "../../localization";
 import { formatClinicVoiceReview } from "./voiceReview";
 import { VoiceTranscript, updateVoiceTranscript } from "./VoiceTranscript";
@@ -76,12 +75,10 @@ export function ClinicVoice({ patient: routePatient, children }: {
 }) {
   const [focus, setFocus] = useState<string>();
   const patient = routePatient ?? focus;
-  const patientConversation = useRef<VoiceWorkspace["patientConversation"]["current"]>(null);
-  const practiceConversation = useRef<string | undefined>(undefined);
-  const patientReply = useRef<VoiceWorkspace["patientReply"]["current"]>(null);
+  const conversation = useRef<string | undefined>(undefined);
   const { locale, t } = useLocalizedText();
   const queryClient = useQueryClient();
-  const currentReply = useRef<ClinicAssistantReply | undefined>(undefined);
+  const lastTurn = useRef<VoiceTurn | undefined>(undefined);
   const session = useRef<VoiceSession | null>(null);
   const scope = useRef(patient);
   const [phase, setPhase] = useState<VoicePhase>("idle");
@@ -94,7 +91,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [transcript, dispatchSpeech] = useReducer(updateVoiceTranscript, []);
   const [phrase, setPhrase] = useState<string>();
-  const [notice, setNotice] = useState<"completed" | "rejected" | "screenReview" | "turnFailed">();
+  const [notice, setNotice] = useState<"completed" | "rejected" | "screenReview">();
   const { data: detail } = usePatientDetail(expanded && patient ? patient : "");
   const active = phase !== "idle" && phase !== "failed";
   const label = t(`clinic.voice.${phase}`);
@@ -104,7 +101,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
     session.current?.close();
     session.current = null;
     setPhrase(undefined);
-    currentReply.current = undefined;
+    lastTurn.current = undefined;
     setNotice(undefined);
     setExpanded(false);
     setPhase("idle");
@@ -112,16 +109,14 @@ export function ClinicVoice({ patient: routePatient, children }: {
   }, []);
   const stop = useCallback(() => {
     closeSession();
+    conversation.current = undefined;
     dispatchSpeech({ type: "reset" });
   }, [closeSession]);
-  const workspace = useMemo<VoiceWorkspace>(() => ({
-    focus: setFocus, end: stop, patientConversation, patientReply,
-  }), [stop]);
+  const workspace = useMemo<VoiceWorkspace>(() => ({ focus: setFocus }), []);
 
   useLayoutEffect(() => {
     if (scope.current === patient) return;
     scope.current = patient;
-    if (patientConversation.current?.patient !== patient) patientConversation.current = null;
     const wasOpen = active || switching || expanded;
     const canListen = Boolean(stream && phase !== "review" && phase !== "muted");
     stop();
@@ -148,7 +143,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
   }, [stop]);
 
   const start = (device?: { id: string | null }) => {
-    if (device) {
+    if (device || phase === "failed") {
       closeSession();
       dispatchSpeech({ type: "interrupted" });
     } else stop();
@@ -159,7 +154,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
         if (state === "failed") {
           dispatchSpeech({ type: "interrupted" });
           setPhrase(undefined);
-          currentReply.current = undefined;
+          lastTurn.current = undefined;
         }
         setPhase(state);
         if (state === "review" || state === "failed") setExpanded(true);
@@ -204,19 +199,16 @@ export function ClinicVoice({ patient: routePatient, children }: {
           subject,
         }),
       }, detail?.name),
-      result: (value, blocks) => {
-        const response = value as ClinicAssistantReply;
-        if (!Array.isArray(response.actions) || !Array.isArray(response.messages)) throw new Error("Invalid clinic response");
-        if (patient) patientConversation.current = { patient, id: response.conversationId };
-        else practiceConversation.current = response.conversationId;
-        currentReply.current = response;
-        const surface = toGuidedSurface(Array.isArray(blocks) ? blocks as GuidedSurfaceBlockResponse[] : []);
-        if (response.candidates?.length || response.actions.length || surface.surfaces.length || surface.nextAction) {
-          // A server challenge can replace this fallback with an eligible spoken review.
-          setNotice("screenReview");
-        } else if (response.messages.some(message => message.kind === ClinicAssistantMessageResponseKind.Failure)) {
-          setNotice("turnFailed");
-        }
+      turn: value => {
+        if (session.current !== next) return;
+        conversation.current = value.conversationId;
+        lastTurn.current = value;
+        if (value.requiresChat || value.actions.length) setNotice("screenReview");
+      },
+      scopeRejected: () => {
+        if (session.current !== next) return;
+        conversation.current = undefined;
+        dispatchSpeech({ type: "reset" });
       },
       select: () => {
         next.mute(true);
@@ -224,7 +216,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
         setExpanded(true);
       },
       outcome: (accepted, actionId) => {
-        const action = currentReply.current?.actions.find(item => item.id === actionId);
+        const action = lastTurn.current?.actions.find(item => item.id === actionId);
         if (accepted && action) void refreshActionEffects(queryClient, action.actionType);
         void queryClient.invalidateQueries({ queryKey: patient
           ? clinicAssistantActionKey(patient, actionId)
@@ -235,11 +227,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
       },
     });
     session.current = next;
-    const previous = patientConversation.current;
-    const conversation = patient
-      ? (previous?.patient === patient ? previous.id : undefined)
-      : practiceConversation.current ?? readOperationsConversationId() ?? undefined;
-    void next.start(patient, device?.id ?? undefined, conversation);
+    void next.start(patient, device?.id ?? undefined, conversation.current);
   };
 
   const startRef = useRef(start);
@@ -266,6 +254,8 @@ export function ClinicVoice({ patient: routePatient, children }: {
   const canStart = phase === "idle" && acknowledged.current !== null && !needsSwitch;
   const launchLabel = t(canStart ? "clinic.voice.start" : "clinic.voice.expand");
   const dismissLabel = t(active ? "clinic.voice.minimize" : "common.actions.close");
+  const hasSessionHistory = transcript.length > 0 || conversation.current !== undefined;
+  const startLabel = t(phase === "failed" && hasSessionHistory ? "clinic.voice.reconnect" : "clinic.voice.start");
   const open = () => {
     if (canStart) start();
     else setExpanded(true);
@@ -325,16 +315,17 @@ export function ClinicVoice({ patient: routePatient, children }: {
                 </MicSelector.Trigger>
                 <MicSelector.Popover><MicSelector.List /><MicSelector.Footer><MicSelector.LevelMeter /></MicSelector.Footer></MicSelector.Popover>
               </MicSelector>}
-              {active ? <Tooltip>
+              {(active || hasSessionHistory) && <Tooltip>
                 <Button variant="danger" onPress={stop}>
                   <FaIcon icon="stop" aria-hidden="true" />{t("clinic.voice.stop")}
                 </Button>
                 <Tooltip.Content>{t("clinic.voice.stop")}</Tooltip.Content>
-              </Tooltip> : <Tooltip>
-                <Button className="w-full" isDisabled={Boolean(patient && !detail?.name)} onPress={() => start()}>
-                  <FaIcon icon="microphone" aria-hidden="true" />{t("clinic.voice.start")}
+              </Tooltip>}
+              {!active && <Tooltip>
+                <Button className={hasSessionHistory ? undefined : "w-full"} isDisabled={Boolean(patient && !detail?.name)} onPress={() => start()}>
+                  <FaIcon icon="microphone" aria-hidden="true" />{startLabel}
                 </Button>
-                <Tooltip.Content>{t("clinic.voice.start")}</Tooltip.Content>
+                <Tooltip.Content>{startLabel}</Tooltip.Content>
               </Tooltip>}
             </Sheet.Footer>
           </Sheet.Dialog>

@@ -111,7 +111,6 @@ function Workspace({ userId, navigationControl, onNavigate, onOpenPatient }: Cli
     patientConversation,
     focus ? `patient:${focus.segmentId}` : "patient:none",
     focus ? patientSurfaceMemoryKey(userId, focus.segmentId) : undefined,
-    focus?.patientId,
   );
   const active = focus ? patient : operations;
   const activeConversation = focus ? patientConversation : operationsConversation;

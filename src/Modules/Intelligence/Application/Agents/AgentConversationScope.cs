@@ -7,7 +7,12 @@ public sealed record AgentConversationScope(
     string CreatingUserId,
     string AgentKey,
     string SubjectKind,
-    string SubjectId);
+    string SubjectId)
+{
+    // Storage may partition a trusted entry while runtime/tool routing retains its established key.
+    public string? StorageAgentKey { get; init; }
+    public string PersistenceAgentKey => StorageAgentKey ?? AgentKey;
+}
 
 public sealed record AgentConversationOwnerScope(
     string? TenantId = null,

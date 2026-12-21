@@ -14,7 +14,9 @@ namespace Vitarish.Clinic.Api.Assistant;
 public sealed class AssistantConversationEndpoint(
     IAssistantContextFactory contextFactory,
     IAssistantVoiceContextFactory voiceContextFactory,
-    ISender sender) : IAgentConversationEndpoint, IVoiceConversation
+    ISender sender,
+    IAgentConversationStore conversationStore,
+    TimeProvider timeProvider) : IAgentConversationEndpoint, IVoiceConversation
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     // The canonical and legacy practice operations routes share the rollout decision with operations help.
@@ -105,16 +107,18 @@ public sealed class AssistantConversationEndpoint(
             AssistantGuidedSurface.Blocks(result));
     }
 
-    private readonly VoiceAssistant voice = new(contextFactory, voiceContextFactory, sender);
+    private readonly VoiceAssistant voice = new(contextFactory, voiceContextFactory, sender, conversationStore, timeProvider);
 
-    public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, CancellationToken ct) =>
-        voice.AuthorizeAsync(patient, ct);
+    public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, string? conversation, CancellationToken ct) =>
+        voice.AuthorizeAsync(patient, conversation, ct);
 
     public async Task<VoiceReply> AskAsync(Guid? patient, string? conversation, string message, CancellationToken ct)
     {
         (AssistantResult result, VoiceProposal[] proposals) = await voice.AskAsync(patient, conversation, message, ct);
         return new(result.ConversationId, AssistantVoiceAnswer.Compose(result),
-            ToResponse(result), AssistantGuidedSurface.Blocks(result), proposals);
+            result.Actions.Select(action => new VoiceActionReference(action.ActionId, action.ActionType)).ToArray(),
+            result.Candidates?.Count > 0 || result.Surfaces.Count > 0 || result.NextAction is not null,
+            proposals);
     }
 
     public Task<bool> ConfirmAsync(Guid? patient, string conversation, VoiceProposal proposal, CancellationToken ct) =>

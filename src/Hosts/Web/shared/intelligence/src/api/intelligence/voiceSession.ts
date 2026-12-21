@@ -11,6 +11,14 @@ export function voiceUrl() {
   return audioSocketUrl(route, wire.RouteSuffix);
 }
 
+export type VoiceTurn = {
+  conversationId: string;
+  actions: { id: string; actionType: string }[];
+  requiresChat: boolean;
+};
+
+const policyViolation = 1008;
+
 type Events = {
   phase: (phase: VoicePhase) => void;
   stream: (stream: MediaStream | null) => void;
@@ -19,7 +27,8 @@ type Events = {
   speechEnded: (reason: "finished" | "interrupted") => void;
   readback: (text: string, phrase: string) => void;
   reviewUnavailable: () => void;
-  result: (value: unknown, blocks: unknown) => void;
+  turn: (turn: VoiceTurn) => void;
+  scopeRejected: () => void;
   select: (position: number) => void;
   outcome: (accepted: boolean, actionId: string) => void;
   formatReview: (review: unknown) => string | undefined;
@@ -51,11 +60,16 @@ export class VoiceSession {
       if (this.closed) return;
       await this.context.audioWorklet.addModule(`/${capture}.js`);
       if (this.closed) return;
-      const socket = this.socket = new WebSocket(voiceUrl(), wire.Version);
+      const socket = this.socket = new WebSocket(voiceUrl(), wire.BrowserVersion);
       socket.onopen = () => socket.send(JSON.stringify({ type: wire.Start, patient, conversation }));
       socket.binaryType = "arraybuffer";
       this.deadline = window.setTimeout(() => this.close(true), 20000);
-      socket.onclose = socket.onerror = () => this.close(true);
+      socket.onerror = () => this.close(true);
+      socket.onclose = ({ code }) => {
+        if (this.closed) return;
+        if (code === policyViolation) this.events.scopeRejected();
+        this.close(true);
+      };
       socket.onmessage = ({ data }) => {
         if (this.closed) return;
         try {
@@ -98,7 +112,13 @@ export class VoiceSession {
   }
 
   private control(frame: Record<string, unknown>) {
-    if (frame.type === wire.Result && typeof frame.message === "string") this.events.result(frame.display, frame.blocks);
+    if (frame.type === wire.Turn) {
+      if (typeof frame.conversationId !== "string" || !frame.conversationId ||
+          typeof frame.requiresChat !== "boolean" || !Array.isArray(frame.actions) ||
+          frame.actions.some(action => !action || typeof action.id !== "string" || typeof action.actionType !== "string"))
+        throw new Error("Invalid Voice turn");
+      this.events.turn({ conversationId: frame.conversationId, actions: frame.actions, requiresChat: frame.requiresChat });
+    }
     if (this.muted && frame.type !== wire.Outcome) return;
     switch (frame.type) {
       case wire.Selection:

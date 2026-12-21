@@ -3,8 +3,8 @@ import { surgeriesFaMessages } from "./surgeries";
 export const clinicFaMessages = {
   clinic: {
     voice: {
+      reconnect: "اتصال دوباره به دستیار صوتی",
       screenReview: "این درخواست نیاز به بررسی روی صفحه دارد. در گفتگو ادامه دهید.",
-      turnFailed: "انجام این درخواست در دستیار صوتی ممکن نشد.",
       transcript: "متن گفتگوی صوتی",
       userSpeaker: "شما",
       assistantSpeaker: "درمان",

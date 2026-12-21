@@ -199,6 +199,10 @@ for service in "${declared[@]}"; do
 done
 if ((${#attempted_apps[@]})); then
   compose pull "${attempted_apps[@]}"
+  if selected main && selected private-practice-owner; then
+    # Admit both Voice browser protocols before the new owner bundle can connect.
+    compose up -d --wait --wait-timeout 600 --no-deps --pull never main
+  fi
   compose up -d --wait --wait-timeout 600 --no-deps --pull never "${attempted_apps[@]}"
 fi
 

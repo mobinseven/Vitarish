@@ -101,6 +101,23 @@ public sealed class HttpAssistantVoiceContextFactoryTests
         sessions.VerifyAll();
     }
 
+    [Fact]
+    public async Task Reconnecting_does_not_reuse_an_earlier_authentication_decision()
+    {
+        Mock<IAssistantContextFactory> contexts = new(MockBehavior.Strict);
+        contexts.Setup(factory => factory.CreateOperationsAsync(ConversationId, default))
+            .ReturnsAsync(OperationsContext());
+        Mock<IAuthenticationSessionRegistry> sessions = new(MockBehavior.Strict);
+        sessions.SetupSequence(registry => registry.ValidatePassiveAsync(SessionId, OwnerId, PracticeId, default))
+            .ReturnsAsync(new AuthenticationSessionValidationResult(true))
+            .ReturnsAsync(new AuthenticationSessionValidationResult(false));
+        HttpAssistantVoiceContextFactory factory = Factory(contexts.Object, sessions.Object, Principal());
+
+        await factory.CreateVoiceOperationsAsync(ConversationId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => factory.CreateVoiceOperationsAsync(ConversationId));
+        contexts.Verify(item => item.CreateOperationsAsync(ConversationId, default), Times.Once);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

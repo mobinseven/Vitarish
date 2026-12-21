@@ -22,16 +22,18 @@ internal static class VoiceSocket
         AgentRuntimeOptions options = settings.CurrentValue;
         IVoiceConversation? clinic = providers.SingleOrDefault();
         string origin = http.Request.Headers.Origin.ToString();
+        IList<string> requested = http.WebSockets.WebSocketRequestedProtocols;
+        bool isolated = requested.Contains(BrowserVersion);
         if (!options.Voice.Enabled || clinic is null ||
             !options.Voice.AllowsOrigin(origin, http.Request.Host.Value) ||
-            !http.WebSockets.IsWebSocketRequest || !http.WebSockets.WebSocketRequestedProtocols.Contains(Contracts.VoiceProtocol.Version) ||
+            !http.WebSockets.IsWebSocketRequest || (!isolated && !requested.Contains(Contracts.VoiceProtocol.Version)) ||
             string.IsNullOrWhiteSpace(options.SharedSecret))
         {
             http.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
 
-        using WebSocket browser = await http.WebSockets.AcceptWebSocketAsync(Contracts.VoiceProtocol.Version);
+        using WebSocket browser = await http.WebSockets.AcceptWebSocketAsync(isolated ? BrowserVersion : Contracts.VoiceProtocol.Version);
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(ct);
         admission.CancelAfter(TimeSpan.FromSeconds(5));
         Guid? patient;
@@ -57,7 +59,7 @@ internal static class VoiceSocket
         }
         finally { Array.Clear(data); }
         VoiceIdentity identity;
-        try { identity = await clinic.AuthorizeAsync(patient, ct); }
+        try { identity = await clinic.AuthorizeAsync(patient, conversation, ct); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or KeyNotFoundException)
         {
             await browser.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, null, ct);
@@ -83,7 +85,12 @@ internal static class VoiceSocket
             connect.CancelAfter(TimeSpan.FromSeconds(12));
             await runtime.ConnectAsync(url.Uri, connect.Token);
             logger.LogInformation("Voice session opened");
-            await RelayAsync(browser, runtime, clinic, identity, patient, conversation, options.Voice, logger, lifetime.Token);
+            await RelayAsync(browser, runtime, clinic, identity, patient, conversation, options.Voice, logger, lifetime.Token, isolated);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            if (browser.State == WebSocketState.Open)
+                await browser.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, null, ct);
         }
         catch (OperationCanceledException) { logger.LogInformation("Voice session cancelled"); }
         catch (Exception ex)
@@ -99,7 +106,7 @@ internal static class VoiceSocket
     }
 
     internal static async Task RelayAsync(WebSocket browser, WebSocket runtime, IVoiceConversation clinic,
-        VoiceIdentity identity, Guid? patient, string? conversation, VoicePilotOptions options, ILogger logger, CancellationToken ct)
+        VoiceIdentity identity, Guid? patient, string? conversation, VoicePilotOptions options, ILogger logger, CancellationToken ct, bool isolated = false)
     {
         byte[] input = new byte[MaxFrame], output = new byte[MaxFrame];
         using var session = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -175,15 +182,23 @@ internal static class VoiceSocket
                     else if (type == Ask)
                     {
                         lastActivity = DateTimeOffset.UtcNow;
-                        if (++turns > 40 || muted || await clinic.AuthorizeAsync(patient, token) != identity) return;
+                        if (++turns > 40 || muted || await clinic.AuthorizeAsync(patient, null, token) != identity) return;
                         pending = null;
                         string message = root.GetProperty("message").GetString() ?? string.Empty;
                         if (message.Length is 0 or > 4000) return;
                         VoiceReply reply = await clinic.AskAsync(patient, conversation, message, token);
                         conversation = reply.ConversationId;
                         logger.LogInformation("Voice clinic turn completed");
-                        await SendAsync(browser, new { type = Result, message, reply.Display,
-                            blocks = reply.Blocks.Select(IntelligenceAgentConversationResultMapper.ToResponse) }, token);
+                        if (isolated)
+                            await SendAsync(browser, new { type = Turn, reply.ConversationId, reply.Actions, reply.RequiresChat }, token);
+                        else
+                            // The old reader still gets the metadata it needs to refresh confirmed records.
+                            await SendAsync(browser, new
+                            {
+                                type = Result,
+                                message = string.Empty,
+                                display = new { reply.ConversationId, reply.Actions, messages = Array.Empty<object>() }
+                            }, token);
                         reviews.Clear();
                         if (options.SpokenConfirmation && supportsFreshApproval && reply.Proposals.Count > 0)
                         {
@@ -205,7 +220,7 @@ internal static class VoiceSocket
                             pending = null;
                             string spoken = root.GetProperty("text").GetString() ?? string.Empty;
                             bool accepted = challenge.Accepts(spoken, DateTimeOffset.UtcNow) &&
-                                await clinic.AuthorizeAsync(patient, token) == identity &&
+                                await clinic.AuthorizeAsync(patient, null, token) == identity &&
                                 await clinic.ConfirmAsync(patient, conversation!, challenge.Proposal, token);
                             logger.LogInformation("Spoken confirmation completed: {Accepted}", accepted);
                             await SendAsync(browser, new { type = Outcome, accepted, actionId = challenge.Proposal.Id }, token);

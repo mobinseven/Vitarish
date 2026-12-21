@@ -9,6 +9,8 @@ public static class AssistantSubjects
     public const string PracticeKind = "practice";
     public const string PatientAgentKey = "clinic.assistant.patient";
     public const string OperationsAgentKey = "clinic.assistant.operations";
+    private const string PatientVoiceKey = "clinic.assistant.patient.voice";
+    private const string PracticeVoiceKey = "clinic.assistant.operations.voice";
     public const string LegacyPatientAgentKey = "clinic.patient";
     public const string LegacyOperationsAgentKey = "clinic.operations";
 
@@ -33,6 +35,10 @@ public static class AssistantSubjects
     public static string CanonicalAgentKey(AssistantContext context) =>
         context.SubjectKind == PracticeKind ? OperationsAgentKey : PatientAgentKey;
 
+    public static string ChannelAgentKey(AssistantContext context) => context.IsVoice
+        ? (context.SubjectKind == PracticeKind ? PracticeVoiceKey : PatientVoiceKey)
+        : CanonicalAgentKey(context);
+
     public static string SubjectId(AssistantContext context) =>
         context.SubjectKind == PracticeKind ? context.PracticeId : context.PatientId.ToString("D");
 
@@ -45,7 +51,10 @@ public static class AssistantSubjects
     /// conversation all use it, so a conversation is deletable under exactly the scope it was created with.
     /// </summary>
     public static AgentConversationScope ConversationScope(AssistantContext context) =>
-        new(context.PracticeId, context.AuthenticatedUserId, AgentKey(context), context.SubjectKind, SubjectId(context));
+        new(context.PracticeId, context.AuthenticatedUserId, AgentKey(context), context.SubjectKind, SubjectId(context))
+        {
+            StorageAgentKey = context.IsVoice ? ChannelAgentKey(context) : null
+        };
 
     /// <summary>
     /// The scope earlier releases stored practice conversations of the legacy operations entry under (the subject

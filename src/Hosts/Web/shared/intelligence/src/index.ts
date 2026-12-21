@@ -76,4 +76,4 @@ export { AgentTurnStreamError, IntelligenceErrorCodeValue, readAgentTurnFrames, 
 export type { AgentTurnFrame, AgentTurnStreamViolation } from "./api/intelligence/agentTurnFrames";
 
 export { listenLocally } from "./api/intelligence/localSpeech";
-export { VoiceSession, type VoicePhase } from "./api/intelligence/voiceSession";
+export { VoiceSession, type VoicePhase, type VoiceTurn } from "./api/intelligence/voiceSession";

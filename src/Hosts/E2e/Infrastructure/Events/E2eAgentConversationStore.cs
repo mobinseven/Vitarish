@@ -210,7 +210,7 @@ internal sealed class E2eAgentConversationStore(TimeProvider timeProvider) : IAg
                     Id = Guid.CreateVersion7(),
                     TenantId = scope.TenantId,
                     CreatingUserId = scope.CreatingUserId,
-                    AgentKey = scope.AgentKey,
+                    AgentKey = scope.PersistenceAgentKey,
                     SubjectKind = scope.SubjectKind,
                     SubjectId = scope.SubjectId,
                     HistoryFormat = RunAgentConversationHandler.HistoryFormat,
@@ -288,7 +288,7 @@ internal sealed class E2eAgentConversationStore(TimeProvider timeProvider) : IAg
     private static bool IsOwnedBy(Conversation entity, AgentConversationScope scope) =>
         entity.TenantId == scope.TenantId &&
         entity.CreatingUserId == scope.CreatingUserId &&
-        entity.AgentKey == scope.AgentKey &&
+        entity.AgentKey == scope.PersistenceAgentKey &&
         entity.SubjectKind == scope.SubjectKind &&
         entity.SubjectId == scope.SubjectId;
 
