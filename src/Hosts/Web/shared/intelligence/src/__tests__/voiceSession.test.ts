@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 async function setup(formatReview: (review: unknown) => string | undefined = () => undefined) {
-  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), result: vi.fn(), outcome: vi.fn(), select: vi.fn(), formatReview };
+  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), transcript: vi.fn(), speechEnded: vi.fn(), readback: vi.fn(), reviewUnavailable: vi.fn(), result: vi.fn(), outcome: vi.fn(), select: vi.fn(), formatReview };
   const track = { enabled: true, stop: vi.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const capture = vi.fn(async () => stream);
@@ -73,6 +73,26 @@ it("only captures after authorization, discards buffered speech on interruption 
   expect(socket.close).toHaveBeenCalledOnce();
 });
 
+it("delivers completed input and output chunks independently without replaying tool text", async () => {
+  const { events, receive } = await setup();
+  const question = "چه روزی وقت خالی داریم؟";
+  const followup = "ساعت چند؟";
+  const chunks = ["دوشنبه ", "ساعت ۱۰:۳۰"];
+  const display = { messages: [{ content: "Tool summary" }] };
+  receive(wire.Transcript, { text: question });
+  receive(wire.Result, { message: "Rewritten request", display });
+  for (const text of chunks) receive(wire.Caption, { text });
+  receive(wire.Interrupted);
+  receive(wire.Transcript, { text: followup });
+  receive(wire.Caption, { text: "ساعت ۱۱" });
+  receive(wire.Listening);
+
+  expect(events.transcript.mock.calls).toEqual([[question], [followup]]);
+  expect(events.caption.mock.calls).toEqual([...chunks.map(text => [text]), ["ساعت ۱۱"]]);
+  expect(events.speechEnded.mock.calls).toEqual([["interrupted"], ["finished"]]);
+  expect(events.result).toHaveBeenCalledExactlyOnceWith(display, undefined);
+});
+
 it("keeps the confirmation code out of audio and admits speech only after local read-back", async () => {
   const { session, track, port, receive, socket, events } = await setup(review =>
     typeof review === "object" && review !== null && "duration" in review ? `Appointment duration ${String(review.duration)} minutes.` : undefined,
@@ -88,7 +108,7 @@ it("keeps the confirmation code out of audio and admits speech only after local 
   const [utterance] = speak.mock.calls[0];
   expect(utterance.text).toContain("30");
   expect(utterance.text).not.toContain(phrase);
-  expect(events.caption).toHaveBeenLastCalledWith(phrase, false);
+  expect(events.readback).toHaveBeenCalledExactlyOnceWith(utterance.text, phrase);
   const data = new ArrayBuffer(4);
   port.onmessage({ data });
   expect(socket.send).not.toHaveBeenCalled();
@@ -117,7 +137,8 @@ it.each([
   expect(speak).not.toHaveBeenCalled();
   expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: wire.Played }));
   expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: wire.Mute }));
-  expect(events.caption).not.toHaveBeenCalledWith(expect.stringContaining("REDACTED-VOICE-SENTINEL"), false);
+  expect(events.readback).not.toHaveBeenCalled();
+  expect(events.reviewUnavailable).toHaveBeenCalledOnce();
   session.close();
 });
 

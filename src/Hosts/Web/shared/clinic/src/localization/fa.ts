@@ -3,7 +3,12 @@ import { surgeriesFaMessages } from "./surgeries";
 export const clinicFaMessages = {
   clinic: {
     voice: {
-      screenReview: "برای بررسی و تأیید درخواست از کارت روی صفحه استفاده کنید.",
+      screenReview: "این درخواست نیاز به بررسی روی صفحه دارد. در گفتگو ادامه دهید.",
+      turnFailed: "انجام این درخواست در دستیار صوتی ممکن نشد.",
+      transcript: "متن گفتگوی صوتی",
+      userSpeaker: "شما",
+      assistantSpeaker: "درمان",
+      interrupted: "قطع شد",
       idle: "دستیار صوتی",
       connecting: "در حال اتصال",
       listening: "در حال شنیدن",
@@ -30,7 +35,6 @@ export const clinicFaMessages = {
       switchPrompt: "در حال شنیدن روی همین دستگاه. برای ادامه بگویید «{phrase}».",
       completed: "درخواست انجام شد",
       rejected: "تأیید انجام نشد. وضعیت درخواست را بررسی کنید.",
-      surgeryNavigationError: "صفحهٔ جراحی باز نشد. وضعیت درخواست را همین‌جا بررسی کنید یا پرونده را در بخش جراحی‌ها پیدا کنید.",
       practice: "مطب",
       patient: "بیمار",
     },

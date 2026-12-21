@@ -5,24 +5,16 @@ import { MicSelector, VoiceVisualizer, Waveform } from "@heroui-pro/react";
 import { Sidebar, useSidebar } from "@heroui-pro/react/sidebar";
 import { Button, Sheet, Tooltip } from "@heroui/react";
 import { ClinicAssistantMessageResponseKind } from "../../api/generated/clinic/model/clinicAssistantMessageResponseKind";
-import { listenLocally, VoiceSession, toGuidedSurface, type GuidedSurfaceBlockResponse, type VoicePhase } from "@vitarish/intelligence";
+import { listenLocally, toGuidedSurface, VoiceSession, type GuidedSurfaceBlockResponse, type VoicePhase } from "@vitarish/intelligence";
 import { FaIcon, voiceLauncherClassName } from "@vitarish/ui";
 import { VoiceWorkspaceContext, type VoiceWorkspace } from "./voiceContext";
-import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { clinicGetAssistantAction, clinicGetPatientAssistantAction, clinicResolveClinicAssistantCandidate } from "../../api/generated/clinic/clinic";
-import { ClinicAssistantActionStatus } from "../../api/generated/clinic/model/clinicAssistantActionStatus";
-import type { ConfirmClinicAssistantActionResponse } from "../../api/generated/clinic/model/confirmClinicAssistantActionResponse";
-import { useAuthSession } from "@vitarish/auth";
-import { AssistantPresentedSurfaces, presentsPatientCandidates } from "./AssistantPresentedSurfaces";
+import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePatientDetail } from "../../hooks/patients/usePatientDetail";
-import { clinicAssistantActionKey, operationsAssistantActionQueryKey, publishVoiceReply, readOperationsConversationId, type ClinicAssistantReply } from "./hooks";
+import { clinicAssistantActionKey, operationsAssistantActionQueryKey, readOperationsConversationId, type ClinicAssistantReply } from "./hooks";
 import { clinicMessageCatalogs, formatList, formatNumber, getReactAriaLocale, useLocalizedText } from "../../localization";
-import { AssistantActionList, OperationsAssistantActionList } from "./AssistantActions";
-import { AssistantCandidateList } from "./AssistantCandidateList";
-import { asRecord, asText } from "./actionPayload";
-import { isSurgeryCreationAction } from "./surgeryActionTypes";
 import { formatClinicVoiceReview } from "./voiceReview";
+import { VoiceTranscript, updateVoiceTranscript } from "./VoiceTranscript";
 
 interface VoiceControls {
   launchLabel: string;
@@ -78,23 +70,20 @@ export function ClinicVoiceToolbar() {
   </>;
 }
 
-export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, children }: {
+export function ClinicVoice({ patient: routePatient, children }: {
   patient?: string;
-  openPatient: (id: string) => void;
-  openSurgery: (id: string) => void;
   children: ReactNode;
 }) {
   const [focus, setFocus] = useState<string>();
   const patient = routePatient ?? focus;
   const patientConversation = useRef<VoiceWorkspace["patientConversation"]["current"]>(null);
+  const practiceConversation = useRef<string | undefined>(undefined);
   const patientReply = useRef<VoiceWorkspace["patientReply"]["current"]>(null);
   const { locale, t } = useLocalizedText();
-  const { user } = useAuthSession();
   const queryClient = useQueryClient();
   const currentReply = useRef<ClinicAssistantReply | undefined>(undefined);
   const session = useRef<VoiceSession | null>(null);
   const scope = useRef(patient);
-  const voiceSelection = useRef<string | null>(null);
   const [phase, setPhase] = useState<VoicePhase>("idle");
   const acknowledged = useRef<{ patient?: string } | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -103,28 +92,28 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
   const cancelSwitch = useRef<(() => void) | null>(null);
   const [switching, setSwitching] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [caption, setCaption] = useState("");
-  const [reply, setReply] = useState<ClinicAssistantReply>();
-  const [selectionError, setSelectionError] = useState(false);
-  const [surgeryNavigationError, setSurgeryNavigationError] = useState(false);
+  const [transcript, dispatchSpeech] = useReducer(updateVoiceTranscript, []);
+  const [phrase, setPhrase] = useState<string>();
+  const [notice, setNotice] = useState<"completed" | "rejected" | "screenReview" | "turnFailed">();
   const { data: detail } = usePatientDetail(expanded && patient ? patient : "");
   const active = phase !== "idle" && phase !== "failed";
   const label = t(`clinic.voice.${phase}`);
-  const stop = useCallback(() => {
+  const closeSession = useCallback(() => {
     cancelSwitch.current?.();
     setAllowSpeech(false);
     session.current?.close();
     session.current = null;
-    voiceSelection.current = null;
-    setCaption("");
+    setPhrase(undefined);
     currentReply.current = undefined;
-    setReply(undefined);
+    setNotice(undefined);
     setExpanded(false);
     setPhase("idle");
-    setSelectionError(false);
-    setSurgeryNavigationError(false);
     setSwitching(false);
   }, []);
+  const stop = useCallback(() => {
+    closeSession();
+    dispatchSpeech({ type: "reset" });
+  }, [closeSession]);
   const workspace = useMemo<VoiceWorkspace>(() => ({
     focus: setFocus, end: stop, patientConversation, patientReply,
   }), [stop]);
@@ -134,8 +123,7 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
     scope.current = patient;
     if (patientConversation.current?.patient !== patient) patientConversation.current = null;
     const wasOpen = active || switching || expanded;
-    const canListen = Boolean(stream && phase !== "review" &&
-      (phase !== "muted" || voiceSelection.current === patient));
+    const canListen = Boolean(stream && phase !== "review" && phase !== "muted");
     stop();
     if (wasOpen) {
       setAllowSpeech(canListen);
@@ -147,7 +135,6 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
   useEffect(() => {
     const hide = () => {
       if (!document.hidden) return;
-      voiceSelection.current = null;
       session.current?.mute(true);
     };
     const close = () => stop();
@@ -160,38 +147,43 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
     };
   }, [stop]);
 
-  useEffect(() => {
-    if (selectionError) setExpanded(true);
-  }, [selectionError]);
-
-  const openCompletedSurgery = (voice: VoiceSession, actionId: string, receipt: ConfirmClinicAssistantActionResponse) => {
-    if (session.current !== voice || scope.current !== patient) return;
-    const id = asText(asRecord(receipt.completionPayload).entityId);
-    if (receipt.actionId !== actionId || receipt.status !== ClinicAssistantActionStatus.Completed ||
-        !id || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(id)) {
-      setSurgeryNavigationError(true);
-      setExpanded(true);
-      return;
-    }
-    stop();
-    openSurgery(id);
-  };
-
-  const start = (device?: string) => {
-    stop();
+  const start = (device?: { id: string | null }) => {
+    if (device) {
+      closeSession();
+      dispatchSpeech({ type: "interrupted" });
+    } else stop();
     setExpanded(true);
     acknowledged.current = { patient };
     const next = new VoiceSession({
       phase: state => {
         if (state === "failed") {
-          setCaption("");
+          dispatchSpeech({ type: "interrupted" });
+          setPhrase(undefined);
           currentReply.current = undefined;
         }
         setPhase(state);
         if (state === "review" || state === "failed") setExpanded(true);
       },
       stream: setStream,
-      caption: (text, append) => setCaption(previous => (append ? previous + text : text).slice(-2000)),
+      transcript: text => {
+        setNotice(undefined);
+        dispatchSpeech({ type: "transcript", text });
+      },
+      caption: text => dispatchSpeech({ type: "caption", text }),
+      speechEnded: reason => {
+        dispatchSpeech({ type: reason });
+        if (reason === "interrupted") setPhrase(undefined);
+      },
+      readback: (text, requiredPhrase) => {
+        dispatchSpeech({ type: "finished" });
+        dispatchSpeech({ type: "caption", text });
+        setNotice(undefined);
+        setPhrase(requiredPhrase);
+      },
+      reviewUnavailable: () => {
+        setNotice("screenReview");
+        setExpanded(true);
+      },
       formatReview: value => formatClinicVoiceReview(value, locale, {
         booking: t("clinic.operationsAssistant.actions.bookAppointment"),
         move: t("clinic.operationsAssistant.actions.rescheduleAppointment"),
@@ -212,23 +204,24 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
           subject,
         }),
       }, detail?.name),
-      result: (value, message, blocks) => {
+      result: (value, blocks) => {
         const response = value as ClinicAssistantReply;
         if (!Array.isArray(response.actions) || !Array.isArray(response.messages)) throw new Error("Invalid clinic response");
-        if (Array.isArray(blocks)) response.guidedSurface = toGuidedSurface(blocks as GuidedSurfaceBlockResponse[]);
-        if (patient) {
-          patientConversation.current = { patient, id: response.conversationId };
-          patientReply.current?.(patient, message, response);
-        } else if (user?.userId) publishVoiceReply(user.userId, message, response);
+        if (patient) patientConversation.current = { patient, id: response.conversationId };
+        else practiceConversation.current = response.conversationId;
         currentReply.current = response;
-        setSurgeryNavigationError(false);
-        setReply(response);
-        if (response.actions.length || response.messages.some(message => message.kind === ClinicAssistantMessageResponseKind.Failure)) setExpanded(true);
+        const surface = toGuidedSurface(Array.isArray(blocks) ? blocks as GuidedSurfaceBlockResponse[] : []);
+        if (response.candidates?.length || response.actions.length || surface.surfaces.length || surface.nextAction) {
+          // A server challenge can replace this fallback with an eligible spoken review.
+          setNotice("screenReview");
+        } else if (response.messages.some(message => message.kind === ClinicAssistantMessageResponseKind.Failure)) {
+          setNotice("turnFailed");
+        }
       },
-      select: position => {
-        const candidate = currentReply.current?.candidates?.[position - 1];
-        if (!patient && candidate) void select(candidate.candidateToken);
-        else setSelectionError(true);
+      select: () => {
+        next.mute(true);
+        setNotice("screenReview");
+        setExpanded(true);
       },
       outcome: (accepted, actionId) => {
         const action = currentReply.current?.actions.find(item => item.id === actionId);
@@ -236,27 +229,17 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
         void queryClient.invalidateQueries({ queryKey: patient
           ? clinicAssistantActionKey(patient, actionId)
           : operationsAssistantActionQueryKey(actionId) });
-        setCaption(t(accepted ? "clinic.voice.completed" : "clinic.voice.rejected"));
+        setPhrase(undefined);
+        setNotice(accepted ? "completed" : "rejected");
         if (!accepted) setExpanded(true);
-        if (accepted && action && isSurgeryCreationAction(action.actionType)) {
-          const receipt = patient ? clinicGetPatientAssistantAction(patient, actionId) : clinicGetAssistantAction(actionId);
-          void receipt.then(
-            saved => openCompletedSurgery(next, actionId, saved),
-            () => {
-              if (session.current !== next || scope.current !== patient) return;
-              setSurgeryNavigationError(true);
-              setExpanded(true);
-            },
-          );
-        } else if (accepted) setReply(previous => previous && ({
-          ...previous, actions: previous.actions.filter(action => action.id !== actionId),
-        }));
       },
     });
     session.current = next;
     const previous = patientConversation.current;
-    const conversation = patient ? (previous?.patient === patient ? previous.id : undefined) : readOperationsConversationId() ?? undefined;
-    void next.start(patient, device, conversation);
+    const conversation = patient
+      ? (previous?.patient === patient ? previous.id : undefined)
+      : practiceConversation.current ?? readOperationsConversationId() ?? undefined;
+    void next.start(patient, device?.id ?? undefined, conversation);
   };
 
   const startRef = useRef(start);
@@ -276,28 +259,6 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
     };
   }, [allowSpeech, detail?.name, expanded, locale, patient, switching]);
 
-  const select = async (candidateToken: string) => {
-    const current = session.current;
-    const source = currentReply.current;
-    if (!source || !current) return;
-    // Pause provider audio while resolving the candidate. A manual mute must stay muted.
-    const mayListen = current.isCapturing;
-    current.mute(true);
-    try {
-      const resolved = await clinicResolveClinicAssistantCandidate({ agentRunId: source.agentRunId, candidateToken });
-      if (current === session.current && currentReply.current === source) {
-        if (mayListen && !document.hidden) voiceSelection.current = resolved.patientId;
-        openPatient(resolved.patientId);
-      }
-    } catch { if (current === session.current) setSelectionError(true); }
-  };
-  const actions = reply?.actions.map(action => action.id) ?? [];
-  const onConfirmed = (action: { actionId: string; actionType: string }, receipt: ConfirmClinicAssistantActionResponse) => {
-    const voice = session.current;
-    if (!voice || currentReply.current !== reply || !isSurgeryCreationAction(action.actionType) ||
-        receipt.status !== ClinicAssistantActionStatus.Completed) return;
-    openCompletedSurgery(voice, action.actionId, receipt);
-  };
   const visual = phase === "muted" || phase === "failed" || phase === "review" ? "idle" : phase;
   const muted = phase === "muted";
   const muteLabel = t(muted ? "clinic.voice.unmute" : "clinic.voice.mute");
@@ -322,7 +283,7 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
         <Sheet.Content className="mx-auto max-h-[90dvh] max-w-lg">
           <Sheet.Dialog className="flex max-h-[90dvh] flex-col">
             <Sheet.Handle />
-            <Sheet.Header>
+            <Sheet.Header className="shrink-0">
               <Sheet.Heading>{t("clinic.voice.idle")}</Sheet.Heading>
               <p className="text-sm text-muted">{patient ? detail?.name ?? t("clinic.voice.patient") : t("clinic.voice.practice")}</p>
               <Tooltip>
@@ -333,41 +294,31 @@ export function ClinicVoice({ patient: routePatient, openPatient, openSurgery, c
                 <Tooltip.Content>{dismissLabel}</Tooltip.Content>
               </Tooltip>
             </Sheet.Header>
-            <Sheet.Body className="min-h-0 overflow-y-auto">
-              <div dir={locale === "fa" ? "rtl" : "ltr"} className="flex flex-col gap-4 text-sm">
-                <div className="flex flex-col items-center gap-3 py-3 text-center">
-                  {stream && visual === "listening" ? (
-                    <div className="flex w-full max-w-xs flex-col items-center gap-2">
-                      <VoiceVisualizer aria-hidden="true" size="lg" statusLabel={null} stream={stream} state={visual} />
-                      <Waveform stream={stream} barCount={48} aria-label={t("clinic.voice.microphone")} className="h-8 w-full motion-reduce:hidden" />
-                    </div>
-                  ) : active ? (
-                    <VoiceVisualizer aria-hidden="true" size="lg" statusLabel={null} state={visual} />
-                  ) : (
-                    <FaIcon icon="microphone" size="2x" className="text-accent" aria-hidden="true" />
+            <Sheet.Body className="flex min-h-0 flex-col gap-2 overflow-hidden">
+              <div className="flex shrink-0 flex-col items-center gap-2 text-center text-sm">
+                {phase !== "idle" && <div className="flex items-center justify-center gap-2">
+                  {active && <VoiceVisualizer aria-hidden="true" size="sm" statusLabel={null} state={visual} />}
+                  <p className="font-medium" role="status">{label}</p>
+                  {stream && visual === "listening" && (
+                    <Waveform stream={stream} barCount={16} aria-hidden="true" className="h-4 w-16 motion-reduce:hidden" />
                   )}
-                  {phase !== "idle" && <p className="font-medium" role="status">{label}</p>}
-                  {!active && <>
-                    {needsSwitch && <p className="font-medium">{t("clinic.voice.switchContext")}</p>}
-                    {listeningForSwitch && <p role="status">{t("clinic.voice.switchPrompt", { phrase: t("clinic.voice.switchPhrase") })}</p>}
-                    {!acknowledged.current && <p className="max-w-sm text-muted">{t("clinic.voice.disclosure")}</p>}
-                  </>}
-                  {active && <p className="text-xs text-muted">{t("clinic.voice.background")}</p>}
-                  {caption && <p dir="auto" className="max-w-full text-base wrap-anywhere">{caption}</p>}
-                </div>
-                {muted && actions.length > 0 && <p role="status">{t("clinic.voice.screenReview")}</p>}
-                {selectionError && !reply?.candidates?.length && <p role="alert">{t("clinic.operationsAssistant.candidates.expired")}</p>}
-                {reply?.guidedSurface && <AssistantPresentedSurfaces surfaces={reply.guidedSurface.surfaces} onSelectCandidate={select} />}
-                {reply?.candidates && !presentsPatientCandidates(reply.guidedSurface?.surfaces ?? []) && <AssistantCandidateList candidates={reply.candidates} hasError={selectionError} onSelect={select} />}
-                {surgeryNavigationError && <p role="alert">{t("clinic.voice.surgeryNavigationError")}</p>}
-                {actions.length > 0 && (patient ? <AssistantActionList patientId={patient} actionIds={actions} onConfirmed={onConfirmed} /> :
-                  <OperationsAssistantActionList actionIds={actions} onConfirmed={onConfirmed} />)}
+                </div>}
+                {!active && <>
+                  {needsSwitch && <p className="font-medium">{t("clinic.voice.switchContext")}</p>}
+                  {listeningForSwitch && <p role="status">{t("clinic.voice.switchPrompt", { phrase: t("clinic.voice.switchPhrase") })}</p>}
+                  {!acknowledged.current && <p className="max-w-sm text-muted">{t("clinic.voice.disclosure")}</p>}
+                </>}
+                {active && !transcript.length && <p className="text-xs text-muted">{t("clinic.voice.background")}</p>}
+                {phrase && <p role="status" dir="auto" className="font-medium wrap-anywhere">{phrase}</p>}
+                {notice && <p role="status">{t(`clinic.voice.${notice}`)}</p>}
               </div>
+              {transcript.length > 0 && <VoiceTranscript messages={transcript} />}
             </Sheet.Body>
-            <Sheet.Footer className="flex items-center justify-center gap-3">
+            <Sheet.Footer className="flex shrink-0 flex-wrap items-center justify-center gap-3">
               {stream && <MicSelector stream={stream} isMuted={phase === "muted"} aria-label={t("clinic.voice.microphone")}
+                deviceId={stream.getAudioTracks()[0]?.getSettings().deviceId ?? null}
                 onMuteChange={value => session.current?.mute(value)}
-                onDeviceChange={id => { if (id !== stream.getAudioTracks()[0]?.getSettings().deviceId) start(id ?? undefined); }}>
+                onDeviceChange={id => { if (id !== stream.getAudioTracks()[0]?.getSettings().deviceId) start({ id }); }}>
                 <MicSelector.MuteButton aria-label={muteLabel} tooltip={muteLabel} />
                 <MicSelector.Trigger aria-label={t("clinic.voice.microphone")} className="max-w-20" placeholder={t("clinic.voice.microphone")}>
                   <FaIcon icon="chevron-down" aria-hidden="true" />

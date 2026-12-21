@@ -3,7 +3,12 @@ import { surgeriesEnMessages } from "./surgeries";
 export const clinicEnMessages = {
   clinic: {
     voice: {
-      screenReview: "Use the on-screen action card to review and confirm.",
+      screenReview: "This request needs on-screen review. Continue in Chat.",
+      turnFailed: "Voice could not complete this request.",
+      transcript: "Voice transcript",
+      userSpeaker: "You",
+      assistantSpeaker: "Darman",
+      interrupted: "Interrupted",
       idle: "Voice assistant",
       connecting: "Connecting",
       listening: "Listening",
@@ -30,7 +35,6 @@ export const clinicEnMessages = {
       switchPrompt: "Listening on this device. Say “{phrase}” to continue.",
       completed: "Action completed",
       rejected: "Confirmation unsuccessful. Check the action on screen.",
-      surgeryNavigationError: "Could not open the surgery. Check the action’s status on screen or look for the record in Surgeries.",
       practice: "Practice",
       patient: "Patient",
     },
