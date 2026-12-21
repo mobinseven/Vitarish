@@ -152,6 +152,7 @@ public sealed class VoiceRelayTests
             Assert.Equal(string.Empty, turn.GetProperty("message").GetString());
             Assert.Equal("thread", turn.GetProperty("display").GetProperty("conversationId").GetString());
         }
+        Assert.Equal(VoiceProtocol.Reply, (await runtime.ReadAsync(ct)).GetProperty("type").GetString());
         await browser.Client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
         await relay.WaitAsync(ct);
     }

@@ -90,7 +90,7 @@ test.describe("enabled clinic voice", () => {
   test.skip(!voiceEnabled, "Run this case in a separate two-host invocation with the isolated pilot enabled.");
   test.use({ locale: "fa-IR", timezoneId: practiceTimeZone });
 
-  test("Chat and Voice reject each other's handles and Voice resumes after a dropped transport", async ({ page, context }) => {
+  test("Chat and Voice reject each other's handles and Voice resumes after a dropped transport", async ({ page, context }, testInfo) => {
     const sharedSecret = process.env[twoHostE2eAgentSharedSecretEnvironmentKey];
     const port = Number(process.env[twoHostE2eVoicePortEnvironmentKey]);
     const password = process.env[twoHostE2ePasswordEnvironmentKey];
@@ -160,6 +160,8 @@ test.describe("enabled clinic voice", () => {
       expect(resumed === voiceId).toBe(true);
       await expect(transcript.getByText(question, { exact: true })).toBeVisible();
       await expect(transcript.getByText(followup, { exact: true })).toBeVisible();
+
+      await page.screenshot({ path: testInfo.outputPath("voice-reconnected.png") });
 
       await post(page, intelligenceRunAgentConversation, { ...chatRequest, conversationId: voiceId }, 404);
       const continued = await post(page, intelligenceRunAgentConversation,
