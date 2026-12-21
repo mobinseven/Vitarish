@@ -65,9 +65,14 @@ internal static class VoiceSocket
             await browser.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, null, ct);
             return;
         }
-        if (!options.Voice.Allows(identity.Practice, identity.User) || !Active.TryAdd(identity, 0))
+        if (!options.Voice.Allows(identity.Practice, identity.User))
         {
             await browser.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, null, ct);
+            return;
+        }
+        if (!Active.TryAdd(identity, 0))
+        {
+            await browser.CloseOutputAsync(WebSocketCloseStatus.EndpointUnavailable, null, ct);
             return;
         }
         ILogger logger = logs.CreateLogger(typeof(VoiceSocket));

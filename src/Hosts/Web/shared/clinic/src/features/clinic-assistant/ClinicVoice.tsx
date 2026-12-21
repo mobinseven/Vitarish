@@ -5,6 +5,7 @@ import { MicSelector, VoiceVisualizer, Waveform } from "@heroui-pro/react";
 import { Sidebar, useSidebar } from "@heroui-pro/react/sidebar";
 import { Button, Sheet, Tooltip } from "@heroui/react";
 import { listenLocally, VoiceSession, type VoicePhase, type VoiceTurn } from "@vitarish/intelligence";
+import { useAuthSession } from "@vitarish/auth";
 import { FaIcon, voiceLauncherClassName } from "@vitarish/ui";
 import { VoiceWorkspaceContext, type VoiceWorkspace } from "./voiceContext";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
@@ -78,6 +79,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
   const conversation = useRef<string | undefined>(undefined);
   const { locale, t } = useLocalizedText();
   const queryClient = useQueryClient();
+  const { refetch: refetchAuthentication } = useAuthSession();
   const lastTurn = useRef<VoiceTurn | undefined>(undefined);
   const session = useRef<VoiceSession | null>(null);
   const scope = useRef(patient);
@@ -152,6 +154,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
     const next = new VoiceSession({
       phase: state => {
         if (state === "failed") {
+          void refetchAuthentication();
           dispatchSpeech({ type: "interrupted" });
           setPhrase(undefined);
           lastTurn.current = undefined;
