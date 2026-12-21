@@ -4,6 +4,9 @@ import { GuidedSurfaceBlockKindResponse } from "../../shared/intelligence/src/ap
 import { expect, test } from "@playwright/test";
 import { Routes } from "../../apps/private-practice-owner/src/app/routes";
 import { clinicMessageCatalogs } from "../../shared/clinic/src/localization/catalogs";
+import { formatDateTime } from "../../shared/clinic/src/localization";
+import { intelligenceMessageCatalogs } from "../../shared/intelligence/src/localization/catalogs";
+import catalog from "../../shared/intelligence/src/surfaces/assistant-catalog.json";
 import { mockFixtureIds } from "../../shared/mock-runtime/src/mockStore";
 import { voicePilotEnvironmentKey } from "../../scripts/spec-capture-options.mjs";
 import { describeSurgeryFlow } from "./surgerySteps";
@@ -11,11 +14,12 @@ import { describeSurgeryFlow } from "./surgerySteps";
 describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   test.skip(process.env[voicePilotEnvironmentKey] !== "true", "The voice pilot is disabled.");
   const labels = clinicMessageCatalogs[locale].clinic.voice;
+  await page.context().grantPermissions(["microphone"]);
   const microphones = [
     { deviceId: "sample-microphone", label: "Sample microphone" },
     { deviceId: "alternate-microphone", label: "Alternate microphone" },
   ];
-  await page.addInitScript(devices => {
+  await page.addInitScript(({ devices, lang }) => {
     Object.defineProperties(navigator.mediaDevices, {
       enumerateDevices: { value: async () => devices.map(device => ({ ...device, kind: "audioinput", groupId: "" })) },
       getUserMedia: { value: async (constraints: MediaStreamConstraints) => {
@@ -27,7 +31,19 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
         return stream;
       } },
     });
-  }, microphones);
+    const NativeUtterance = window.SpeechSynthesisUtterance;
+    window.SpeechSynthesisUtterance = class extends NativeUtterance {
+      constructor(text?: string) {
+        super(text);
+        Object.defineProperty(this, "voice", { writable: true });
+      }
+    };
+    Object.defineProperties(window.speechSynthesis, {
+      getVoices: { value: () => [{ localService: true, lang }] },
+      speak: { value: () => undefined },
+      cancel: { value: () => undefined },
+    });
+  }, { devices: microphones, lang: locale });
   let send: (frame: Record<string, unknown>) => void = () => { throw new Error("Missing voice socket"); };
   let disconnect: () => void = () => { throw new Error("Missing voice socket"); };
   const question = locale === "fa" ? "چه روزی وقت خالی داریم؟" : "Which day is free?";
@@ -107,7 +123,7 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   ]);
   for (let index = 0; index < 18; index++) {
     sendSpeech(wire.Transcript, followup);
-    sendSpeech(wire.Caption, answer.repeat(3));
+    sendSpeech(wire.Caption, [answer, answer, answer].join(" "));
     send({ type: wire.Listening });
   }
   await expect.poll(() => transcript.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(5);
@@ -123,16 +139,48 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   await control(clinicMessageCatalogs[locale].clinic.assistantWorkspace.latest).click();
   await expect(assistantRows.last()).toBeInViewport();
 
+  const phrase = locale === "fa" ? "تأیید درخواست ۱۲۳۴" : "Confirm request 1234";
+  const scheduledAt = "2026-12-21T06:30:00Z";
+  const timeZone = "Asia/Tehran";
+  const review = {
+    actionType: "create_surgery",
+    patient: { displayName: locale === "fa" ? "بیمار نمونه" : "Sample patient" },
+    timeZone,
+    surgery: {
+      name: locale === "fa" ? "جراحی نمونه" : "Sample surgery",
+      typeName: null, status: "planned", scheduledAt, durationMinutes: null, location: null,
+      team: [], tools: [], reminders: [],
+    },
+  };
+  send({
+    type: wire.Challenge, fa: locale === "fa", phrase, summary: review.surgery.name,
+    review: JSON.stringify(review),
+  });
+  await expect(sheet.getByText(phrase, { exact: true })).toBeVisible();
+  await expect(assistantRows.last()).toContainText(formatDateTime(scheduledAt, locale, { timeZone }));
+  await expect(assistantRows.last()).not.toContainText(phrase);
+  await capture("readback");
+  send({ type: wire.Interrupted });
+  await expect(sheet.getByText(phrase, { exact: true })).toHaveCount(0);
+
   const candidateName = "Synthetic candidate";
   const actionSummary = "Synthetic action";
+  const surfaceTitle = "Synthetic surface";
   send({ type: wire.Result, message: rewritten, display: {
     agentRunId: crypto.randomUUID(), conversationId: crypto.randomUUID(), messages: [],
     actions: [{ id: crypto.randomUUID(), summary: actionSummary }],
     candidates: [{ candidateToken: "synthetic-token", displayName: candidateName }],
-  }, blocks: [{ kind: GuidedSurfaceBlockKindResponse.Surface, surface: { components: [] } }] });
+  }, blocks: [{
+    kind: GuidedSurfaceBlockKindResponse.Surface,
+    surface: {
+      surfaceId: "mock-voice-surface", protocol: "a2ui", protocolVersion: "1.0", catalogId: catalog.catalogId,
+      components: [{ id: "root", component: "Heading", text: surfaceTitle }], dataModel: {},
+    },
+  }] });
   await expect(sheet.getByText(labels.screenReview, { exact: true })).toBeVisible();
   await expect(sheet.getByText(candidateName, { exact: true })).toHaveCount(0);
   await expect(sheet.getByText(actionSummary, { exact: true })).toHaveCount(0);
+  await expect(sheet.getByText(surfaceTitle, { exact: true })).toHaveCount(0);
   await expect(sheet.getByRole("textbox")).toHaveCount(0);
   send({ type: wire.Selection, position: 1 });
   await expect(sheet.getByText(labels.muted, { exact: true })).toBeVisible();
@@ -206,10 +254,16 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   sendSpeech(wire.Transcript, followup);
   await expect(userRows).toHaveText([labels.userSpeaker + followup]);
   await control(labels.microphone).click();
-  await page.getByRole("option", { name: microphones[1].label }).click();
+  await page.getByRole("option", { name: microphones[1].label }).click({ timeout: 10_000 });
   await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
   expect(starts).toHaveLength(8);
   await expect(userRows).toHaveText([labels.userSpeaker + followup]);
   await control(labels.stop).click();
   await expect(sheet).toBeHidden();
+
+  await navigate(Routes.Clinic.Assistant);
+  const chat = clinicMessageCatalogs[locale].clinic.assistantWorkspace;
+  await page.getByRole("button", { name: new RegExp(chat.suggestions.items.addShift.title) }).click();
+  const confirmAll = intelligenceMessageCatalogs[locale].intelligence.guidedSurface.actionGroup.confirmAll;
+  await expect(page.getByRole("button", { name: confirmAll })).toBeVisible();
 }]);

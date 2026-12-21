@@ -53,7 +53,7 @@ export function VoiceTranscript({ messages }: { messages: VoiceMessage[] }) {
           </ChatMessage.Content>;
           return message.speaker === "user"
             ? <ChatMessage.User className="rtl:items-start!" key={message.id} role="group" aria-label={label(message)}>
-                <ChatMessage.Bubble className="min-w-0">{content}</ChatMessage.Bubble>
+                <ChatMessage.Bubble className="min-w-0 border border-border">{content}</ChatMessage.Bubble>
               </ChatMessage.User>
             : <ChatMessage.Assistant key={message.id} role="group" aria-label={label(message)}>
                 <ChatMessage.Body className="min-w-0">{content}</ChatMessage.Body>

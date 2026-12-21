@@ -316,6 +316,7 @@ export function ClinicVoice({ patient: routePatient, children }: {
             </Sheet.Body>
             <Sheet.Footer className="flex shrink-0 flex-wrap items-center justify-center gap-3">
               {stream && <MicSelector stream={stream} isMuted={phase === "muted"} aria-label={t("clinic.voice.microphone")}
+                deviceId={stream.getAudioTracks()[0]?.getSettings().deviceId ?? null}
                 onMuteChange={value => session.current?.mute(value)}
                 onDeviceChange={id => { if (id !== stream.getAudioTracks()[0]?.getSettings().deviceId) start({ id }); }}>
                 <MicSelector.MuteButton aria-label={muteLabel} tooltip={muteLabel} />
