@@ -33,6 +33,7 @@ import { callApi, sourceEnumOrdinal, sourceStringConstant } from "./clinicProofA
 import { installVoiceDevices, startVoiceProvider } from "./voiceProvider";
 
 const voiceOwnerIp = "198.51.100.217";
+const approvalPhrasePattern = /^تأیید درخواست [0-9]{4}$/u;
 const voicePath = generatedOperationPath(intelligenceRunAgentConversation) + VoiceProtocol.RouteSuffix;
 const locale = process.env[twoHostE2eLocaleEnvironmentKey] === "fa" ? "fa" : "en";
 const voiceEnabled = process.env[voicePilotEnvironmentKey] === "true";
@@ -158,7 +159,9 @@ test.describe("enabled clinic voice", () => {
       await sheet.getByRole("button", { name: messages.voice.start, exact: true }).click();
       const relay = await voiceSocket;
       await expect(sheet.getByText(messages.voice.listening, { exact: true })).toBeVisible();
-      const phraseLabel = sheet.getByText(/^تأیید درخواست [0-9]{4}$/u);
+      const phraseLabel = sheet.getByRole("status").filter({ hasText: approvalPhrasePattern });
+      const userTurns = sheet.getByRole("region", { name: messages.voice.transcript })
+        .getByRole("group", { name: messages.voice.userSpeaker });
       const bookingRequest = `برای ${patientName} فردا ساعت ده وقت بگیر`;
       const prepare = async () => {
         // The text model's scripted tool call is executed by Clinic. It supplies no claimed booking identity or result.
@@ -201,7 +204,8 @@ test.describe("enabled clinic voice", () => {
       await expect.poll(() => sheet.getByText(messages.voice.muted, { exact: true }).isVisible()).toBe(true);
       await sheet.getByRole("button", { name: messages.voice.unmute, exact: true }).click();
       await runtime.speak(page, cancelledPhrase);
-      await expect.poll(() => phraseLabel.isVisible()).toBe(true);
+      await expect(userTurns.last().getByText(cancelledPhrase, { exact: true })).toBeVisible();
+      await expect(phraseLabel).toHaveCount(0);
       expect((await listReservations()).length).toBe(0);
 
       const phrase = await prepare();
@@ -221,7 +225,8 @@ test.describe("enabled clinic voice", () => {
       await expect(calendarBooking).toBeVisible({ timeout: 10_000 });
 
       await runtime.speak(page, phrase);
-      await expect.poll(() => phraseLabel.isVisible()).toBe(true);
+      await expect(userTurns.last().getByText(phrase, { exact: true })).toBeVisible();
+      await expect(phraseLabel).toHaveCount(0);
       const afterReplay = await listReservations();
       expect(afterReplay.length === 1 && afterReplay[0].id === booked[0].id).toBe(true);
       const proof = process.env[twoHostE2eProofScreenshotEnvironmentKey];
@@ -302,7 +307,7 @@ test.describe("enabled clinic voice", () => {
       });
       const prepare = async () => {
         await runtime.speak(page, request, delegation);
-        const approval = sheet.getByText(/^تأیید درخواست [0-9]{4}$/u);
+        const approval = sheet.getByRole("status").filter({ hasText: approvalPhrasePattern });
         await expect(approval).toBeVisible();
         const phrase = (await approval.textContent())!.trim();
         const readback = await page.evaluate(() => window.voiceProof.reviewText());
