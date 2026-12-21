@@ -45,7 +45,7 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
     });
   }, { devices: microphones, lang: locale });
   let send: (frame: Record<string, unknown>) => void = () => { throw new Error("Missing voice socket"); };
-  let disconnect: () => void = () => { throw new Error("Missing voice socket"); };
+  let disconnect: (code?: number) => void = () => { throw new Error("Missing voice socket"); };
   const question = locale === "fa" ? "چه روزی وقت خالی داریم؟" : "Which day is free?";
   const answer = locale === "fa" ? "دوشنبه وقت خالی داریم." : "Monday is free.";
   const followup = locale === "fa" ? "ساعت چند؟" : "What time?";
@@ -53,10 +53,12 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   const rewritten = "Rewritten request omitted from the transcript";
   const toolResult = "Tool result omitted from the transcript";
   const starts: Array<string | undefined> = [];
+  const resumes: Array<string | undefined> = [];
+  const thread = crypto.randomUUID();
   let audioFrames = 0;
   await page.routeWebSocket(`**${wire.RouteSuffix}`, socket => {
     send = frame => socket.send(JSON.stringify(frame));
-    disconnect = () => socket.close();
+    disconnect = code => socket.close({ code });
     socket.onMessage(message => {
       if (typeof message !== "string") {
         audioFrames++;
@@ -64,6 +66,7 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
       }
       if (JSON.parse(message).type === wire.Start) {
         starts.push(JSON.parse(message).patient);
+        resumes.push(JSON.parse(message).conversation);
         socket.send(JSON.stringify({ type: wire.Ready }));
       }
       if (typeof message === "string" && JSON.parse(message).type === wire.Mute)
@@ -98,6 +101,7 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
     agentRunId: crypto.randomUUID(), conversationId: crypto.randomUUID(), actions: [],
     messages: [{ kind: ClinicAssistantMessageResponseKind.AssistantMessage, content: toolResult }],
   } });
+  send({ type: wire.Turn, conversationId: thread, actions: [], requiresChat: false });
   sendSpeech(wire.Caption, answer.slice(0, 8));
   sendSpeech(wire.Caption, answer.slice(8));
   send({ type: wire.Listening });
@@ -114,6 +118,7 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   await expect(page.getByText(rewritten, { exact: true })).toHaveCount(0);
   await expect(page.getByText(toolResult, { exact: true })).toHaveCount(0);
   await capture("transcript");
+  expect(resumes).toEqual([undefined]);
   sendSpeech(wire.Transcript, followup);
   sendSpeech(wire.Caption, partial);
   send({ type: wire.Interrupted });
@@ -166,6 +171,7 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   const candidateName = "Synthetic candidate";
   const actionSummary = "Synthetic action";
   const surfaceTitle = "Synthetic surface";
+  send({ type: wire.Turn, conversationId: thread, actions: [], requiresChat: true });
   send({ type: wire.Result, message: rewritten, display: {
     agentRunId: crypto.randomUUID(), conversationId: crypto.randomUUID(), messages: [],
     actions: [{ id: crypto.randomUUID(), summary: actionSummary }],
@@ -246,20 +252,40 @@ describeSurgeryFlow("clinic-voice", [async ({ page, locale, capture }) => {
   await control(labels.start).click();
   await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
   expect(starts).toHaveLength(6);
+  expect(resumes.slice(1)).toEqual(Array(5).fill(undefined));
+  const patientThread = crypto.randomUUID();
+  sendSpeech(wire.Transcript, followup);
+  send({ type: wire.Turn, conversationId: patientThread, actions: [], requiresChat: false });
+  await expect(userRows).toHaveText([labels.userSpeaker + followup]);
   disconnect();
   await expect(sheet.getByText(labels.failed, { exact: true })).toBeVisible();
-  await control(labels.start).click();
+  await control(labels.reconnect).click();
   await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
   expect(starts).toHaveLength(7);
-  sendSpeech(wire.Transcript, followup);
+  expect(resumes.at(-1)).toBe(patientThread);
   await expect(userRows).toHaveText([labels.userSpeaker + followup]);
   await control(labels.microphone).click();
   await page.getByRole("option", { name: microphones[1].label }).click({ timeout: 10_000 });
   await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
   expect(starts).toHaveLength(8);
+  expect(resumes.at(-1)).toBe(patientThread);
   await expect(userRows).toHaveText([labels.userSpeaker + followup]);
+  disconnect(1008);
+  await expect(sheet.getByText(labels.failed, { exact: true })).toBeVisible();
+  await expect(transcript).toHaveCount(0);
+  await control(labels.start).click();
+  await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
+  expect(resumes.at(-1)).toBeUndefined();
+  send({ type: wire.Turn, conversationId: patientThread, actions: [], requiresChat: false });
+  sendSpeech(wire.Transcript, question);
+  await expect(userRows).toHaveText([labels.userSpeaker + question]);
   await control(labels.stop).click();
   await expect(sheet).toBeHidden();
+  await launch(labels.start).click();
+  await expect(sheet.getByText(labels.listening, { exact: true })).toBeVisible();
+  expect(resumes.at(-1)).toBeUndefined();
+  await expect(transcript).toHaveCount(0);
+  await control(labels.stop).click();
 
   await navigate(Routes.Clinic.Assistant);
   const chat = clinicMessageCatalogs[locale].clinic.assistantWorkspace;

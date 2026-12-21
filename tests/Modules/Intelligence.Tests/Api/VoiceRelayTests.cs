@@ -123,6 +123,40 @@ public sealed class VoiceRelayTests
         Assert.Equal(0, clinic.Commits);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Browser_protocols_receive_only_their_compatible_voice_projection(bool isolated)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        CancellationToken ct = timeout.Token;
+        using Pair browser = await Pair.CreateAsync(ct);
+        using Pair runtime = await Pair.CreateAsync(ct);
+        Clinic clinic = new();
+        Task relay = VoiceSocket.RelayAsync(browser.Server, runtime.Server, clinic, clinic.Owner,
+            null, null, new VoicePilotOptions(), NullLogger.Instance, ct, isolated);
+        await ReadyAsync(browser, runtime, ct);
+        await AskAsync(runtime, ct);
+        JsonElement turn = await browser.ReadAsync(ct);
+        Assert.Equal(isolated ? VoiceProtocol.Turn : VoiceProtocol.Result, turn.GetProperty("type").GetString());
+        Assert.False(turn.TryGetProperty("blocks", out _));
+        Assert.False(turn.TryGetProperty("review", out _));
+        if (isolated)
+        {
+            Assert.False(turn.TryGetProperty("message", out _));
+            Assert.False(turn.TryGetProperty("display", out _));
+            Assert.Equal("thread", turn.GetProperty("conversationId").GetString());
+        }
+        else
+        {
+            Assert.Equal(string.Empty, turn.GetProperty("message").GetString());
+            Assert.Equal("thread", turn.GetProperty("display").GetProperty("conversationId").GetString());
+        }
+        Assert.Equal(VoiceProtocol.Reply, (await runtime.ReadAsync(ct)).GetProperty("type").GetString());
+        await browser.Client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+        await relay.WaitAsync(ct);
+    }
+
     private static Task Start(Pair browser, Pair runtime, Clinic clinic, CancellationToken ct) =>
         VoiceSocket.RelayAsync(browser.Server, runtime.Server, clinic, clinic.Owner,
             null, null, new VoicePilotOptions { SpokenConfirmation = true }, NullLogger.Instance, ct);
@@ -171,7 +205,7 @@ public sealed class VoiceRelayTests
         public int Commits { get; private set; }
         private readonly VoiceProposal proposal = new(Guid.NewGuid(), "Review appointment", review, 1);
 
-        public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, CancellationToken ct)
+        public Task<VoiceIdentity> AuthorizeAsync(Guid? patient, string? conversation, CancellationToken ct)
         {
             Authorizations++;
             return AccessFailure is null ? Task.FromResult(Owner) : Task.FromException<VoiceIdentity>(AccessFailure);
@@ -180,7 +214,7 @@ public sealed class VoiceRelayTests
         public Task<VoiceReply> AskAsync(Guid? patient, string? conversation, string message, CancellationToken ct)
         {
             Questions++;
-            return Task.FromResult(new VoiceReply("thread", "ready", new { }, [], [proposal]));
+            return Task.FromResult(new VoiceReply("thread", "ready", [], false, [proposal]));
         }
         public Task<bool> ConfirmAsync(Guid? patient, string conversation, VoiceProposal current, CancellationToken ct)
         {

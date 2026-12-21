@@ -76,6 +76,13 @@ test("deployment script changes select every production service without publishi
   ]);
 });
 
+test("the production API is ready before updating the owner browser on a joint release", () => {
+  const startsMain = deployProductionScript.indexOf("compose up -d --wait --wait-timeout 600 --no-deps --pull never main");
+  const startsApps = deployProductionScript.indexOf('compose up -d --wait --wait-timeout 600 --no-deps --pull never "${attempted_apps[@]}"');
+  assert.ok(startsMain >= 0);
+  assert.ok(startsApps > startsMain);
+});
+
 test("the remote Caddy validator does not consume the streamed deployment script", () => {
   assert.match(deployProductionScript, /^ingress run --interactive=false --rm --no-deps caddy-config-validator caddy validate --config \/etc\/caddy\/Caddyfile --adapter caddyfile$/m);
 });

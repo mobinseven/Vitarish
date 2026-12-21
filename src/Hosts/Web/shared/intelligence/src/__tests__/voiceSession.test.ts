@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 async function setup(formatReview: (review: unknown) => string | undefined = () => undefined) {
-  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), transcript: vi.fn(), speechEnded: vi.fn(), readback: vi.fn(), reviewUnavailable: vi.fn(), result: vi.fn(), outcome: vi.fn(), select: vi.fn(), formatReview };
+  const events = { phase: vi.fn(), stream: vi.fn(), caption: vi.fn(), transcript: vi.fn(), speechEnded: vi.fn(), readback: vi.fn(), reviewUnavailable: vi.fn(), turn: vi.fn(), scopeRejected: vi.fn(), outcome: vi.fn(), select: vi.fn(), formatReview };
   const track = { enabled: true, stop: vi.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const capture = vi.fn(async () => stream);
@@ -37,6 +37,7 @@ async function setup(formatReview: (review: unknown) => string | undefined = () 
     send = vi.fn();
     close = vi.fn();
     onopen = vi.fn();
+    onclose?: (event: { code: number }) => void;
     onmessage = (_event: { data: string | ArrayBuffer }) => {};
     constructor(public url: string) { socket = this; }
   }
@@ -78,9 +79,10 @@ it("delivers completed input and output chunks independently without replaying t
   const question = "چه روزی وقت خالی داریم؟";
   const followup = "ساعت چند؟";
   const chunks = ["دوشنبه ", "ساعت ۱۰:۳۰"];
-  const display = { messages: [{ content: "Tool summary" }] };
+  const turn = { conversationId: "voice-test-conversation", actions: [], requiresChat: false };
   receive(wire.Transcript, { text: question });
-  receive(wire.Result, { message: "Rewritten request", display });
+  receive(wire.Result, { message: "Rewritten request", display: { types: ["legacy"] } });
+  receive(wire.Turn, turn);
   for (const text of chunks) receive(wire.Caption, { text });
   receive(wire.Interrupted);
   receive(wire.Transcript, { text: followup });
@@ -90,7 +92,16 @@ it("delivers completed input and output chunks independently without replaying t
   expect(events.transcript.mock.calls).toEqual([[question], [followup]]);
   expect(events.caption.mock.calls).toEqual([...chunks.map(text => [text]), ["ساعت ۱۱"]]);
   expect(events.speechEnded.mock.calls).toEqual([["interrupted"], ["finished"]]);
-  expect(events.result).toHaveBeenCalledExactlyOnceWith(display, undefined);
+  expect(events.turn).toHaveBeenCalledExactlyOnceWith(turn);
+});
+
+it("reports a rejected scope and ignores frames from the closed socket", async () => {
+  const { events, receive, socket } = await setup();
+  socket.onclose?.({ code: 1008 });
+  receive(wire.Transcript, { text: "late speech" });
+  expect(events.scopeRejected).toHaveBeenCalledOnce();
+  expect(events.phase).toHaveBeenLastCalledWith("failed");
+  expect(events.transcript).not.toHaveBeenCalled();
 });
 
 it("keeps the confirmation code out of audio and admits speech only after local read-back", async () => {

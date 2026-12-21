@@ -87,6 +87,9 @@ export async function startVoiceProvider(port: number, sharedSecret: string) {
   }
   return {
     close,
+    dropRelay() {
+      for (const socket of runtime.clients) socket.terminate();
+    },
     transcribeEarlierUtterance(text: string) {
       if (!delayedTranscript) throw new Error("No earlier audio item was captured.");
       delayedTranscript(text);

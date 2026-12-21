@@ -246,18 +246,18 @@ public sealed class AssistantConversationEndpointTests
                 && request.Context.ConversationId == context.ConversationId && request.Input.Message == answer),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(Success(context) with { Messages = [new(AssistantMessageKind.AssistantMessage, response)] });
-        AssistantConversationEndpoint endpoint = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, sender.Object);
+        AssistantConversationEndpoint endpoint = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
 
         VoiceReply first = await endpoint.AskAsync(null, null, "عمل ثبت کن", default);
         first.Answer.Should().Be(expected);
-        first.Blocks.Should().ContainSingle().Which.Question!.Options.Select(option => option.Key)
-            .Should().Equal(question.Options.Select(option => option.Key));
+        first.RequiresChat.Should().BeFalse();
+        first.Actions.Should().BeEmpty();
         first.Proposals.Should().BeEmpty();
 
         VoiceReply second = await endpoint.AskAsync(null, first.ConversationId, answer, default);
         second.ConversationId.Should().Be(first.ConversationId);
         second.Answer.Should().Be(response);
-        second.Blocks.Should().BeEmpty();
+        second.Actions.Should().BeEmpty();
         contexts.VerifyAll();
         sender.VerifyAll();
     }
@@ -284,12 +284,39 @@ public sealed class AssistantConversationEndpointTests
                 Candidates = [new(token, "Test patient", null, string.Empty, string.Empty)],
                 Question = new(prompt, [new("type-one", "General"), new("type-two", "Eye")], 1)
             });
-        AssistantConversationEndpoint endpoint = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, sender.Object);
+        AssistantConversationEndpoint endpoint = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
 
         VoiceReply reply = await endpoint.AskAsync(null, null, "Schedule surgery", default);
 
         reply.Answer.Should().Be("Which procedure? General, Eye");
-        reply.Blocks.Should().ContainSingle();
+        reply.RequiresChat.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(-3, true)]
+    [InlineData(-10, false)]
+    [InlineData(null, false)]
+    public async Task Voice_resume_requires_a_recent_row_in_its_own_scope(int? minutes, bool allowed)
+    {
+        DateTimeOffset now = DateTimeOffset.UnixEpoch.AddDays(1);
+        Mock<TimeProvider> time = new();
+        time.Setup(value => value.GetUtcNow()).Returns(now);
+        Guid id = Guid.NewGuid();
+        AssistantContext context = OperationsContext() with { ConversationId = id.ToString("N") };
+        Mock<IAssistantVoiceContextFactory> contexts = new(MockBehavior.Strict);
+        contexts.Setup(item => item.CreateVoiceOperationsAsync(context.ConversationId, default)).ReturnsAsync(context);
+        AgentConversationScope scope = AssistantSubjects.ConversationScope(context with { IsVoice = true });
+        Mock<IAgentConversationStore> store = new(MockBehavior.Strict);
+        store.Setup(item => item.GetDisplayAsync(id, scope, default)).ReturnsAsync(minutes is int offset
+            ? new AgentConversationDisplay(id, "Voice", null, now.AddMinutes(offset), now.AddMinutes(offset), string.Empty)
+            : null);
+        VoiceAssistant voice = new(Mock.Of<IAssistantContextFactory>(), contexts.Object, Mock.Of<ISender>(), store.Object, time.Object);
+
+        if (allowed)
+            (await voice.AuthorizeAsync(null, context.ConversationId, default)).Should().Be(new VoiceIdentity(context.PracticeId, context.AuthenticatedUserId));
+        else
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => voice.AuthorizeAsync(null, context.ConversationId, default));
+        store.VerifyAll();
     }
 
     [Fact]
@@ -299,8 +326,8 @@ public sealed class AssistantConversationEndpointTests
         Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
         voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationsContext() with { Role = AssistantOperationsScope.PlatformAdminRole });
-        VoiceAssistant voice = new(factory.Object, voiceContexts.Object, Mock.Of<ISender>());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => voice.AuthorizeAsync(Guid.NewGuid(), default));
+        VoiceAssistant voice = new(factory.Object, voiceContexts.Object, Mock.Of<ISender>(), Mock.Of<IAgentConversationStore>(), TimeProvider.System);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => voice.AuthorizeAsync(Guid.NewGuid(), null, default));
     }
 
     [Fact]
@@ -316,7 +343,7 @@ public sealed class AssistantConversationEndpointTests
         Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
         voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(owner.ConversationId, default)).ReturnsAsync(owner);
         Mock<ISender> sender = new(MockBehavior.Strict);
-        VoiceAssistant voice = new(contexts.Object, voiceContexts.Object, sender.Object);
+        VoiceAssistant voice = new(contexts.Object, voiceContexts.Object, sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
 
         foreach (AssistantContext changed in new[]
         {
@@ -346,7 +373,7 @@ public sealed class AssistantConversationEndpointTests
         Mock<IAssistantVoiceContextFactory> voiceContexts = new(MockBehavior.Strict);
         voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(context.ConversationId, default)).ReturnsAsync(context);
         Mock<ISender> sender = new(MockBehavior.Strict);
-        VoiceAssistant voice = new(Mock.Of<IAssistantContextFactory>(), voiceContexts.Object, sender.Object);
+        VoiceAssistant voice = new(Mock.Of<IAssistantContextFactory>(), voiceContexts.Object, sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
         AssistantAction original = new(Guid.NewGuid(), "run", context.ConversationId, context.PatientId,
             context.PracticeId, context.AuthenticatedUserId, "capability", "action", Guid.NewGuid(), "{}",
             AssistantActionStatus.Proposed, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue,
@@ -393,7 +420,7 @@ public sealed class AssistantConversationEndpointTests
         voiceContexts.Setup(item => item.CreateVoiceOperationsAsync(context.ConversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(context);
         Mock<ISender> sender = new(MockBehavior.Strict);
-        VoiceAssistant voice = new(factory.Object, voiceContexts.Object, sender.Object);
+        VoiceAssistant voice = new(factory.Object, voiceContexts.Object, sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
         VoiceProposal proposal = new(Guid.NewGuid(), "Review", "{}", 1);
         AssistantAction original = new(proposal.Id, "run", context.ConversationId, context.PatientId,
             context.PracticeId, context.AuthenticatedUserId, "capability", "action", Guid.NewGuid(), proposal.Review,
@@ -460,7 +487,7 @@ public sealed class AssistantConversationEndpointTests
                 It.Is<GetAssistantAction>(request => request.ActionId == oldAction.ActionId),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AssistantActionResult(AssistantActionOutcome.Succeeded, oldAction));
-        VoiceAssistant voice = new(contexts.Object, voiceContexts.Object, sender.Object);
+        VoiceAssistant voice = new(contexts.Object, voiceContexts.Object, sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
 
         (AssistantResult result, VoiceProposal[] proposals) = await voice.AskAsync(null, null, "book an appointment", default);
 
@@ -477,7 +504,7 @@ public sealed class AssistantConversationEndpointTests
         "en-US", "UTC", "018f47c2-a6b7-7000-8000-000000000001", SubjectKind: "practice");
 
     private static AssistantConversationEndpoint Endpoint(IAssistantContextFactory contextFactory, ISender sender) =>
-        new(contextFactory, new Mock<IAssistantVoiceContextFactory>(MockBehavior.Strict).Object, sender);
+        new(contextFactory, new Mock<IAssistantVoiceContextFactory>(MockBehavior.Strict).Object, sender, Mock.Of<IAgentConversationStore>(), TimeProvider.System);
 
     private static AssistantResult Success(AssistantContext context) => new(
         "run-1", context.ConversationId, [], []);

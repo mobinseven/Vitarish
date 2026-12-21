@@ -2,6 +2,8 @@
 export const VoiceProtocol = {
   RouteSuffix: "/voice",
   Version: "vitarish.voice.v1",
+  BrowserVersion: "vitarish.voice.v2",
+  Turn: "turn",
   Start: "start",
   Ready: "ready",
   Selection: "selection",

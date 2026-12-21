@@ -118,3 +118,5 @@ export { ServiceProviderDetailPage } from "./components/service-providers/Servic
 export { patientTagClassName } from "./components/patients/tags/patientTagColor";
 export { reservationStatusChipProps, reservationStatuses } from "./components/appointments/reservations/reservationStatusChip";
 export type { ReservationStatusChipProps } from "./components/appointments/reservations/reservationStatusChip";
+
+export { PatientChatHistory } from "./features/clinic-assistant/PatientChatHistory";

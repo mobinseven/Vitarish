@@ -24,6 +24,14 @@ Use the existing provider and internal service credentials through the secret st
 
 The browser sends mono 24 kHz PCM over the versioned Intelligence socket. Only the server connects to OpenAI. Raw audio and partial captions stay ephemeral in Darman. Clinic tool turns follow the existing encrypted conversation retention policy. The realtime provider has its own processing and retention terms. A session lasts at most ten minutes, with a two-minute inactivity limit and one active connection per participant per Main process. Run the pilot on one Main instance.
 
+## Conversation scope and rollout
+
+Voice owns the transcript and resume handle in the owner tab's memory. A transport drop or microphone change preserves both. End, sign-out, changing practice origins, and switching patient context discard them locally. Restarting a dropped transport does not resend a previous turn. If a disconnect occurs before a turn is acknowledged, check the clinic record before repeating a mutation.
+
+The relay revalidates the authenticated session and Clinic checks the practice, owner and patient. Resuming requires a row last updated within ten minutes in the dedicated Voice storage scope. Legacy rows remain in Chat and cannot be resumed by Voice. Voice conversations and prepared actions use dedicated values in the existing agent-key columns. Tenant, patient and user retention still operate on their existing owner scopes. The release needs no schema migration, data backfill or permission changes.
+
+The server accepts both browser protocol versions during rollout. It sends minimal turn metadata to the new browser and a compatible result shape to the prior browser. Both validate resume scope. The agent-runtime protocol retains its existing version. The production workflow waits for Main before updating the owner Web bundle during a joint release. A rollback to a server without the new browser protocol prevents new Voice connections until the prior owner Web image is also restored. Existing Chat rows and new Voice rows remain under their respective keys. Older open tabs may need a reload when a previously shared handle is rejected.
+
 ## Local verification
 
 From the Web host, run the focused mock flow with a synthetic microphone and socket.

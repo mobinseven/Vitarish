@@ -117,7 +117,7 @@ public sealed class AssistantConversationLifecycleTests
         _ = await new AssistantConversationEndpoint(
             factory.Object,
             new Mock<IAssistantVoiceContextFactory>(MockBehavior.Strict).Object,
-            sender.Object).RunAsync(
+            sender.Object, Mock.Of<IAgentConversationStore>(), TimeProvider.System).RunAsync(
             new(agentKey, AssistantSubjects.PracticeKind, "practice", "hello", null), CancellationToken.None);
         return captured!;
     }

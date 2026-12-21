@@ -8,7 +8,9 @@ namespace Vitarish.Clinic.Application.Assistant;
 public sealed class VoiceAssistant(
     IAssistantContextFactory contextFactory,
     IAssistantVoiceContextFactory voiceContextFactory,
-    ISender sender)
+    ISender sender,
+    IAgentConversationStore conversationStore,
+    TimeProvider timeProvider)
 {
     private async Task<AssistantContext> VoiceContextAsync(Guid? patient, string? conversation, CancellationToken ct)
     {
@@ -30,9 +32,18 @@ public sealed class VoiceAssistant(
         return context with { IsVoice = true };
     }
 
-    public async Task<VoiceIdentity> AuthorizeAsync(Guid? patient, CancellationToken ct)
+    private static readonly TimeSpan ResumeWindow = TimeSpan.FromMinutes(10);
+
+    public async Task<VoiceIdentity> AuthorizeAsync(Guid? patient, string? conversation, CancellationToken ct)
     {
-        AssistantContext context = await VoiceContextAsync(patient, null, ct);
+        AssistantContext context = await VoiceContextAsync(patient, conversation, ct);
+        if (conversation is not null)
+        {
+            if (!Guid.TryParse(conversation, out Guid id) ||
+                await conversationStore.GetDisplayAsync(id, AssistantSubjects.ConversationScope(context), ct) is not { } stored ||
+                timeProvider.GetUtcNow() - stored.UpdatedAt >= ResumeWindow)
+                throw new UnauthorizedAccessException("The voice conversation cannot be resumed.");
+        }
         return new(context.PracticeId, context.AuthenticatedUserId);
     }
 
@@ -40,6 +51,8 @@ public sealed class VoiceAssistant(
     {
         AssistantContext context = await VoiceContextAsync(patient, conversation, ct);
         AssistantResult result = await sender.Send(new RunAssistant(context, new AssistantInput(message)), ct);
+        if (result.Outcome == AssistantRunOutcome.NotFound)
+            throw new UnauthorizedAccessException("The voice conversation is no longer available.");
         if (result.Outcome != AssistantRunOutcome.Succeeded) throw new InvalidOperationException();
         List<VoiceProposal> proposals = [];
         bool bookingReviewUnavailable = false;

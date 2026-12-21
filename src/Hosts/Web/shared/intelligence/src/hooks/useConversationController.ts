@@ -60,7 +60,6 @@ export interface ConversationController<TResult> {
   activity?: { turnId: number; steps: readonly AgentTurnActivityStep[] };
   submit: (message: string, selectedRecordId?: string, selectedRecordDate?: string) => Promise<TResult | undefined>;
   retry: () => Promise<TResult | undefined>;
-  continueWith?: (id: string) => void;
   reset: () => void;
   deleteCurrent: () => Promise<void>;
   /** Stops waiting for the running turn and keeps the conversation; work the server already did stays done. */
@@ -262,8 +261,5 @@ export function useConversationController<TResult>({
     clearProvisional();
   }, [clearProvisional]);
 
-  const continueWith = useCallback((id: string) => {
-    if (!activeRequest.current) conversationId.current = id;
-  }, []);
-  return { continueWith, isPending, isStopping, isError, isCanceled, isOutcomeUnknown, provisional, activity, submit: execute, retry, reset, deleteCurrent, cancel };
+  return { isPending, isStopping, isError, isCanceled, isOutcomeUnknown, provisional, activity, submit: execute, retry, reset, deleteCurrent, cancel };
 }
